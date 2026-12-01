@@ -1,0 +1,275 @@
+// Package store keeps every API response in SQLite for long-term analysis.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+const schema = `
+CREATE TABLE IF NOT EXISTS samples (
+	id                INTEGER PRIMARY KEY,
+	fetched_at        TEXT    NOT NULL, -- UTC RFC3339, when we asked
+	departure_at      TEXT    NOT NULL, -- UTC RFC3339, departure the answer is for
+	local_date        TEXT    NOT NULL, -- YYYY-MM-DD in COMMUTE_TZ
+	weekday           INTEGER NOT NULL, -- 0=Sun .. 6=Sat
+	slot              TEXT    NOT NULL, -- HH:MM local departure
+	kind              TEXT    NOT NULL, -- observed (live, leave now) | predicted (future departure)
+	direction         TEXT    NOT NULL, -- to_work | to_home
+	provider          TEXT    NOT NULL, -- google | tomtom
+	duration_s        INTEGER,
+	static_duration_s INTEGER,
+	distance_m        INTEGER,
+	polyline          TEXT,
+	raw               TEXT,             -- provider response body, verbatim
+	error             TEXT
+);
+CREATE INDEX IF NOT EXISTS samples_lookup ON samples(provider, kind, direction, local_date);
+
+CREATE TABLE IF NOT EXISTS api_calls (
+	day      TEXT NOT NULL,
+	provider TEXT NOT NULL,
+	n        INTEGER NOT NULL,
+	PRIMARY KEY(day, provider)
+);
+
+CREATE TABLE IF NOT EXISTS roadworks (
+	identifier  TEXT PRIMARY KEY,
+	road        TEXT NOT NULL,
+	title       TEXT,
+	subtitle    TEXT,
+	description TEXT,
+	lat         REAL,
+	lon         REAL,
+	start_ts    TEXT,
+	distance_m  REAL,           -- distance to the route when last seen
+	first_seen  TEXT NOT NULL,  -- UTC RFC3339
+	last_seen   TEXT NOT NULL,
+	raw         TEXT
+);
+`
+
+type Store struct{ db *sql.DB }
+
+func Open(path string) (*Store, error) {
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1) // SQLite: one writer; keeps things simple and safe
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("schema: %w", err)
+	}
+	return &Store{db}, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+type Sample struct {
+	FetchedAt, DepartureAt time.Time
+	LocalDate              string
+	Weekday                time.Weekday
+	Slot                   string
+	Kind, Direction        string
+	Provider               string
+	DurationS              int
+	StaticDurationS        int
+	DistanceM              int
+	Polyline               string
+	Raw                    []byte
+	Error                  string
+}
+
+func nullInt(v int) any {
+	if v == 0 {
+		return nil
+	}
+	return v
+}
+
+func (s *Store) InsertSample(ctx context.Context, x Sample) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO samples
+		(fetched_at, departure_at, local_date, weekday, slot, kind, direction, provider,
+		 duration_s, static_duration_s, distance_m, polyline, raw, error)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		x.FetchedAt.UTC().Format(time.RFC3339), x.DepartureAt.UTC().Format(time.RFC3339),
+		x.LocalDate, int(x.Weekday), x.Slot, x.Kind, x.Direction, x.Provider,
+		nullInt(x.DurationS), nullInt(x.StaticDurationS), nullInt(x.DistanceM),
+		x.Polyline, string(x.Raw), x.Error)
+	return err
+}
+
+var ErrCapReached = errors.New("daily request cap reached")
+
+// TakeCall reserves one API call for provider on day, failing once cap is reached.
+func (s *Store) TakeCall(ctx context.Context, day, provider string, cap int) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var n int
+	err = tx.QueryRowContext(ctx, `SELECT n FROM api_calls WHERE day=? AND provider=?`, day, provider).Scan(&n)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if n >= cap {
+		return ErrCapReached
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO api_calls(day, provider, n) VALUES (?,?,1)
+		ON CONFLICT(day, provider) DO UPDATE SET n = n + 1`, day, provider); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Point is one successful sample, as used by the report.
+type Point struct {
+	LocalDate string
+	Weekday   time.Weekday
+	Slot      string
+	Direction string
+	DurationS int
+}
+
+func (s *Store) Points(ctx context.Context, provider, kind string) ([]Point, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT local_date, weekday, slot, direction, duration_s
+		FROM samples WHERE provider=? AND kind=? AND duration_s IS NOT NULL
+		ORDER BY local_date, slot`, provider, kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Point
+	for rows.Next() {
+		var p Point
+		var wd int
+		if err := rows.Scan(&p.LocalDate, &wd, &p.Slot, &p.Direction, &p.DurationS); err != nil {
+			return nil, err
+		}
+		p.Weekday = time.Weekday(wd)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// Providers lists providers that have data, most samples first.
+func (s *Store) Providers(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT provider FROM samples GROUP BY provider ORDER BY COUNT(*) DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// RecentPolylines returns route polylines seen since t (any provider/direction), deduplicated.
+func (s *Store) RecentPolylines(ctx context.Context, since time.Time) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT polyline FROM samples
+		WHERE fetched_at >= ? AND polyline IS NOT NULL AND polyline != ''`, since.UTC().Format(time.RFC3339))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+type Roadwork struct {
+	Identifier, Road, Title, Subtitle, Description string
+	Lat, Lon                                       float64
+	StartTS                                        string
+	DistanceM                                      float64
+	FirstSeen, LastSeen                            time.Time
+	Raw                                            []byte
+}
+
+func (s *Store) UpsertRoadwork(ctx context.Context, r Roadwork) error {
+	now := r.LastSeen.UTC().Format(time.RFC3339)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO roadworks
+		(identifier, road, title, subtitle, description, lat, lon, start_ts, distance_m, first_seen, last_seen, raw)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(identifier) DO UPDATE SET
+			title=excluded.title, subtitle=excluded.subtitle, description=excluded.description,
+			lat=excluded.lat, lon=excluded.lon, start_ts=excluded.start_ts,
+			distance_m=excluded.distance_m, last_seen=excluded.last_seen, raw=excluded.raw`,
+		r.Identifier, r.Road, r.Title, r.Subtitle, r.Description, r.Lat, r.Lon, r.StartTS,
+		r.DistanceM, now, now, string(r.Raw))
+	return err
+}
+
+// Roadworks returns entries last seen at or after since, newest first-seen first.
+func (s *Store) Roadworks(ctx context.Context, since time.Time) ([]Roadwork, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT identifier, road, title, subtitle, description,
+		lat, lon, start_ts, distance_m, first_seen, last_seen
+		FROM roadworks WHERE last_seen >= ? ORDER BY first_seen DESC`, since.UTC().Format(time.RFC3339))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Roadwork
+	for rows.Next() {
+		var r Roadwork
+		var fs, ls string
+		var start, title, sub, desc sql.NullString
+		if err := rows.Scan(&r.Identifier, &r.Road, &title, &sub, &desc, &r.Lat, &r.Lon,
+			&start, &r.DistanceM, &fs, &ls); err != nil {
+			return nil, err
+		}
+		r.Title, r.Subtitle, r.Description, r.StartTS = title.String, sub.String, desc.String, start.String
+		r.FirstSeen, _ = time.Parse(time.RFC3339, fs)
+		r.LastSeen, _ = time.Parse(time.RFC3339, ls)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ExportCSV streams all samples without raw bodies.
+func (s *Store) ExportRows(ctx context.Context, fn func(rec []string) error) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT fetched_at, departure_at, local_date, weekday, slot, kind,
+		direction, provider, COALESCE(duration_s,''), COALESCE(static_duration_s,''), COALESCE(distance_m,''),
+		COALESCE(error,'') FROM samples ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	if err := fn([]string{"fetched_at", "departure_at", "local_date", "weekday", "slot", "kind",
+		"direction", "provider", "duration_s", "static_duration_s", "distance_m", "error"}); err != nil {
+		return err
+	}
+	rec := make([]string, 12)
+	ptrs := make([]any, 12)
+	for i := range rec {
+		ptrs[i] = &rec[i]
+	}
+	for rows.Next() {
+		if err := rows.Scan(ptrs...); err != nil {
+			return err
+		}
+		if err := fn(rec); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
