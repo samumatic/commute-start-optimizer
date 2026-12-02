@@ -123,7 +123,7 @@ func LoadWith(saved map[string]string) (*Config, error) {
 		TomTomKey:     get("TOMTOM_API_KEY"),
 		DBPath:        envOr("COMMUTE_DB", "/data/commute.db"),
 		Listen:        envOr("COMMUTE_LISTEN", ":8080"),
-		AdminPassword: os.Getenv("COMMUTE_ADMIN_PASSWORD"),
+		AdminPassword: CleanSecret(os.Getenv("COMMUTE_ADMIN_PASSWORD")),
 	}
 	var err error
 	if c.Location, err = time.LoadLocation(get("COMMUTE_TZ")); err != nil {
@@ -170,6 +170,16 @@ func LoadWith(saved map[string]string) (*Config, error) {
 		}
 	}
 	return c, nil
+}
+
+// CleanSecret drops whitespace and one pair of surrounding quotes that env injection
+// (compose files, secret stores) tends to leave around a value.
+func CleanSecret(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+		v = strings.TrimSpace(v[1 : len(v)-1])
+	}
+	return v
 }
 
 func envOr(key, def string) string {

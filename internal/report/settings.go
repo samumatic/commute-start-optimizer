@@ -34,6 +34,8 @@ func (s *Server) admin(h http.Handler) http.Handler {
 		gh, wh := sha256.Sum256([]byte(got)), sha256.Sum256([]byte(want))
 		if !ok || subtle.ConstantTimeCompare(gh[:], wh[:]) != 1 {
 			if ok {
+				// lengths only, never the values: tells a mangled env value from a typo
+				slog.Warn("settings login failed", "got_len", len([]rune(got)), "want_len", len([]rune(want)))
 				time.Sleep(time.Second) // slow down guessing
 			}
 			w.Header().Set("WWW-Authenticate", `Basic realm="commute settings", charset="UTF-8"`)

@@ -100,6 +100,8 @@ func serve(ctx context.Context, live *config.Live, st *store.Store, col *collect
 		"evening", fmt.Sprintf("%s-%s", cfg.Evening.From, cfg.Evening.To), "step", cfg.Step)
 	if cfg.AdminPassword == "" {
 		slog.Warn("COMMUTE_ADMIN_PASSWORD not set: settings page is disabled")
+	} else {
+		slog.Info("settings page enabled", "password_len", len([]rune(cfg.AdminPassword)))
 	}
 	go col.Loop(ctx)
 	srv := &http.Server{

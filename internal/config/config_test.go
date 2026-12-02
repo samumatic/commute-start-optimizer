@@ -46,3 +46,13 @@ func TestKeyError(t *testing.T) {
 		t.Fatal("90s step accepted")
 	}
 }
+
+func TestCleanSecret(t *testing.T) {
+	for in, want := range map[string]string{
+		"pw": "pw", " pw\n": "pw", `"pw"`: "pw", "'p w'": "p w", `"pw`: `"pw`, `a"b"`: `a"b"`, "": "",
+	} {
+		if got := CleanSecret(in); got != want {
+			t.Errorf("%q: got %q want %q", in, got, want)
+		}
+	}
+}

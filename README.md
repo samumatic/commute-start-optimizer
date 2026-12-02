@@ -14,7 +14,7 @@ docker compose up -d   # uses ghcr.io/samumatic/commute-start-optimizer:latest
 open http://localhost:8080/settings
 ```
 
-Everything else is set on the settings page (`/settings`, HTTP basic auth, any user name, password `COMMUTE_ADMIN_PASSWORD`; disabled when that is unset): home and work address with search-as-you-type (TomTom Search API, else Google Geocoding API), weekdays, departure windows, step, target arrival, time zone, API keys, daily caps, roadworks options.
+Everything else is set on the settings page (`/settings`, HTTP basic auth, any user name, password `COMMUTE_ADMIN_PASSWORD`; disabled when that is unset; surrounding spaces/quotes are ignored, and a `$` in it must be written `$$` in a compose file): home and work address with search-as-you-type (TomTom Search API, else Google Geocoding API), weekdays, departure windows, step, target arrival, time zone, API keys, daily caps, roadworks options.
 An address that no provider can find is rejected; a picked suggestion is stored as exact coordinates. "Test route now" runs one live home → work query per provider.
 Saved values live in the `settings` table and apply without a restart. Env vars of the same name still work and act as the fallback when a field is cleared, so existing deploys keep running unchanged.
 
