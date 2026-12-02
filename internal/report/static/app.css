@@ -4,15 +4,42 @@
 @font-face {
   font-family: "Geist Variable";
   font-style: normal;
-  font-display: swap;
+  font-display: block; /* preloaded; avoids the fallback-font swap flicker */
   font-weight: 100 900;
   src: url("geist.woff2") format("woff2-variations");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 * { box-sizing: border-box; }
-html { color-scheme: light; }
+/* The html background is what shows before body paints and on overscroll: match the canvas so no
+   default white or grey frame appears between pages. */
+html { color-scheme: light; background: var(--color-bg-canvas); scroll-behavior: smooth; scroll-padding-top: 72px; }
 html.dark { color-scheme: dark; }
+
+/* Dark: Sakani's dark ramp, lifted one notch (canvas 950 -> ~920, surfaces follow) so it reads less black. */
+.dark {
+  --color-bg-canvas: #181716;
+  --color-bg-surface: #201F1E;
+  --color-bg-subtle: #2A2928;
+  --color-bg-muted: #3A3837;
+  --color-border-subtle: #2E2D2B;
+  --color-border-default: #403E3C;
+  --color-fg-on-accent: #181716;
+  --color-accent-subtle: #2A2928;
+}
+
+/* Page changes cross-fade (same-origin navigation view transitions, Chromium and Safari 18.2+;
+   other browsers just navigate). Sidebar and top bar are named so they stay put instead of fading. */
+@view-transition { navigation: auto; }
+.side { view-transition-name: side; }
+.topbar { view-transition-name: topbar; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 160ms; animation-timing-function: ease-out; }
+::view-transition-group(side), ::view-transition-group(topbar) { animation-duration: 0s; }
+/* While the theme flips, per-element colour transitions would run at different speeds (grey
+   half-states); the snapshot cross-fade replaces them. */
+.theme-switching, .theme-switching * { transition: none !important; }
+::view-transition-group(*) { animation-duration: 220ms; }
+.theme-switching::view-transition-group(side), .theme-switching::view-transition-group(topbar) { animation-duration: 220ms; }
 body {
   margin: 0; background: var(--color-bg-canvas); color: var(--color-fg-default);
   font: 400 14px/1.5 var(--font-sans); -webkit-font-smoothing: antialiased;
@@ -158,6 +185,8 @@ td .sub { display: block; color: var(--color-fg-muted); font-size: 12px; }
 .dirs > .dir { display: none; }
 .dirs:has(#dir-0:checked) > .dir-0, .dirs:has(#dir-1:checked) > .dir-1 { display: flex; }
 .dir { flex-direction: column; gap: var(--space-16); }
+.dirs.switched > .dir { animation: fade-in 180ms ease-out; } /* only after a click, never on page load */
+@keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12); }
 
 /* Charts */
@@ -284,7 +313,10 @@ input[type=time] { max-width: 9em; }
   .topbar .btn__label { display: none; }
   .topbar .btn--sm { width: 32px; padding: 0; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { transition: none !important; animation: none !important; }
+}
 
 /* theme toggle shows the mode you would switch to */
 .when-dark { display: none; }

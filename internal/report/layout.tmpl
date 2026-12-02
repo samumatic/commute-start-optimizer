@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<link rel="expect" href="#page-end" blocking="render">
 <link rel="preload" href="static/geist.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="static/tokens.css">
 <link rel="stylesheet" href="static/app.css">
@@ -61,11 +62,25 @@
 
 {{define "theme-script"}}
 <script>
+// Theme switch: one cross-fade of the whole page (View Transitions) instead of every element
+// animating its own colours. Without that API the switch is instant.
 document.querySelectorAll('.theme-toggle').forEach(function (b) {
   b.addEventListener('click', function () {
-    var dark = document.documentElement.classList.toggle('dark');
-    try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (e) {}
+    var root = document.documentElement;
+    function flip() {
+      var dark = root.classList.toggle('dark');
+      try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (e) {}
+    }
+    root.classList.add('theme-switching');
+    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (document.startViewTransition && !reduce) {
+      document.startViewTransition(flip).finished.finally(function () { root.classList.remove('theme-switching'); });
+    } else {
+      flip();
+      requestAnimationFrame(function () { requestAnimationFrame(function () { root.classList.remove('theme-switching'); }); });
+    }
   });
 });
 </script>
+<div id="page-end" hidden></div>
 {{end}}

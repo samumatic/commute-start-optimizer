@@ -142,6 +142,11 @@
     {{else}}<div class="empty"><span class="empty__icon">{{icon "barrier-block"}}</span><b>None found</b><span>No active roadworks near the route.</span></div>{{end}}
   </section>
 {{template "bottom" .}}
+<script>
+document.querySelectorAll('.dirs input[name=dir]').forEach(function (r) {
+  r.addEventListener('change', function () { r.closest('.dirs').classList.add('switched'); });
+});
+</script>
 </body>
 </html>
 

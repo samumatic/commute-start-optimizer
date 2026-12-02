@@ -1,12 +1,15 @@
 package report
 
 import (
+	"bytes"
 	"fmt"
 	"html/template"
 	"io/fs"
+	"log/slog"
 	"math"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/samumatic/commute-start-optimizer/internal/slots"
@@ -128,6 +131,22 @@ func dailyMeans(points []store.Point, dir slots.Direction, n int) []float64 {
 		out[i] = sum[d] / float64(cnt[d])
 	}
 	return out
+}
+
+// render executes a page into memory first and sends it in one piece. Streamed in 4 KB chunks, the
+// browser painted half-built pages (sidebar first, content later) on every navigation; and a
+// template error now gives a clean 500 instead of a cut-off page.
+func render(w http.ResponseWriter, t *template.Template, code int, data any) {
+	var buf bytes.Buffer
+	if err := t.Execute(&buf, data); err != nil {
+		slog.Error("render", "page", t.Name(), "err", err)
+		http.Error(w, "page failed", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Length", strconv.Itoa(buf.Len()))
+	w.WriteHeader(code)
+	w.Write(buf.Bytes())
 }
 
 // staticFiles serves static/ (stylesheet, tokens, font). Names don't change with content,

@@ -150,10 +150,7 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "report failed", http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := page.Execute(w, data); err != nil {
-		slog.Error("render", "err", err)
-	}
+	render(w, page, http.StatusOK, data)
 }
 
 func (s *Server) build(ctx context.Context, prov string) (*pageData, error) {

@@ -105,12 +105,8 @@ func (s *Server) renderAuth(w http.ResponseWriter, code int, v authView) {
 	if cfg := s.Live.Get(); cfg.OIDCEnabled() && !v.Register {
 		v.OIDC = cfg.OIDCName
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	if err := authPage.Execute(w, v); err != nil {
-		slog.Error("render auth", "err", err)
-	}
+	render(w, authPage, code, v)
 }
 
 func (s *Server) registerGet(w http.ResponseWriter, r *http.Request) {

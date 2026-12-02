@@ -166,11 +166,7 @@ func (s *Server) settingsGet(w http.ResponseWriter, r *http.Request) {
 func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, code int, v *settingsView) {
 	v.User, v.Active = s.userOf(r), "settings"
 	v.CallbackURL = CallbackURL(r)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(code)
-	if err := settingsPage.Execute(w, v); err != nil {
-		slog.Error("render settings", "err", err)
-	}
+	render(w, settingsPage, code, v)
 }
 
 // fieldOf maps a config key to the form field that shows its error.
