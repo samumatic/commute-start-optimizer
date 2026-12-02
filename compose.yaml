@@ -1,9 +1,8 @@
-# Example stack for docker compose. Secrets come from .env.
+# Example stack for docker compose. No env vars: everything is set in the web UI.
 services:
   commute:
     image: ghcr.io/samumatic/commute-start-optimizer:latest
     restart: unless-stopped
-    env_file: .env
     ports:
       - "8080:8080"
     volumes:

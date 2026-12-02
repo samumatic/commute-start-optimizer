@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     go build -trimpath -ldflags="-s -w" -o /out/commute ./cmd/commute \
  && mkdir /out/data
 
-# No config, addresses or keys in the image: everything comes from runtime env.
+# No config, addresses or keys in the image: everything is set in the web UI and stored in /data.
 # distroless/static = CA certs + passwd for nonroot, ~0.7 MB on top of the binary.
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/commute /commute

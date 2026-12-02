@@ -32,9 +32,9 @@ button.primary { background: var(--s1); border-color: var(--s1); color: #fff; }
 </head>
 <body>
 <main>
-  <p class="meta"><a href="./">← report</a></p>
+  <form method="post" action="logout" class="meta row"><a href="./">← report</a> <span>Signed in as {{.User}}</span> <button type="submit">Sign out</button></form>
   <h1>Settings</h1>
-  <p class="meta">Saved here, stored in the database, applied right away (no restart). A cleared field falls back to the container environment, then to the built-in default.</p>
+  <p class="meta">Stored in the database and applied right away (no restart). A cleared field goes back to its default.</p>
 
   {{if .Saved}}<div class="card notice"><strong class="ok">Saved.</strong>{{range .Notes}}<br>{{.}}{{end}}</div>{{end}}
   {{if .Errors}}<div class="card warn"><strong>Not saved.</strong> Fix the fields marked below.{{with index .Errors "form"}}<br>{{.}}{{end}}</div>{{end}}
@@ -107,6 +107,22 @@ button.primary { background: var(--s1); border-color: var(--s1); color: #fff; }
     <label class="f">Autobahns to check <span class="src">{{index .Src "AUTOBAHN_ROADS"}}</span></label>
     <input type="text" name="roads" value="{{.Roads}}">
     {{with index .Errors "roads"}}<p class="err">{{.}}</p>{{end}}
+  </div>
+
+  <h2>Single sign-on (optional)</h2>
+  <div class="card">
+    <p class="help">OpenID Connect, e.g. Authelia, Authentik, Keycloak, Pocket ID. The local account keeps working. Register this redirect URI at the provider: <code>{{.CallbackURL}}</code></p>
+    <label class="f" for="oidc_issuer">Issuer URL <span class="src">{{index .Src "OIDC_ISSUER"}}</span></label>
+    <input type="text" id="oidc_issuer" name="oidc_issuer" value="{{.OIDCIssuer}}" placeholder="https://auth.example.com (empty = off)">
+    <label class="f" for="oidc_client_id">Client ID</label>
+    <input type="text" id="oidc_client_id" name="oidc_client_id" value="{{.OIDCClientID}}">
+    {{template "key" .OIDCSecret}}
+    <label class="f" for="oidc_allowed">Allowed users</label>
+    <input type="text" id="oidc_allowed" name="oidc_allowed" value="{{.OIDCAllowed}}" placeholder="me@example.com, admins">
+    <p class="help">Comma-separated emails, user names or group names. Anyone else is turned away.</p>
+    <label class="f" for="oidc_name">Button label</label>
+    <input type="text" id="oidc_name" name="oidc_name" value="{{.OIDCName}}">
+    {{with index .Errors "oidc"}}<p class="err">{{.}}</p>{{end}}
   </div>
 
   <p><button type="submit" class="primary">Save settings</button></p>

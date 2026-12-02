@@ -1,6 +1,6 @@
-// Package config builds runtime settings from three layers, highest first:
-// values saved in the web UI (stored in SQLite), environment variables, built-in defaults.
-// Nothing private (addresses, API keys) is ever baked into the image.
+// Package config builds runtime settings from values saved in the web UI (stored in SQLite)
+// over built-in defaults. The only environment variables are infrastructure: COMMUTE_DB
+// and COMMUTE_LISTEN. Nothing private (addresses, API keys) is ever baked into the image.
 package config
 
 import (
@@ -36,14 +36,17 @@ type Config struct {
 	AutobahnRoads   []string
 	RoadworksRadius float64 // metres
 
-	// Env-only: needed before the database is open, or guarding the settings page.
-	DBPath        string
-	Listen        string
-	AdminPassword string
+	// Optional single sign-on next to the local account.
+	OIDCIssuer, OIDCClientID, OIDCClientSecret string
+	OIDCAllowed                                string // comma-separated emails, user names or groups
+	OIDCName                                   string // sign-in button label
+
+	// Infrastructure, from env: needed before the database is open.
+	DBPath string
+	Listen string
 }
 
 // Editable lists the keys the settings page may save, with their built-in defaults.
-// Anything not listed here is env-only.
 var Editable = []struct{ Key, Default string }{
 	{"COMMUTE_HOME", ""},
 	{"COMMUTE_HOME_LABEL", ""},
@@ -64,6 +67,11 @@ var Editable = []struct{ Key, Default string }{
 	{"ROADWORKS_RADIUS_M", "500"},
 	// Autobahns plausibly on the route corridor; override as needed.
 	{"AUTOBAHN_ROADS", "A1,A2,A3,A4,A31,A40,A42,A43,A44,A45,A46,A52,A57,A59,A535,A559"},
+	{"OIDC_ISSUER", ""},
+	{"OIDC_CLIENT_ID", ""},
+	{"OIDC_CLIENT_SECRET", ""},
+	{"OIDC_ALLOWED", ""},
+	{"OIDC_NAME", "single sign-on"},
 }
 
 // IsEditable reports whether key may be saved from the web UI.
@@ -76,11 +84,8 @@ func IsEditable(key string) bool {
 	return false
 }
 
-// Fallback is the value key has without a saved setting: env, else built-in default.
+// Fallback is the built-in default of key, used while nothing is saved.
 func Fallback(key string) string {
-	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
-		return v
-	}
 	for _, f := range Editable {
 		if f.Key == key {
 			return f.Default
@@ -89,13 +94,10 @@ func Fallback(key string) string {
 	return ""
 }
 
-// Source says where the effective value of key comes from: "saved", "env" or "default".
+// Source says where the effective value of key comes from: "saved" or "default".
 func Source(key string, saved map[string]string) string {
 	if strings.TrimSpace(saved[key]) != "" {
 		return "saved"
-	}
-	if strings.TrimSpace(os.Getenv(key)) != "" {
-		return "env"
 	}
 	return "default"
 }
@@ -108,22 +110,27 @@ func Value(key string, saved map[string]string) string {
 	return Fallback(key)
 }
 
-// Load reads env and defaults only.
+// Load returns the defaults (no addresses, no keys).
 func Load() (*Config, error) { return LoadWith(nil) }
 
-// LoadWith layers saved settings over env and defaults. Errors name the offending key.
+// LoadWith layers saved settings over the defaults. Errors name the offending key.
 func LoadWith(saved map[string]string) (*Config, error) {
 	get := func(k string) string { return Value(k, saved) }
 	c := &Config{
-		Home:          get("COMMUTE_HOME"),
-		HomeLabel:     get("COMMUTE_HOME_LABEL"),
-		Work:          get("COMMUTE_WORK"),
-		WorkLabel:     get("COMMUTE_WORK_LABEL"),
-		GoogleKey:     get("GOOGLE_MAPS_API_KEY"),
-		TomTomKey:     get("TOMTOM_API_KEY"),
-		DBPath:        envOr("COMMUTE_DB", "/data/commute.db"),
-		Listen:        envOr("COMMUTE_LISTEN", ":8080"),
-		AdminPassword: os.Getenv("COMMUTE_ADMIN_PASSWORD"),
+		Home:      get("COMMUTE_HOME"),
+		HomeLabel: get("COMMUTE_HOME_LABEL"),
+		Work:      get("COMMUTE_WORK"),
+		WorkLabel: get("COMMUTE_WORK_LABEL"),
+		GoogleKey: get("GOOGLE_MAPS_API_KEY"),
+		TomTomKey: get("TOMTOM_API_KEY"),
+
+		OIDCIssuer:       get("OIDC_ISSUER"),
+		OIDCClientID:     get("OIDC_CLIENT_ID"),
+		OIDCClientSecret: get("OIDC_CLIENT_SECRET"),
+		OIDCAllowed:      get("OIDC_ALLOWED"),
+		OIDCName:         get("OIDC_NAME"),
+		DBPath:           envOr("COMMUTE_DB", "/data/commute.db"),
+		Listen:           envOr("COMMUTE_LISTEN", ":8080"),
 	}
 	var err error
 	if c.Location, err = time.LoadLocation(get("COMMUTE_TZ")); err != nil {
@@ -198,6 +205,9 @@ func (c *Config) Validate() error {
 	}
 	return nil
 }
+
+// OIDCEnabled reports whether single sign-on is configured.
+func (c *Config) OIDCEnabled() bool { return c.OIDCIssuer != "" && c.OIDCClientID != "" }
 
 // Live holds the current config; the settings page swaps it, the scheduler and report read it.
 type Live struct {

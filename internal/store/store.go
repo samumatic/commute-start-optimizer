@@ -53,11 +53,26 @@ CREATE TABLE IF NOT EXISTS roadworks (
 	raw         TEXT
 );
 
--- values saved from the settings page; override env vars of the same name
+-- values saved from the settings page; override the built-in defaults
 CREATE TABLE IF NOT EXISTS settings (
 	key   TEXT PRIMARY KEY,
 	value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS users (
+	id            INTEGER PRIMARY KEY,
+	username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+	password_hash TEXT NOT NULL, -- bcrypt
+	created_at    TEXT NOT NULL
+);
+
+-- web sessions, managed by alexedwards/scs (sqlite3store layout)
+CREATE TABLE IF NOT EXISTS sessions (
+	token  TEXT PRIMARY KEY,
+	data   BLOB NOT NULL,
+	expiry REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expiry);
 `
 
 type Store struct{ db *sql.DB }
@@ -76,6 +91,9 @@ func Open(path string) (*Store, error) {
 }
 
 func (s *Store) Close() error { return s.db.Close() }
+
+// DB exposes the handle for the session store.
+func (s *Store) DB() *sql.DB { return s.db }
 
 type Sample struct {
 	FetchedAt, DepartureAt time.Time
@@ -317,4 +335,44 @@ func (s *Store) SaveSettings(ctx context.Context, kv map[string]string) error {
 		}
 	}
 	return tx.Commit()
+}
+
+var ErrUserExists = errors.New("an account already exists")
+
+// UserCount is the number of accounts; zero means first start.
+func (s *Store) UserCount(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&n)
+	return n, err
+}
+
+// CreateFirstUser adds the admin account, but only while no account exists.
+func (s *Store) CreateFirstUser(ctx context.Context, username, hash string) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&n); err != nil {
+		return 0, err
+	}
+	if n > 0 {
+		return 0, ErrUserExists
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO users(username, password_hash, created_at) VALUES (?,?,?)`,
+		username, hash, time.Now().UTC().Format(time.RFC3339))
+	if err != nil {
+		return 0, err
+	}
+	id, _ := res.LastInsertId()
+	return id, tx.Commit()
+}
+
+// UserByName returns the id and password hash; sql.ErrNoRows if unknown.
+func (s *Store) UserByName(ctx context.Context, username string) (int64, string, error) {
+	var id int64
+	var hash string
+	err := s.db.QueryRowContext(ctx, `SELECT id, password_hash FROM users WHERE username=?`, username).Scan(&id, &hash)
+	return id, hash, err
 }

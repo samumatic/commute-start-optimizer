@@ -5,6 +5,7 @@ import (
 	"embed"
 	"encoding/csv"
 	"fmt"
+	"github.com/alexedwards/scs/v2"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -23,25 +24,37 @@ var tmplFS embed.FS
 var (
 	page         = template.Must(template.New("page.tmpl").ParseFS(tmplFS, "page.tmpl", "style.tmpl"))
 	settingsPage = template.Must(template.New("settings.tmpl").ParseFS(tmplFS, "settings.tmpl", "style.tmpl"))
+	authPage     = template.Must(template.New("auth.tmpl").ParseFS(tmplFS, "auth.tmpl", "style.tmpl"))
 )
 
 type Server struct {
 	Live      *config.Live
 	Store     *store.Store
 	Searchers func(*config.Config) []provider.Searcher // address search; nil = from the configured keys
+
+	sm   *scs.SessionManager
+	oidc oidcCache
 }
 
 func (s *Server) Handler() http.Handler {
+	s.sm = newSessions(s.Store)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.index)
 	mux.HandleFunc("GET /samples.csv", s.csv)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
+	mux.HandleFunc("GET /register", s.registerGet)
+	mux.HandleFunc("POST /register", s.registerPost)
+	mux.HandleFunc("GET /login", s.loginGet)
+	mux.HandleFunc("POST /login", s.loginPost)
+	mux.HandleFunc("POST /logout", s.logout)
+	mux.HandleFunc("GET /auth/oidc/login", s.oidcStart)
+	mux.HandleFunc("GET /auth/oidc/callback", s.oidcCallback)
 	mux.Handle("GET /settings", s.admin(http.HandlerFunc(s.settingsGet)))
 	mux.Handle("POST /settings", s.admin(http.HandlerFunc(s.settingsPost)))
 	mux.Handle("GET /settings/search", s.admin(http.HandlerFunc(s.search)))
 	mux.Handle("POST /settings/test", s.admin(http.HandlerFunc(s.testRoute)))
-	// Basic-auth credentials ride along on cross-site requests; reject cross-origin writes.
-	return http.NewCrossOriginProtection().Handler(mux)
+	// Reject cross-origin writes (login CSRF, settings changes from other sites).
+	return http.NewCrossOriginProtection().Handler(s.sm.LoadAndSave(mux))
 }
 
 type dirView struct {
@@ -127,7 +140,9 @@ func (s *Server) build(ctx context.Context, prov string) (*pageData, error) {
 		Generated: time.Now().In(cfg.Location).Format("Mon 02 Jan 2006 15:04"),
 		Provider:  prov, Providers: provs,
 	}
-	if err := cfg.Validate(); err != nil {
+	if n, err := s.Store.UserCount(ctx); err == nil && n == 0 {
+		d.Setup = "no account yet"
+	} else if err := cfg.Validate(); err != nil {
 		d.Setup = err.Error()
 	}
 	obs, err := s.Store.Points(ctx, prov, "observed")
