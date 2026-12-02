@@ -40,6 +40,8 @@ Report (`/`): best departure per weekday and direction (morning: only departures
 
 Look: the [SakaniUI](https://www.sakaniui.com/) dashboard style (sidebar, stat cards, tables, light/dark), rebuilt as Go templates with no npm or JavaScript build. Sakani's design tokens and the Geist font are vendored in `internal/report/static/` (licenses in `LICENSES.md` there); charts and the heatmap are drawn server-side as SVG/HTML.
 
+![Commute report: stat cards, drive time by departure, heatmap (demo data)](docs/screenshot.jpg)
+
 Manual runs: `docker compose run --rm commute sample|predict|roadworks`.
 
 Configuration: settings page; defaults in [`internal/config/config.go`](internal/config/config.go).
