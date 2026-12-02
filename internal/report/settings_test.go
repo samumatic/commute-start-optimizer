@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
@@ -26,13 +27,8 @@ func (fakeSearch) Search(_ context.Context, q string, _ int) ([]provider.Place, 
 	return []provider.Place{{Label: "Resolved " + q, Lat: 52.4, Lon: 13.4}}, nil
 }
 
-func settingsServer(t *testing.T, password string) (*httptest.Server, *config.Live, *store.Store) {
+func settingsServer(t *testing.T) (*httptest.Server, *config.Live, *store.Store) {
 	t.Helper()
-	t.Setenv("COMMUTE_ADMIN_PASSWORD", password)
-	t.Setenv("COMMUTE_HOME", "")
-	t.Setenv("COMMUTE_WORK", "")
-	t.Setenv("TOMTOM_API_KEY", "")
-	t.Setenv("GOOGLE_MAPS_API_KEY", "")
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +45,13 @@ func settingsServer(t *testing.T, password string) (*httptest.Server, *config.Li
 	return srv, live, st
 }
 
-func do(t *testing.T, srv *httptest.Server, method, path, pw string, form url.Values) (int, string) {
+// client keeps cookies and does not follow redirects.
+func client(t *testing.T) *http.Client {
+	jar, _ := cookiejar.New(nil)
+	return &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func do(t *testing.T, c *http.Client, srv *httptest.Server, method, path string, form url.Values) (int, string) {
 	t.Helper()
 	var body io.Reader
 	if form != nil {
@@ -59,16 +61,24 @@ func do(t *testing.T, srv *httptest.Server, method, path, pw string, form url.Va
 	if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
-	if pw != "" {
-		req.SetBasicAuth("admin", pw)
-	}
-	resp, err := srv.Client().Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
+	if loc := resp.Header.Get("Location"); loc != "" {
+		return resp.StatusCode, loc
+	}
 	return resp.StatusCode, string(b)
+}
+
+func register(t *testing.T, c *http.Client, srv *httptest.Server) {
+	t.Helper()
+	code, loc := do(t, c, srv, "POST", "/register", url.Values{"username": {"admin"}, "password": {"correct horse"}, "password2": {"correct horse"}})
+	if code != http.StatusSeeOther || loc != "/settings" {
+		t.Fatalf("register: %d %s", code, loc)
+	}
 }
 
 func baseForm() url.Values {
@@ -81,27 +91,50 @@ func baseForm() url.Values {
 	}
 }
 
-func TestSettingsAuth(t *testing.T) {
-	srv, _, _ := settingsServer(t, "")
-	if code, _ := do(t, srv, "GET", "/settings", "", nil); code != http.StatusForbidden {
-		t.Fatalf("no password configured: %d", code)
+func TestAccountFlow(t *testing.T) {
+	srv, _, _ := settingsServer(t)
+	c := client(t)
+	if code, loc := do(t, c, srv, "GET", "/settings", nil); code != http.StatusSeeOther || loc != "/register" {
+		t.Fatalf("first start: %d %s", code, loc)
 	}
-	srv, _, _ = settingsServer(t, "pw")
-	if code, _ := do(t, srv, "GET", "/settings", "", nil); code != http.StatusUnauthorized {
-		t.Fatalf("no credentials: %d", code)
+	if code, _ := do(t, c, srv, "GET", "/settings/search?q=abc", nil); code != http.StatusUnauthorized {
+		t.Fatalf("search without session: %d", code)
 	}
-	if code, _ := do(t, srv, "GET", "/settings/search?q=abc", "", nil); code != http.StatusUnauthorized {
-		t.Fatalf("search without credentials: %d", code)
+	if code, body := do(t, c, srv, "POST", "/register", url.Values{"username": {"admin"}, "password": {"short"}, "password2": {"short"}}); code != 422 || !strings.Contains(body, "at least 8") {
+		t.Fatalf("short password: %d", code)
 	}
-	if code, body := do(t, srv, "GET", "/settings", "pw", nil); code != 200 || !strings.Contains(body, `name="home_q"`) {
-		t.Fatalf("with password: %d", code)
+	register(t, c, srv)
+	if code, body := do(t, c, srv, "GET", "/settings", nil); code != 200 || !strings.Contains(body, `name="home_q"`) || !strings.Contains(body, "Signed in as admin") {
+		t.Fatalf("after register: %d", code)
 	}
-	// cross-site form post is refused even with credentials
+
+	// a second registration is impossible
+	other := client(t)
+	if code, loc := do(t, other, srv, "POST", "/register", url.Values{"username": {"x"}, "password": {"12345678"}, "password2": {"12345678"}}); code != http.StatusSeeOther || loc != "/login" {
+		t.Fatalf("second register: %d %s", code, loc)
+	}
+	if code, loc := do(t, other, srv, "GET", "/settings", nil); code != http.StatusSeeOther || loc != "/login" {
+		t.Fatalf("other client: %d %s", code, loc)
+	}
+	if code, _ := do(t, other, srv, "POST", "/login", url.Values{"username": {"admin"}, "password": {"wrong one"}}); code != http.StatusUnauthorized {
+		t.Fatalf("wrong password: %d", code)
+	}
+	if code, loc := do(t, other, srv, "POST", "/login", url.Values{"username": {"Admin"}, "password": {"correct horse"}}); code != http.StatusSeeOther || loc != "/settings" {
+		t.Fatalf("login: %d %s", code, loc)
+	}
+	if code, _ := do(t, other, srv, "GET", "/settings", nil); code != 200 {
+		t.Fatalf("after login: %d", code)
+	}
+	do(t, other, srv, "POST", "/logout", url.Values{})
+	if code, _ := do(t, other, srv, "GET", "/settings", nil); code != http.StatusSeeOther {
+		t.Fatalf("after logout: %d", code)
+	}
+
+	// cross-site form post is refused even with a session
 	req, _ := http.NewRequest("POST", srv.URL+"/settings", strings.NewReader(baseForm().Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
-	req.SetBasicAuth("admin", "pw")
-	resp, err := srv.Client().Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,14 +145,16 @@ func TestSettingsAuth(t *testing.T) {
 }
 
 func TestSettingsSaveAndReload(t *testing.T) {
-	srv, live, st := settingsServer(t, "pw")
+	srv, live, st := settingsServer(t)
+	c := client(t)
+	register(t, c, srv)
 	before := live.Get()
 	f := baseForm()
 	f.Set("home_q", "Picked Home")
 	f.Set("home_label", "Picked Home")
 	f.Set("home_coords", "52.500000,13.400000")
 	f.Set("work_q", "Some Street 2, Town")
-	code, body := do(t, srv, "POST", "/settings", "pw", f)
+	code, body := do(t, c, srv, "POST", "/settings", f)
 	if code != 200 || !strings.Contains(body, "Saved.") {
 		t.Fatalf("save: %d %s", code, body)
 	}
@@ -150,7 +185,7 @@ func TestSettingsSaveAndReload(t *testing.T) {
 	f.Set("home_q", "Picked Home")
 	f.Set("work_q", "Nowhere 99")
 	f.Set("step", "30")
-	code, body = do(t, srv, "POST", "/settings", "pw", f)
+	code, body = do(t, c, srv, "POST", "/settings", f)
 	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "no place found") {
 		t.Fatalf("bad address: %d", code)
 	}
@@ -159,7 +194,7 @@ func TestSettingsSaveAndReload(t *testing.T) {
 	}
 
 	f.Set("work_q", "Resolved Some Street 2, Town") // unchanged label: kept without lookup
-	if code, _ = do(t, srv, "POST", "/settings", "pw", f); code != 200 {
+	if code, _ = do(t, c, srv, "POST", "/settings", f); code != 200 {
 		t.Fatalf("resave: %d", code)
 	}
 	if c := live.Get(); c.TomTomKey != "secret-key-1234" || c.Step != 30*time.Minute || c.Work != "52.400000,13.400000" {
@@ -168,14 +203,16 @@ func TestSettingsSaveAndReload(t *testing.T) {
 
 	// invalid window is reported on the field
 	f.Set("evening_to", "15:00")
-	if code, body = do(t, srv, "POST", "/settings", "pw", f); code != http.StatusUnprocessableEntity || !strings.Contains(body, "window end before start") {
+	if code, body = do(t, c, srv, "POST", "/settings", f); code != http.StatusUnprocessableEntity || !strings.Contains(body, "window end before start") {
 		t.Fatalf("bad window: %d", code)
 	}
 }
 
 func TestSettingsSearch(t *testing.T) {
-	srv, _, _ := settingsServer(t, "pw")
-	code, body := do(t, srv, "GET", "/settings/search?q=Main+St", "pw", nil)
+	srv, _, _ := settingsServer(t)
+	c := client(t)
+	register(t, c, srv)
+	code, body := do(t, c, srv, "GET", "/settings/search?q=Main+St", nil)
 	if code != 200 || !strings.Contains(body, `"label":"Resolved Main St"`) {
 		t.Fatalf("%d %s", code, body)
 	}

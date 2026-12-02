@@ -6,7 +6,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/commute ./cmd/commute
 
-# No config, addresses or keys in the image: everything comes from runtime env.
+# No config, addresses or keys in the image: everything is set in the web UI and stored in /data.
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/commute /commute
 VOLUME /data

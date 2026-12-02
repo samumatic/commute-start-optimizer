@@ -29,10 +29,7 @@ func (f *fake) Route(_ context.Context, r provider.Request) (*provider.Result, e
 
 func setup(t *testing.T, now time.Time) (*Collector, *fake, *store.Store) {
 	t.Helper()
-	t.Setenv("COMMUTE_HOME", "home")
-	t.Setenv("COMMUTE_WORK", "work")
-	t.Setenv("GOOGLE_MAPS_API_KEY", "k")
-	cfg, err := config.Load()
+	cfg, err := config.LoadWith(map[string]string{"COMMUTE_HOME": "home", "COMMUTE_WORK": "work", "GOOGLE_MAPS_API_KEY": "k"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +119,7 @@ func TestRefreshPicksUpNewSettings(t *testing.T) {
 	if len(c.Providers) != 1 { // fake still in place: nothing changed
 		t.Fatal("providers rebuilt without a change")
 	}
-	next, err := config.LoadWith(map[string]string{"TOMTOM_API_KEY": "t", "COMMUTE_STEP": "20m"})
+	next, err := config.LoadWith(map[string]string{"GOOGLE_MAPS_API_KEY": "k", "TOMTOM_API_KEY": "t", "COMMUTE_STEP": "20m"})
 	if err != nil {
 		t.Fatal(err)
 	}

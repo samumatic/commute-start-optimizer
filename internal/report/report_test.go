@@ -44,7 +44,6 @@ func TestSummarizeAndSeasons(t *testing.T) {
 }
 
 func TestIndexRenders(t *testing.T) {
-	t.Setenv("COMMUTE_HOME", "")
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatal(err)

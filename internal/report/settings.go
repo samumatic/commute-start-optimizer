@@ -2,8 +2,6 @@ package report
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,32 +18,6 @@ import (
 	"github.com/samumatic/commute-start-optimizer/internal/slots"
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
-
-// admin guards the settings pages with HTTP basic auth against COMMUTE_ADMIN_PASSWORD
-// (any user name). Without a password set, the pages are disabled.
-func (s *Server) admin(h http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		want := s.Live.Get().AdminPassword
-		if want == "" {
-			http.Error(w, "Settings are disabled: set COMMUTE_ADMIN_PASSWORD in the container environment and restart.", http.StatusForbidden)
-			return
-		}
-		_, got, ok := r.BasicAuth()
-		gh, wh := sha256.Sum256([]byte(got)), sha256.Sum256([]byte(want))
-		if !ok || subtle.ConstantTimeCompare(gh[:], wh[:]) != 1 {
-			if ok {
-				// lengths only, never the values: tells a mangled env value from a typo
-				slog.Warn("settings login failed", "got_len", len([]rune(got)), "want_len", len([]rune(want)))
-				time.Sleep(time.Second) // slow down guessing
-			}
-			w.Header().Set("WWW-Authenticate", `Basic realm="commute settings", charset="UTF-8"`)
-			http.Error(w, "password required", http.StatusUnauthorized)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		h.ServeHTTP(w, r)
-	})
-}
 
 func (s *Server) searchers(cfg *config.Config) []provider.Searcher {
 	if s.Searchers != nil {
@@ -85,6 +57,7 @@ type dayView struct {
 }
 
 type settingsView struct {
+	User        string
 	Saved       bool
 	Notes       []string
 	Errors      map[string]string
@@ -108,6 +81,13 @@ type settingsView struct {
 	Radius      string
 	Roads       string
 	CanSearch   bool
+
+	OIDCIssuer   string
+	OIDCClientID string
+	OIDCSecret   keyView
+	OIDCAllowed  string
+	OIDCName     string
+	CallbackURL  string
 }
 
 var dayOrder = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
@@ -166,6 +146,8 @@ func view(saved map[string]string) *settingsView {
 	v.PredictAt, v.RoadworksAt, v.TZ = get("COMMUTE_PREDICT_AT"), get("COMMUTE_ROADWORKS_AT"), get("COMMUTE_TZ")
 	v.GoogleCap, v.TomTomCap = get("GOOGLE_DAILY_CAP"), get("TOMTOM_DAILY_CAP")
 	v.Radius, v.Roads = get("ROADWORKS_RADIUS_M"), get("AUTOBAHN_ROADS")
+	v.OIDCIssuer, v.OIDCClientID, v.OIDCAllowed, v.OIDCName = get("OIDC_ISSUER"), get("OIDC_CLIENT_ID"), get("OIDC_ALLOWED"), get("OIDC_NAME")
+	v.OIDCSecret = key("oidc_secret", "Client secret", "OIDC_CLIENT_SECRET", "Leave empty for a public client.")
 	return v
 }
 
@@ -176,10 +158,12 @@ func (s *Server) settingsGet(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "settings failed", http.StatusInternalServerError)
 		return
 	}
-	s.renderSettings(w, http.StatusOK, view(saved))
+	s.renderSettings(w, r, http.StatusOK, view(saved))
 }
 
-func (s *Server) renderSettings(w http.ResponseWriter, code int, v *settingsView) {
+func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, code int, v *settingsView) {
+	v.User = s.userOf(r)
+	v.CallbackURL = CallbackURL(r)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
 	if err := settingsPage.Execute(w, v); err != nil {
@@ -231,8 +215,12 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 	set("TOMTOM_DAILY_CAP", f("tomtom_cap"))
 	set("ROADWORKS_RADIUS_M", f("radius"))
 	set("AUTOBAHN_ROADS", f("roads"))
+	set("OIDC_ISSUER", strings.TrimRight(f("oidc_issuer"), "/"))
+	set("OIDC_CLIENT_ID", f("oidc_client_id"))
+	set("OIDC_ALLOWED", f("oidc_allowed"))
+	set("OIDC_NAME", f("oidc_name"))
 	// Keys: blank keeps the current one; the remove box drops the saved one.
-	for _, k := range []struct{ field, key string }{{"google_key", "GOOGLE_MAPS_API_KEY"}, {"tomtom_key", "TOMTOM_API_KEY"}} {
+	for _, k := range []struct{ field, key string }{{"google_key", "GOOGLE_MAPS_API_KEY"}, {"tomtom_key", "TOMTOM_API_KEY"}, {"oidc_secret", "OIDC_CLIENT_SECRET"}} {
 		if r.PostFormValue(k.field+"_clear") != "" {
 			set(k.key, "")
 		} else if v := f(k.field); v != "" {
@@ -276,6 +264,18 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 			errs["form"] = err.Error()
 		}
 	}
+	if iss := next["OIDC_ISSUER"]; iss != "" {
+		switch {
+		case next["OIDC_CLIENT_ID"] == "":
+			errs["oidc"] = "Add the client ID, or clear the issuer to turn single sign-on off."
+		case next["OIDC_ALLOWED"] == "":
+			errs["oidc"] = "List at least one allowed email, user name or group, or nobody can sign in."
+		default:
+			if _, err := s.oidcProvider(ctx, iss); err != nil {
+				errs["oidc"] = "Couldn't load the issuer's discovery document: " + err.Error()
+			}
+		}
+	}
 	if len(errs) > 0 {
 		v := view(next)
 		v.Errors = errs
@@ -286,7 +286,7 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 		if errs["work"] != "" {
 			v.Work.Query, v.Work.Coords, v.Work.Verified, v.Work.Error = f("work_q"), "", false, errs["work"]
 		}
-		s.renderSettings(w, http.StatusUnprocessableEntity, v)
+		s.renderSettings(w, r, http.StatusUnprocessableEntity, v)
 		return
 	}
 
@@ -312,7 +312,7 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 	if err := cfg.Validate(); err != nil {
 		v.Notes = append(v.Notes, "Route sampling stays paused: "+err.Error()+".")
 	}
-	s.renderSettings(w, http.StatusOK, v)
+	s.renderSettings(w, r, http.StatusOK, v)
 }
 
 // resolveAddress turns what the address box submitted into what is stored.

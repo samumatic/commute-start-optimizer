@@ -56,7 +56,7 @@ func run() error {
 	}
 	if len(saved) > 0 {
 		if cfg, err = config.LoadWith(saved); err != nil {
-			slog.Warn("saved settings invalid, using env only", "err", err)
+			slog.Warn("saved settings invalid, using defaults until fixed in the web UI", "err", err)
 			cfg = base
 		}
 	}
@@ -98,11 +98,6 @@ func serve(ctx context.Context, live *config.Live, st *store.Store, col *collect
 	slog.Info("collector running", "providers", names, "tz", cfg.Location.String(),
 		"morning", fmt.Sprintf("%s-%s", cfg.Morning.From, cfg.Morning.To),
 		"evening", fmt.Sprintf("%s-%s", cfg.Evening.From, cfg.Evening.To), "step", cfg.Step)
-	if cfg.AdminPassword == "" {
-		slog.Warn("COMMUTE_ADMIN_PASSWORD not set: settings page is disabled")
-	} else {
-		slog.Info("settings page enabled", "password_len", len([]rune(cfg.AdminPassword)))
-	}
 	go col.Loop(ctx)
 	srv := &http.Server{
 		Addr:              cfg.Listen,
