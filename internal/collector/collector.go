@@ -19,6 +19,7 @@ import (
 
 type Collector struct {
 	Cfg       *config.Config
+	Live      *config.Live // when set, Loop picks up saved settings without a restart
 	Store     *store.Store
 	Providers []provider.Provider
 	Roadworks *roadworks.Client
@@ -27,14 +28,46 @@ type Collector struct {
 }
 
 func New(cfg *config.Config, st *store.Store) *Collector {
-	c := &Collector{Cfg: cfg, Store: st, Roadworks: roadworks.NewClient(), Now: time.Now, Log: slog.Default()}
+	return &Collector{Cfg: cfg, Store: st, Providers: Providers(cfg), Roadworks: roadworks.NewClient(), Now: time.Now, Log: slog.Default()}
+}
+
+// Providers builds a routing provider for each configured API key, Google first.
+func Providers(cfg *config.Config) []provider.Provider {
+	var ps []provider.Provider
 	if cfg.GoogleKey != "" {
-		c.Providers = append(c.Providers, provider.NewGoogle(cfg.GoogleKey))
+		ps = append(ps, provider.NewGoogle(cfg.GoogleKey))
 	}
 	if cfg.TomTomKey != "" {
-		c.Providers = append(c.Providers, provider.NewTomTom(cfg.TomTomKey))
+		ps = append(ps, provider.NewTomTom(cfg.TomTomKey))
 	}
-	return c
+	return ps
+}
+
+// Searchers builds an address search for each configured API key, TomTom first
+// (its search API is free within the same key and does typeahead).
+func Searchers(cfg *config.Config) []provider.Searcher {
+	var ss []provider.Searcher
+	if cfg.TomTomKey != "" {
+		ss = append(ss, provider.NewTomTom(cfg.TomTomKey))
+	}
+	if cfg.GoogleKey != "" {
+		ss = append(ss, provider.NewGoogle(cfg.GoogleKey))
+	}
+	return ss
+}
+
+// refresh switches to the latest saved settings, if they changed.
+func (c *Collector) refresh() {
+	if c.Live == nil {
+		return
+	}
+	if cfg := c.Live.Get(); cfg != c.Cfg {
+		c.Cfg = cfg
+		c.Providers = Providers(cfg)
+		c.Log.Info("settings reloaded", "tz", cfg.Location.String(),
+			"morning", cfg.Morning.From.String()+"-"+cfg.Morning.To.String(),
+			"evening", cfg.Evening.From.String()+"-"+cfg.Evening.To.String(), "step", cfg.Step)
+	}
 }
 
 func (c *Collector) cap(p string) int {
@@ -198,15 +231,29 @@ func (c *Collector) SweepRoadworks(ctx context.Context) {
 	c.Log.Info("roadworks sweep done", "near_route", kept)
 }
 
-// Loop ticks once per minute until ctx is done.
+// Loop ticks once per minute until ctx is done. Route queries are skipped while
+// the config is incomplete (no addresses or keys yet); the roadworks sweep still runs.
 func (c *Collector) Loop(ctx context.Context) {
 	last := time.Time{}
+	lastWarn := ""
 	for {
+		c.refresh()
 		now := c.Now().In(c.Cfg.Location).Truncate(time.Minute)
 		if now.After(last) {
 			last = now
-			if jobs := c.Due(now); len(jobs) > 0 {
-				c.Run(ctx, jobs)
+			if err := c.Cfg.Validate(); err != nil {
+				if err.Error() != lastWarn {
+					c.Log.Warn("route sampling paused until settings are complete", "reason", err)
+					lastWarn = err.Error()
+				}
+			} else {
+				if lastWarn != "" {
+					c.Log.Info("route sampling active")
+					lastWarn = ""
+				}
+				if jobs := c.Due(now); len(jobs) > 0 {
+					c.Run(ctx, jobs)
+				}
 			}
 			if slots.ClockOf(now) == c.Cfg.RoadworksAt {
 				c.SweepRoadworks(ctx)

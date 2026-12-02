@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Commute settings</title>
+{{template "style"}}
+<style>
+form .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 10px 0; }
+label.f { display: block; font-weight: 600; margin: 14px 0 4px; }
+.card > label.f:first-child { margin-top: 0; }
+input[type=text], input[type=password], input[type=number], input[type=time] {
+  font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
+input[type=text], input[type=password] { width: 100%; }
+input[type=number] { width: 7em; }
+.days label { white-space: nowrap; }
+.src { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 6px; }
+.err { color: var(--new); font-size: 14px; margin: 4px 0 0; }
+.ok { color: var(--s6); }
+.help { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
+.addr { position: relative; }
+.sugg { position: absolute; z-index: 2; left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: 4px 0; list-style: none;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
+.sugg li { padding: 6px 10px; cursor: pointer; }
+.sugg li:hover, .sugg li.active { background: var(--bg); }
+.sugg li.none { color: var(--muted); cursor: default; }
+.status { font-size: 13px; margin: 4px 0 0; color: var(--muted); }
+button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+button.primary { background: var(--s1); border-color: var(--s1); color: #fff; }
+.notice { border-color: var(--s6); }
+</style>
+</head>
+<body>
+<main>
+  <p class="meta"><a href="./">← report</a></p>
+  <h1>Settings</h1>
+  <p class="meta">Saved here, stored in the database, applied right away (no restart). A cleared field falls back to the container environment, then to the built-in default.</p>
+
+  {{if .Saved}}<div class="card notice"><strong class="ok">Saved.</strong>{{range .Notes}}<br>{{.}}{{end}}</div>{{end}}
+  {{if .Errors}}<div class="card warn"><strong>Not saved.</strong> Fix the fields marked below.{{with index .Errors "form"}}<br>{{.}}{{end}}</div>{{end}}
+
+  <form method="post" action="settings" autocomplete="off">
+  <h2>Route</h2>
+  <div class="card">
+    {{template "addr" .Home}}
+    {{template "addr" .Work}}
+    {{if not .CanSearch}}<p class="help">Address search needs an API key: add one below and save, then search. Coordinates (lat,lon) work without a key.</p>{{end}}
+    <p class="row"><button type="button" id="test">Test route now</button> <span class="status" id="test-out">Uses the saved settings and one call per provider from today's cap.</span></p>
+  </div>
+
+  <h2>When to sample</h2>
+  <div class="card">
+    <label class="f">Weekdays <span class="src">{{index .Src "COMMUTE_WEEKDAYS"}}</span></label>
+    <div class="row days">{{range .Days}}<label><input type="checkbox" name="weekday" value="{{.Name}}"{{if .Checked}} checked{{end}}> {{.Name}}</label>{{end}}</div>
+    {{with index .Errors "weekdays"}}<p class="err">{{.}}</p>{{end}}
+
+    <label class="f">Morning departures, to work <span class="src">{{index .Src "COMMUTE_MORNING"}}</span></label>
+    <div class="row"><input type="time" name="morning_from" value="{{.MorningFrom}}" required> to <input type="time" name="morning_to" value="{{.MorningTo}}" required></div>
+    {{with index .Errors "morning"}}<p class="err">{{.}}</p>{{end}}
+
+    <label class="f">Evening departures, home <span class="src">{{index .Src "COMMUTE_EVENING"}}</span></label>
+    <div class="row"><input type="time" name="evening_from" value="{{.EveningFrom}}" required> to <input type="time" name="evening_to" value="{{.EveningTo}}" required></div>
+    {{with index .Errors "evening"}}<p class="err">{{.}}</p>{{end}}
+
+    <label class="f">Every <span class="src">{{index .Src "COMMUTE_STEP"}}</span></label>
+    <div class="row"><input type="number" name="step" min="1" max="120" value="{{.StepMin}}" required> minutes</div>
+    {{with index .Errors "step"}}<p class="err">{{.}}</p>{{end}}
+
+    <label class="f">Arrive at work by <span class="src">{{index .Src "COMMUTE_TARGET_ARRIVAL"}}</span></label>
+    <div class="row"><input type="time" name="target" value="{{.Target}}"> <label><input type="checkbox" name="target_off" value="1"{{if .TargetOff}} checked{{end}}> no target</label></div>
+    <p class="help">Morning recommendations only count departures whose bad-day (p90) drive still arrives by then.</p>
+    {{with index .Errors "target"}}<p class="err">{{.}}</p>{{end}}
+
+    <label class="f">Time zone <span class="src">{{index .Src "COMMUTE_TZ"}}</span></label>
+    <input type="text" name="tz" value="{{.TZ}}" required>
+    {{with index .Errors "tz"}}<p class="err">{{.}}</p>{{end}}
+  </div>
+
+  <h2>API keys and limits</h2>
+  <div class="card">
+    {{template "key" .Google}}
+    <label class="f">Google calls per day, max <span class="src">{{index .Src "GOOGLE_DAILY_CAP"}}</span></label>
+    <input type="number" name="google_cap" min="0" value="{{.GoogleCap}}" required>
+    {{with index .Errors "google_cap"}}<p class="err">{{.}}</p>{{end}}
+
+    {{template "key" .TomTom}}
+    <label class="f">TomTom calls per day, max <span class="src">{{index .Src "TOMTOM_DAILY_CAP"}}</span></label>
+    <input type="number" name="tomtom_cap" min="0" value="{{.TomTomCap}}" required>
+    {{with index .Errors "tomtom_cap"}}<p class="err">{{.}}</p>{{end}}
+    <p class="help">Caps count route queries only. Keys are stored in the database on the data volume.</p>
+  </div>
+
+  <h2>Daily jobs and roadworks</h2>
+  <div class="card">
+    <label class="f">Fetch the day's predicted curve at <span class="src">{{index .Src "COMMUTE_PREDICT_AT"}}</span></label>
+    <input type="time" name="predict_at" value="{{.PredictAt}}" required>
+    {{with index .Errors "predict_at"}}<p class="err">{{.}}</p>{{end}}
+
+    <label class="f">Roadworks check at <span class="src">{{index .Src "COMMUTE_ROADWORKS_AT"}}</span></label>
+    <input type="time" name="roadworks_at" value="{{.RoadworksAt}}" required>
+    {{with index .Errors "roadworks_at"}}<p class="err">{{.}}</p>{{end}}
+
+    <label class="f">Roadworks within <span class="src">{{index .Src "ROADWORKS_RADIUS_M"}}</span></label>
+    <div class="row"><input type="number" name="radius" min="1" value="{{.Radius}}" required> metres of the route</div>
+    {{with index .Errors "radius"}}<p class="err">{{.}}</p>{{end}}
+
+    <label class="f">Autobahns to check <span class="src">{{index .Src "AUTOBAHN_ROADS"}}</span></label>
+    <input type="text" name="roads" value="{{.Roads}}">
+    {{with index .Errors "roads"}}<p class="err">{{.}}</p>{{end}}
+  </div>
+
+  <p><button type="submit" class="primary">Save settings</button></p>
+  </form>
+</main>
+<script>
+(function () {
+  function debounce(fn, ms) { let t; return function () { clearTimeout(t); const a = arguments; t = setTimeout(() => fn.apply(null, a), ms); }; }
+  document.querySelectorAll('.addrwrap').forEach(function (box) {
+    const q = box.querySelector('input[type=text]');
+    const coords = box.querySelector('input[name$=_coords]');
+    const label = box.querySelector('input[name$=_label]');
+    const status = box.querySelector('.status');
+    const list = box.querySelector('.sugg');
+    let items = [], active = -1, seq = 0;
+    function close() { list.hidden = true; list.innerHTML = ''; items = []; active = -1; }
+    function pick(p) {
+      q.value = p.label; label.value = p.label; coords.value = p.lat.toFixed(6) + ',' + p.lon.toFixed(6);
+      setStatus(true, p.lat, p.lon); close();
+    }
+    function setStatus(ok, lat, lon) {
+      status.innerHTML = '';
+      if (ok) {
+        const s = document.createElement('span'); s.className = 'ok'; s.textContent = '✓ Found ';
+        const a = document.createElement('a');
+        a.href = 'https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lon + '#map=17/' + lat + '/' + lon;
+        a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'show on map';
+        status.append(s, a);
+      } else {
+        status.textContent = 'Not verified yet: pick a suggestion, or it is looked up when you save.';
+      }
+    }
+    function render(results, err) {
+      list.innerHTML = ''; items = results; active = -1;
+      if (err || !results.length) {
+        const li = document.createElement('li'); li.className = 'none';
+        li.textContent = err || 'No place found. Check the spelling.';
+        list.append(li);
+      }
+      results.forEach(function (p, i) {
+        const li = document.createElement('li'); li.textContent = p.label;
+        li.addEventListener('mousedown', function (e) { e.preventDefault(); pick(p); });
+        list.append(li);
+      });
+      list.hidden = false;
+    }
+    const search = debounce(function (text) {
+      const my = ++seq;
+      fetch('settings/search?q=' + encodeURIComponent(text), { credentials: 'same-origin' })
+        .then(r => r.json()).then(function (d) { if (my === seq && q.value.trim() === text) render(d.results || [], d.error); })
+        .catch(function () { if (my === seq) render([], 'Search failed.'); });
+    }, 300);
+    q.addEventListener('input', function () {
+      coords.value = ''; label.value = ''; setStatus(false);
+      const text = q.value.trim();
+      if (text.length < 3 || /^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(text)) { close(); return; }
+      search(text);
+    });
+    q.addEventListener('keydown', function (e) {
+      const lis = list.querySelectorAll('li:not(.none)');
+      if (list.hidden || !lis.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        active = (active + (e.key === 'ArrowDown' ? 1 : lis.length - 1)) % lis.length;
+        lis.forEach((li, i) => li.classList.toggle('active', i === active));
+      } else if (e.key === 'Enter' && active >= 0) {
+        e.preventDefault(); pick(items[active]);
+      } else if (e.key === 'Escape') { close(); }
+    });
+    q.addEventListener('blur', close);
+  });
+  const btn = document.getElementById('test'), out = document.getElementById('test-out');
+  btn.addEventListener('click', function () {
+    btn.disabled = true; out.textContent = 'Asking the providers…';
+    fetch('settings/test', { method: 'POST', credentials: 'same-origin' }).then(r => r.json()).then(function (d) {
+      if (d.error) { out.textContent = 'Not ready: ' + d.error; return; }
+      out.textContent = (d.results || []).map(function (r) {
+        return r.error ? r.provider + ': failed (' + r.error + ')' : r.provider + ': ' + r.minutes + ' min, ' + r.km + ' km right now';
+      }).join(' · ') || 'No provider configured.';
+    }).catch(function () { out.textContent = 'Test failed.'; }).finally(function () { btn.disabled = false; });
+  });
+})();
+</script>
+</body>
+</html>
+
+{{define "addr"}}
+<div class="addrwrap">
+<label class="f" for="{{.Name}}_q">{{.Title}} <span class="src">{{.Source}}</span></label>
+<div class="addr">
+  <input type="text" id="{{.Name}}_q" name="{{.Name}}_q" value="{{.Query}}" placeholder="Search street, number, town or a place name" spellcheck="false">
+  <input type="hidden" name="{{.Name}}_coords" value="{{.Coords}}">
+  <input type="hidden" name="{{.Name}}_label" value="{{.Label}}">
+  <ul class="sugg" hidden></ul>
+</div>
+{{if .Error}}<p class="status err">{{.Error}}</p>
+{{else if .Verified}}<p class="status"><span class="ok">✓ Found</span> <a href="{{.MapURL}}" target="_blank" rel="noopener">show on map</a></p>
+{{else if .Query}}<p class="status">Not verified: kept as typed. Pick a suggestion to pin the exact spot.</p>
+{{else}}<p class="status"></p>{{end}}
+</div>
+{{end}}
+
+{{define "key"}}
+<label class="f" for="{{.Name}}">{{.Title}} <span class="src">{{if .Set}}set {{.Hint}} · {{.Source}}{{else}}not set{{end}}</span></label>
+<input type="password" id="{{.Name}}" name="{{.Name}}" placeholder="{{if .Set}}leave blank to keep the current key{{else}}paste key{{end}}" autocomplete="new-password">
+{{if and .Set (eq .Source "saved")}}<label><input type="checkbox" name="{{.Name}}_clear" value="1"> remove saved key</label>{{end}}
+<p class="help">{{.Help}}</p>
+{{end}}

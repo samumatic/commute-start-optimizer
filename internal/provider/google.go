@@ -14,16 +14,18 @@ import (
 // Google uses the Routes API computeRoutes with TRAFFIC_AWARE routing
 // (billed as "Compute Routes Pro").
 type Google struct {
-	Key      string
-	Endpoint string // override for tests
-	Client   *http.Client
+	Key        string
+	Endpoint   string // override for tests
+	GeocodeURL string // override for tests
+	Client     *http.Client
 }
 
 func NewGoogle(key string) *Google {
 	return &Google{
-		Key:      key,
-		Endpoint: "https://routes.googleapis.com/directions/v2:computeRoutes",
-		Client:   &http.Client{Timeout: 30 * time.Second},
+		Key:        key,
+		Endpoint:   "https://routes.googleapis.com/directions/v2:computeRoutes",
+		GeocodeURL: "https://maps.googleapis.com/maps/api/geocode/json",
+		Client:     &http.Client{Timeout: 30 * time.Second},
 	}
 }
 

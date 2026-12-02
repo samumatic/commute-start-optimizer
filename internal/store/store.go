@@ -52,6 +52,12 @@ CREATE TABLE IF NOT EXISTS roadworks (
 	last_seen   TEXT NOT NULL,
 	raw         TEXT
 );
+
+-- values saved from the settings page; override env vars of the same name
+CREATE TABLE IF NOT EXISTS settings (
+	key   TEXT PRIMARY KEY,
+	value TEXT NOT NULL
+);
 `
 
 type Store struct{ db *sql.DB }
@@ -272,4 +278,43 @@ func (s *Store) ExportRows(ctx context.Context, fn func(rec []string) error) err
 		}
 	}
 	return rows.Err()
+}
+
+// Settings returns all values saved from the settings page.
+func (s *Store) Settings(ctx context.Context) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM settings`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
+}
+
+// SaveSettings sets the non-empty values and deletes the keys whose value is empty, in one transaction.
+func (s *Store) SaveSettings(ctx context.Context, kv map[string]string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for k, v := range kv {
+		if v == "" {
+			_, err = tx.ExecContext(ctx, `DELETE FROM settings WHERE key=?`, k)
+		} else {
+			_, err = tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES (?,?)
+				ON CONFLICT(key) DO UPDATE SET value=excluded.value`, k, v)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
