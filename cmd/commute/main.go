@@ -37,26 +37,39 @@ func run() error {
 	if len(os.Args) > 1 {
 		cmd = os.Args[1]
 	}
-	cfg, err := config.Load()
+	base, err := config.Load()
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(cfg.DBPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(base.DBPath), 0o755); err != nil {
 		return err
 	}
-	st, err := store.Open(cfg.DBPath)
+	st, err := store.Open(base.DBPath)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
+	cfg := base
+	saved, err := st.Settings(context.Background())
+	if err != nil {
+		return err
+	}
+	if len(saved) > 0 {
+		if cfg, err = config.LoadWith(saved); err != nil {
+			slog.Warn("saved settings invalid, using env only", "err", err)
+			cfg = base
+		}
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	live := config.NewLive(cfg)
 	col := collector.New(cfg, st)
+	col.Live = live
 
 	switch cmd {
 	case "serve":
-		return serve(ctx, cfg, st, col)
+		return serve(ctx, live, st, col)
 	case "sample":
 		if err := cfg.Validate(); err != nil {
 			return err
@@ -76,22 +89,22 @@ func run() error {
 	return nil
 }
 
-func serve(ctx context.Context, cfg *config.Config, st *store.Store, col *collector.Collector) error {
-	if err := cfg.Validate(); err != nil {
-		slog.Warn("collector disabled, serving report only", "reason", err)
-	} else {
-		names := []string{}
-		for _, p := range col.Providers {
-			names = append(names, p.Name())
-		}
-		slog.Info("collector running", "providers", names, "tz", cfg.Location.String(),
-			"morning", fmt.Sprintf("%s-%s", cfg.Morning.From, cfg.Morning.To),
-			"evening", fmt.Sprintf("%s-%s", cfg.Evening.From, cfg.Evening.To), "step", cfg.Step)
-		go col.Loop(ctx)
+func serve(ctx context.Context, live *config.Live, st *store.Store, col *collector.Collector) error {
+	cfg := live.Get()
+	names := []string{}
+	for _, p := range col.Providers {
+		names = append(names, p.Name())
 	}
+	slog.Info("collector running", "providers", names, "tz", cfg.Location.String(),
+		"morning", fmt.Sprintf("%s-%s", cfg.Morning.From, cfg.Morning.To),
+		"evening", fmt.Sprintf("%s-%s", cfg.Evening.From, cfg.Evening.To), "step", cfg.Step)
+	if cfg.AdminPassword == "" {
+		slog.Warn("COMMUTE_ADMIN_PASSWORD not set: settings page is disabled")
+	}
+	go col.Loop(ctx)
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           (&report.Server{Cfg: cfg, Store: st}).Handler(),
+		Handler:           (&report.Server{Live: live, Store: st}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {

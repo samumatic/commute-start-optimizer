@@ -2,7 +2,7 @@ package report
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"encoding/csv"
 	"fmt"
 	"html/template"
@@ -12,18 +12,23 @@ import (
 	"time"
 
 	"github.com/samumatic/commute-start-optimizer/internal/config"
+	"github.com/samumatic/commute-start-optimizer/internal/provider"
 	"github.com/samumatic/commute-start-optimizer/internal/slots"
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
 
-//go:embed page.tmpl
-var pageSrc string
+//go:embed *.tmpl
+var tmplFS embed.FS
 
-var page = template.Must(template.New("page").Parse(pageSrc))
+var (
+	page         = template.Must(template.New("page.tmpl").ParseFS(tmplFS, "page.tmpl", "style.tmpl"))
+	settingsPage = template.Must(template.New("settings.tmpl").ParseFS(tmplFS, "settings.tmpl", "style.tmpl"))
+)
 
 type Server struct {
-	Cfg   *config.Config
-	Store *store.Store
+	Live      *config.Live
+	Store     *store.Store
+	Searchers func(*config.Config) []provider.Searcher // address search; nil = from the configured keys
 }
 
 func (s *Server) Handler() http.Handler {
@@ -31,7 +36,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.index)
 	mux.HandleFunc("GET /samples.csv", s.csv)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
-	return mux
+	mux.Handle("GET /settings", s.admin(http.HandlerFunc(s.settingsGet)))
+	mux.Handle("POST /settings", s.admin(http.HandlerFunc(s.settingsPost)))
+	mux.Handle("GET /settings/search", s.admin(http.HandlerFunc(s.search)))
+	mux.Handle("POST /settings/test", s.admin(http.HandlerFunc(s.testRoute)))
+	// Basic-auth credentials ride along on cross-site requests; reject cross-origin writes.
+	return http.NewCrossOriginProtection().Handler(mux)
 }
 
 type dirView struct {
@@ -62,6 +72,7 @@ type pageData struct {
 	BestDay    string
 	Roadworks  []rwView
 	TargetNote string
+	Setup      string // why sampling is paused, if it is
 }
 
 type rwView struct {
@@ -99,7 +110,7 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) build(ctx context.Context, prov string) (*pageData, error) {
-	cfg := s.Cfg
+	cfg := s.Live.Get()
 	provs, err := s.Store.Providers(ctx)
 	if err != nil {
 		return nil, err
@@ -115,6 +126,9 @@ func (s *Server) build(ctx context.Context, prov string) (*pageData, error) {
 	d := &pageData{
 		Generated: time.Now().In(cfg.Location).Format("Mon 02 Jan 2006 15:04"),
 		Provider:  prov, Providers: provs,
+	}
+	if err := cfg.Validate(); err != nil {
+		d.Setup = err.Error()
 	}
 	obs, err := s.Store.Points(ctx, prov, "observed")
 	if err != nil {

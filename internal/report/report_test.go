@@ -54,7 +54,7 @@ func TestIndexRenders(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	srv := httptest.NewServer((&Server{Cfg: cfg, Store: st}).Handler())
+	srv := httptest.NewServer((&Server{Live: config.NewLive(cfg), Store: st}).Handler())
 	defer srv.Close()
 
 	get := func() string {

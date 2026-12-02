@@ -113,3 +113,22 @@ func TestRunStoresAndCaps(t *testing.T) {
 		t.Fatalf("failed sample leaked into points: %d", len(pts))
 	}
 }
+
+func TestRefreshPicksUpNewSettings(t *testing.T) {
+	c, _, _ := setup(t, time.Now())
+	live := config.NewLive(c.Cfg)
+	c.Live = live
+	c.refresh()
+	if len(c.Providers) != 1 { // fake still in place: nothing changed
+		t.Fatal("providers rebuilt without a change")
+	}
+	next, err := config.LoadWith(map[string]string{"TOMTOM_API_KEY": "t", "COMMUTE_STEP": "20m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	live.Set(next)
+	c.refresh()
+	if c.Cfg.Step != 20*time.Minute || len(c.Providers) != 2 || c.Providers[1].Name() != "tomtom" {
+		t.Fatalf("got step %v, %d providers", c.Cfg.Step, len(c.Providers))
+	}
+}
