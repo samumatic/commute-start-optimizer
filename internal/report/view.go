@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/samumatic/commute-start-optimizer/internal/slots"
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
 
@@ -109,14 +108,12 @@ func newHeatmap(series []Series, xs []string) *heatmap {
 // MaxFmt labels the dark end of the colour scale.
 func (h *heatmap) MaxFmt() string { return "+" + fmtMin(h.Max) }
 
-// dailyMeans is the mean observed drive per sampled date in one direction, the last n dates, oldest first.
-func dailyMeans(points []store.Point, dir slots.Direction, n int) []float64 {
+// dailyMeans is the mean observed drive per sampled date, the last n dates, oldest first.
+func dailyMeans(points []store.Point, n int) []float64 {
 	sum, cnt := map[string]float64{}, map[string]int{}
 	for _, p := range points {
-		if p.Direction == string(dir) {
-			sum[p.LocalDate] += float64(p.DurationS) / 60
-			cnt[p.LocalDate]++
-		}
+		sum[p.LocalDate] += float64(p.DurationS) / 60
+		cnt[p.LocalDate]++
 	}
 	dates := make([]string, 0, len(sum))
 	for d := range sum {

@@ -1,7 +1,7 @@
 // Command commute collects commute travel times and serves an HTML report.
 //
 //	commute serve      run scheduler + report server (default)
-//	commute sample     one live sample now, both directions
+//	commute sample     one live sample now, every active commute
 //	commute predict    fetch today's predicted curve now
 //	commute roadworks  run the roadworks sweep now
 package main
@@ -21,7 +21,6 @@ import (
 	"github.com/samumatic/commute-start-optimizer/internal/collector"
 	"github.com/samumatic/commute-start-optimizer/internal/config"
 	"github.com/samumatic/commute-start-optimizer/internal/report"
-	"github.com/samumatic/commute-start-optimizer/internal/slots"
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
 
@@ -67,20 +66,36 @@ func run() error {
 	col := collector.New(cfg, st)
 	col.Live = live
 
+	commutes := func() ([]store.Commute, error) {
+		if err := cfg.Validate(); err != nil {
+			return nil, err
+		}
+		cs, err := st.Commutes(ctx)
+		if err == nil && len(collector.Active(cs)) == 0 {
+			err = errors.New("no active commute: add one in the web UI")
+		}
+		return cs, err
+	}
 	switch cmd {
 	case "serve":
 		return serve(ctx, live, st, col)
 	case "sample":
-		if err := cfg.Validate(); err != nil {
+		cs, err := commutes()
+		if err != nil {
 			return err
 		}
 		now := time.Now().In(cfg.Location)
-		col.Run(ctx, []collector.Job{{Direction: slots.ToWork, Departure: now, Kind: "observed"}, {Direction: slots.ToHome, Departure: now, Kind: "observed"}})
+		var jobs []collector.Job
+		for _, c := range collector.Active(cs) {
+			jobs = append(jobs, collector.Job{Commute: c, Departure: now, Kind: "observed"})
+		}
+		col.Run(ctx, jobs)
 	case "predict":
-		if err := cfg.Validate(); err != nil {
+		cs, err := commutes()
+		if err != nil {
 			return err
 		}
-		col.Run(ctx, col.DayJobs(time.Now(), "predicted"))
+		col.Run(ctx, col.DayJobs(time.Now(), "predicted", cs))
 	case "roadworks":
 		col.SweepRoadworks(ctx)
 	default:
@@ -95,9 +110,7 @@ func serve(ctx context.Context, live *config.Live, st *store.Store, col *collect
 	for _, p := range col.Providers {
 		names = append(names, p.Name())
 	}
-	slog.Info("collector running", "providers", names, "tz", cfg.Location.String(),
-		"morning", fmt.Sprintf("%s-%s", cfg.Morning.From, cfg.Morning.To),
-		"evening", fmt.Sprintf("%s-%s", cfg.Evening.From, cfg.Evening.To), "step", cfg.Step)
+	slog.Info("collector running", "providers", names, "tz", cfg.Location.String(), "step", cfg.Step)
 	go col.Loop(ctx)
 	srv := &http.Server{
 		Addr:              cfg.Listen,

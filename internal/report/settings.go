@@ -6,17 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/samumatic/commute-start-optimizer/internal/collector"
 	"github.com/samumatic/commute-start-optimizer/internal/config"
 	"github.com/samumatic/commute-start-optimizer/internal/provider"
-	"github.com/samumatic/commute-start-optimizer/internal/slots"
-	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
 
 func (s *Server) searchers(cfg *config.Config) []provider.Searcher {
@@ -26,34 +22,9 @@ func (s *Server) searchers(cfg *config.Config) []provider.Searcher {
 	return collector.Searchers(cfg)
 }
 
-type addrView struct {
-	Name     string // form field prefix: home | work
-	Title    string
-	Query    string // text shown in the search box
-	Coords   string // "lat,lon" when the address resolved to a point
-	Label    string
-	Source   string
-	Error    string
-	Verified bool
-}
-
-// MapURL links the resolved point on OpenStreetMap.
-func (a addrView) MapURL() string {
-	lat, lon, ok := provider.ParseLatLon(a.Coords)
-	if !ok {
-		return ""
-	}
-	return fmt.Sprintf("https://www.openstreetmap.org/?mlat=%f&mlon=%f#map=17/%f/%f", lat, lon, lat, lon)
-}
-
 type keyView struct {
 	Name, Title, Hint, Source, Help string
 	Set                             bool
-}
-
-type dayView struct {
-	Name    string
-	Checked bool
 }
 
 type settingsView struct {
@@ -62,17 +33,9 @@ type settingsView struct {
 	Notes       []string
 	Errors      map[string]string
 	Src         map[string]string
-	Home, Work  addrView
 	Google      keyView
 	TomTom      keyView
-	Days        []dayView
-	MorningFrom string
-	MorningTo   string
-	EveningFrom string
-	EveningTo   string
 	StepMin     int
-	Target      string
-	TargetOff   bool
 	PredictAt   string
 	RoadworksAt string
 	TZ          string
@@ -80,7 +43,6 @@ type settingsView struct {
 	TomTomCap   string
 	Radius      string
 	Roads       string
-	CanSearch   bool
 
 	OIDCIssuer   string
 	OIDCClientID string
@@ -91,8 +53,6 @@ type settingsView struct {
 	PublicReport bool
 }
 
-var dayOrder = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
-
 // view renders effective raw values (saved over env over default).
 func view(saved map[string]string) *settingsView {
 	get := func(k string) string { return config.Value(k, saved) }
@@ -100,23 +60,6 @@ func view(saved map[string]string) *settingsView {
 	for _, f := range config.Editable {
 		v.Src[f.Key] = config.Source(f.Key, saved)
 	}
-	addr := func(name, title, key string) addrView {
-		a := addrView{Name: name, Title: title, Source: v.Src[key], Label: get(key + "_LABEL")}
-		raw := get(key)
-		if _, _, ok := provider.ParseLatLon(raw); ok {
-			a.Coords, a.Verified = raw, true
-			a.Query = a.Label
-			if a.Query == "" {
-				a.Query = raw
-			}
-		} else {
-			a.Query = raw
-		}
-		return a
-	}
-	v.Home = addr("home", "Home (start of the morning trip)", "COMMUTE_HOME")
-	v.Work = addr("work", "Work (destination of the morning trip)", "COMMUTE_WORK")
-
 	key := func(name, title, k, help string) keyView {
 		kv := keyView{Name: name, Title: title, Source: v.Src[k], Help: help}
 		if val := get(k); val != "" {
@@ -127,22 +70,8 @@ func view(saved map[string]string) *settingsView {
 	}
 	v.Google = key("google_key", "Google Maps API key", "GOOGLE_MAPS_API_KEY", "Routes API for travel times. Address search also needs the Geocoding API enabled on this key.")
 	v.TomTom = key("tomtom_key", "TomTom API key", "TOMTOM_API_KEY", "Routing + Search API (address search uses TomTom first when set).")
-	v.CanSearch = v.Google.Set || v.TomTom.Set
-
-	days, _ := slots.ParseWeekdays(get("COMMUTE_WEEKDAYS"))
-	for _, n := range dayOrder {
-		d, _ := slots.ParseWeekdays(n)
-		v.Days = append(v.Days, dayView{n, len(d) == 1 && slots.HasDay(days, d[0])})
-	}
-	v.MorningFrom, v.MorningTo, _ = strings.Cut(get("COMMUTE_MORNING"), "-")
-	v.EveningFrom, v.EveningTo, _ = strings.Cut(get("COMMUTE_EVENING"), "-")
 	if d, err := time.ParseDuration(get("COMMUTE_STEP")); err == nil {
 		v.StepMin = int(d / time.Minute)
-	}
-	if t := get("COMMUTE_TARGET_ARRIVAL"); t == "off" {
-		v.TargetOff = true
-	} else {
-		v.Target = t
 	}
 	v.PredictAt, v.RoadworksAt, v.TZ = get("COMMUTE_PREDICT_AT"), get("COMMUTE_ROADWORKS_AT"), get("COMMUTE_TZ")
 	v.GoogleCap, v.TomTomCap = get("GOOGLE_DAILY_CAP"), get("TOMTOM_DAILY_CAP")
@@ -171,8 +100,7 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, code int
 
 // fieldOf maps a config key to the form field that shows its error.
 var fieldOf = map[string]string{
-	"COMMUTE_MORNING": "morning", "COMMUTE_EVENING": "evening", "COMMUTE_STEP": "step",
-	"COMMUTE_WEEKDAYS": "weekdays", "COMMUTE_TARGET_ARRIVAL": "target", "COMMUTE_PREDICT_AT": "predict_at",
+	"COMMUTE_STEP": "step", "COMMUTE_PREDICT_AT": "predict_at",
 	"COMMUTE_ROADWORKS_AT": "roadworks_at", "COMMUTE_TZ": "tz", "GOOGLE_DAILY_CAP": "google_cap",
 	"TOMTOM_DAILY_CAP": "tomtom_cap", "ROADWORKS_RADIUS_M": "radius", "AUTOBAHN_ROADS": "roads",
 }
@@ -197,15 +125,7 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 		next[k] = v
 	}
 	set := func(k, v string) { next[k] = v }
-	set("COMMUTE_WEEKDAYS", strings.Join(r.PostForm["weekday"], ","))
-	set("COMMUTE_MORNING", f("morning_from")+"-"+f("morning_to"))
-	set("COMMUTE_EVENING", f("evening_from")+"-"+f("evening_to"))
 	set("COMMUTE_STEP", f("step")+"m")
-	if r.PostFormValue("target_off") != "" {
-		set("COMMUTE_TARGET_ARRIVAL", "off")
-	} else {
-		set("COMMUTE_TARGET_ARRIVAL", f("target"))
-	}
 	set("COMMUTE_PREDICT_AT", f("predict_at"))
 	set("COMMUTE_ROADWORKS_AT", f("roadworks_at"))
 	set("COMMUTE_TZ", f("tz"))
@@ -232,29 +152,7 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	errs := map[string]string{}
-	if len(r.PostForm["weekday"]) == 0 {
-		errs["weekdays"] = "Pick at least one day."
-	}
 	var notes []string
-	// Addresses need the keys from this same submission, so they come after.
-	keysCfg := &config.Config{GoogleKey: config.Value("GOOGLE_MAPS_API_KEY", next), TomTomKey: config.Value("TOMTOM_API_KEY", next)}
-	searchers := s.searchers(keysCfg)
-	for _, a := range []struct{ name, key, title string }{{"home", "COMMUTE_HOME", "Home"}, {"work", "COMMUTE_WORK", "Work"}} {
-		coords, label, note, err := resolveAddress(ctx, searchers, f(a.name+"_q"), f(a.name+"_coords"), f(a.name+"_label"),
-			config.Value(a.key, saved), config.Value(a.key+"_LABEL", saved))
-		if err != nil {
-			errs[a.name] = err.Error()
-			continue
-		}
-		if coords != config.Value(a.key, saved) && config.Value(a.key, saved) != "" {
-			notes = append(notes, a.title+" changed: samples already stored were taken for the old address and are still part of the report.")
-		}
-		set(a.key, coords)
-		set(a.key+"_LABEL", label)
-		if note != "" {
-			notes = append(notes, a.title+": "+note)
-		}
-	}
 
 	cfg, err := config.LoadWith(next)
 	if err != nil {
@@ -282,13 +180,6 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 	if len(errs) > 0 {
 		v := view(next)
 		v.Errors = errs
-		// keep what was typed in a failed address box
-		if errs["home"] != "" {
-			v.Home.Query, v.Home.Coords, v.Home.Verified, v.Home.Error = f("home_q"), "", false, errs["home"]
-		}
-		if errs["work"] != "" {
-			v.Work.Query, v.Work.Coords, v.Work.Verified, v.Work.Error = f("work_q"), "", false, errs["work"]
-		}
 		s.renderSettings(w, r, http.StatusUnprocessableEntity, v)
 		return
 	}
@@ -314,6 +205,8 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 	v.Saved, v.Notes = true, notes
 	if err := cfg.Validate(); err != nil {
 		v.Notes = append(v.Notes, "Route sampling stays paused: "+err.Error()+".")
+	} else if cs, _ := s.Store.Commutes(ctx); len(collector.Active(cs)) == 0 {
+		v.Notes = append(v.Notes, "Next: add a commute, so there is something to sample.")
 	}
 	s.renderSettings(w, r, http.StatusOK, v)
 }
@@ -394,47 +287,4 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"results": ps})
-}
-
-type testResult struct {
-	Provider string  `json:"provider"`
-	Minutes  float64 `json:"minutes,omitempty"`
-	Km       float64 `json:"km,omitempty"`
-	Error    string  `json:"error,omitempty"`
-}
-
-// testRoute asks every configured provider for one live home -> work route with the saved settings.
-// Each call counts against that provider's daily cap.
-func (s *Server) testRoute(w http.ResponseWriter, r *http.Request) {
-	cfg := s.Live.Get()
-	if err := cfg.Validate(); err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"error": err.Error()})
-		return
-	}
-	day := time.Now().In(cfg.Location).Format("2006-01-02")
-	caps := map[string]int{"google": cfg.GoogleDailyCap, "tomtom": cfg.TomTomDailyCap}
-	var out []testResult
-	for _, p := range collector.Providers(cfg) {
-		res := testResult{Provider: p.Name()}
-		if err := s.Store.TakeCall(r.Context(), day, p.Name(), caps[p.Name()]); err != nil {
-			if errors.Is(err, store.ErrCapReached) {
-				res.Error = "daily cap reached"
-			} else {
-				res.Error = err.Error()
-			}
-			out = append(out, res)
-			continue
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		rt, err := p.Route(ctx, provider.Request{Origin: cfg.Home, Destination: cfg.Work})
-		cancel()
-		if err != nil {
-			res.Error = err.Error()
-		} else {
-			res.Minutes = math.Round(float64(rt.DurationS)/6) / 10
-			res.Km, _ = strconv.ParseFloat(strconv.FormatFloat(float64(rt.DistanceM)/1000, 'f', 1, 64), 64)
-		}
-		out = append(out, res)
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"results": out})
 }

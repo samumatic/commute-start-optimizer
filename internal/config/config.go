@@ -15,16 +15,11 @@ import (
 	"github.com/samumatic/commute-start-optimizer/internal/slots"
 )
 
+// Config holds the app-wide settings. The trips themselves (addresses, days, departure windows)
+// are commutes, stored in their own table (store.Commute).
 type Config struct {
-	Home, Work           string // "lat,lon" or a free-text address
-	HomeLabel, WorkLabel string // human-readable address picked in the UI; may be empty
-	Location             *time.Location
-
-	Morning, Evening slots.Window
-	Step             time.Duration
-	Weekdays         []time.Weekday
-	TargetArrival    slots.Clock // latest acceptable arrival for the morning trip; zero = none
-	HasTarget        bool
+	Location *time.Location
+	Step     time.Duration // sampling interval inside every commute's departure window
 
 	GoogleKey, TomTomKey string
 	GoogleDailyCap       int
@@ -50,16 +45,8 @@ type Config struct {
 
 // Editable lists the keys the settings page may save, with their built-in defaults.
 var Editable = []struct{ Key, Default string }{
-	{"COMMUTE_HOME", ""},
-	{"COMMUTE_HOME_LABEL", ""},
-	{"COMMUTE_WORK", ""},
-	{"COMMUTE_WORK_LABEL", ""},
 	{"COMMUTE_TZ", "Europe/Berlin"},
-	{"COMMUTE_WEEKDAYS", "Mon,Tue,Wed,Thu,Fri"},
-	{"COMMUTE_MORNING", "05:00-09:00"},
-	{"COMMUTE_EVENING", "15:30-19:30"},
 	{"COMMUTE_STEP", "10m"},
-	{"COMMUTE_TARGET_ARRIVAL", "08:30"},
 	{"COMMUTE_PREDICT_AT", "03:00"},
 	{"COMMUTE_ROADWORKS_AT", "04:00"},
 	{"GOOGLE_MAPS_API_KEY", ""},
@@ -120,10 +107,6 @@ func Load() (*Config, error) { return LoadWith(nil) }
 func LoadWith(saved map[string]string) (*Config, error) {
 	get := func(k string) string { return Value(k, saved) }
 	c := &Config{
-		Home:      get("COMMUTE_HOME"),
-		HomeLabel: get("COMMUTE_HOME_LABEL"),
-		Work:      get("COMMUTE_WORK"),
-		WorkLabel: get("COMMUTE_WORK_LABEL"),
 		GoogleKey: get("GOOGLE_MAPS_API_KEY"),
 		TomTomKey: get("TOMTOM_API_KEY"),
 
@@ -140,23 +123,8 @@ func LoadWith(saved map[string]string) (*Config, error) {
 	if c.Location, err = time.LoadLocation(get("COMMUTE_TZ")); err != nil {
 		return nil, &KeyError{"COMMUTE_TZ", err}
 	}
-	if c.Morning, err = slots.ParseWindow(get("COMMUTE_MORNING")); err != nil {
-		return nil, &KeyError{"COMMUTE_MORNING", err}
-	}
-	if c.Evening, err = slots.ParseWindow(get("COMMUTE_EVENING")); err != nil {
-		return nil, &KeyError{"COMMUTE_EVENING", err}
-	}
 	if c.Step, err = time.ParseDuration(get("COMMUTE_STEP")); err != nil || c.Step < time.Minute || c.Step%time.Minute != 0 {
 		return nil, &KeyError{"COMMUTE_STEP", fmt.Errorf("must be whole minutes, at least 1m")}
-	}
-	if c.Weekdays, err = slots.ParseWeekdays(get("COMMUTE_WEEKDAYS")); err != nil {
-		return nil, &KeyError{"COMMUTE_WEEKDAYS", err}
-	}
-	if v := get("COMMUTE_TARGET_ARRIVAL"); v != "off" {
-		if c.TargetArrival, err = slots.ParseClock(v); err != nil {
-			return nil, &KeyError{"COMMUTE_TARGET_ARRIVAL", err}
-		}
-		c.HasTarget = true
 	}
 	if c.PredictAt, err = slots.ParseClock(get("COMMUTE_PREDICT_AT")); err != nil {
 		return nil, &KeyError{"COMMUTE_PREDICT_AT", err}
@@ -199,11 +167,8 @@ type KeyError struct {
 func (e *KeyError) Error() string { return e.Key + ": " + e.Err.Error() }
 func (e *KeyError) Unwrap() error { return e.Err }
 
-// Validate checks what the collector needs; the report server alone does not need it.
+// Validate checks the app-wide part of what the collector needs; each commute is checked on its own.
 func (c *Config) Validate() error {
-	if c.Home == "" || c.Work == "" {
-		return fmt.Errorf("home and work address must be set")
-	}
 	if c.GoogleKey == "" && c.TomTomKey == "" {
 		return fmt.Errorf("set a Google and/or TomTom API key")
 	}

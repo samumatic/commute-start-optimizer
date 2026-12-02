@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>{{if .IsNew}}Add a commute{{else}}{{.Name}}{{end}} · Commute</title>
+{{template "head"}}
+</head>
+<body>
+{{template "top" .}}
+  <div class="page-head">
+    <div>
+      <h1>{{if .IsNew}}Add a commute{{else}}Edit {{.Name}}{{end}}</h1>
+      <p>{{if .ReverseOf}}Return trip of {{.ReverseOf}}: start and destination are swapped, check the times.{{else}}One trip you make regularly. Its departure window is sampled every {{.StepMin}} minutes on the days you pick.{{end}}</p>
+    </div>
+    <a class="btn btn--ghost btn--sm" href="commutes">{{icon "arrow-back-up"}} All commutes</a>
+  </div>
+
+  {{if not .CanSearch}}
+  <div class="alert alert--warning" role="status">{{icon "key"}}<div><b>Add an API key first</b>Address search and sampling both need a Google or TomTom key. <a href="settings#keys">Add a key in settings</a>, then come back here. Until then you can enter coordinates as lat,lon.</div></div>
+  {{end}}
+  {{if .Errors}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div><b>Not saved.</b>Fix the fields marked below.</div></div>{{end}}
+
+  <form method="post" action="commute" autocomplete="off" class="stack" id="commute-form">
+    <input type="hidden" name="id" value="{{.ID}}">
+    <section class="card">
+      <div class="card__head"><div><h2>Where</h2><p>Search an address or a place name, then pick a suggestion to pin the exact spot.</p></div></div>
+      <div class="form-grid">
+        <div class="field wide{{if index .Errors "name"}} field--error{{end}}">
+          <label for="name">Name</label>
+          <input type="text" id="name" name="name" value="{{.Name}}" placeholder="To work, Back home, Football …" maxlength="60" required>
+          {{with index .Errors "name"}}<p class="err">{{.}}</p>{{end}}
+        </div>
+        {{template "addr" .Origin}}
+        {{template "addr" .Dest}}
+      </div>
+      <div class="card__foot">
+        <button type="button" class="btn btn--outline btn--sm" id="swap">{{icon "arrows-up-down"}} Swap</button>
+        <button type="button" class="btn btn--outline btn--sm" id="test"{{if not .CanSearch}} disabled{{end}}>{{icon "player-play"}} Test route now</button>
+        <span class="help" id="test-out">{{if .CanSearch}}Asks for one live drive with what is in the form; uses one request per provider from today's cap.{{else}}Needs an API key.{{end}}</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card__head"><div><h2>When</h2><p>Departure times inside the window are sampled live, and once a day the provider's forecast for them is stored.</p></div></div>
+      <div class="form-grid">
+        <div class="field wide{{if index .Errors "weekdays"}} field--error{{end}}">
+          <span class="field__label">Days</span>
+          <div class="chips">{{range .Days}}<label class="chip"><input type="checkbox" name="weekday" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Name}}</span></label>{{end}}</div>
+          {{with index .Errors "weekdays"}}<p class="err">{{.}}</p>{{end}}
+        </div>
+        <div class="field{{if index .Errors "window"}} field--error{{end}}">
+          <span class="field__label">{{icon "clock"}} Leave between</span>
+          <div class="inline"><input type="time" name="from" value="{{.From}}" required aria-label="Earliest departure"> and <input type="time" name="to" value="{{.To}}" required aria-label="Latest departure"></div>
+          {{with index .Errors "window"}}<p class="err">{{.}}</p>{{end}}
+        </div>
+        <div class="field{{if index .Errors "target"}} field--error{{end}}">
+          <label for="target">{{icon "flag"}} Arrive by <span class="badge">optional</span></label>
+          <input type="time" id="target" name="target" value="{{.Target}}">
+          <p class="help">Then only departures whose bad-day (p90) drive still arrives in time are recommended. Leave empty for none.</p>
+          {{with index .Errors "target"}}<p class="err">{{.}}</p>{{end}}
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card__head"><div><h2>Source</h2><p>Requests count against the providers' daily caps, shared by all commutes.</p></div></div>
+      <div class="form-grid">
+        <div class="field wide{{if index .Errors "provider"}} field--error{{end}}">
+          <span class="field__label">Ask</span>
+          <div class="chips">{{range .Providers}}<label class="chip"><input type="radio" name="provider" value="{{.Value}}"{{if eq .Value $.Provider}} checked{{end}}{{if and .NoKey (ne .Value $.Provider)}} disabled{{end}}><span>{{.Label}}{{if .NoKey}} (no key){{end}}</span></label>{{end}}</div>
+          <p class="help">Asking only one provider halves the requests this commute uses.</p>
+          {{with index .Errors "provider"}}<p class="err">{{.}}</p>{{end}}
+        </div>
+        <label class="switch wide"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}><span><b>Sample this commute</b><span class="help">Switch off to pause it; its data stays in the report.</span></span></label>
+      </div>
+    </section>
+
+    <div class="savebar">
+      <span class="help">{{if .CallsPerDay}}≈ {{.CallsPerDay}} requests per provider on a sampled day.{{else}}Saved commutes start sampling at the next slot.{{end}}</span>
+      <span class="row-actions">
+        <a class="btn btn--ghost" href="commutes">Cancel</a>
+        <button type="submit" class="btn btn--primary">{{icon "circle-check"}} {{if .IsNew}}Add commute{{else}}Save{{end}}</button>
+      </span>
+    </div>
+  </form>
+
+  {{if not .IsNew}}
+  <section class="card" style="margin-top:16px">
+    <details class="danger-zone">
+      <summary>Delete this commute</summary>
+      <form method="post" action="commute-delete" class="inline">
+        <input type="hidden" name="id" value="{{.ID}}">
+        <span class="help">Stops sampling and removes it from the report. Its samples stay in the database and the CSV export.</span>
+        <button type="submit" class="btn btn--danger btn--sm">{{icon "trash"}} Delete {{.Name}}</button>
+      </form>
+    </details>
+  </section>
+  {{end}}
+{{template "bottom" .}}
+<script>
+(function () {
+  function debounce(fn, ms) { let t; return function () { clearTimeout(t); const a = arguments; t = setTimeout(() => fn.apply(null, a), ms); }; }
+  function mapLink(lat, lon) {
+    const a = document.createElement('a');
+    a.href = 'https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lon + '#map=17/' + lat + '/' + lon;
+    a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'show on map';
+    return a;
+  }
+  const boxes = {};
+  document.querySelectorAll('.addrwrap').forEach(function (box) {
+    const q = box.querySelector('input[type=text]');
+    const coords = box.querySelector('input[name$=_coords]');
+    const label = box.querySelector('input[name$=_label]');
+    const status = box.querySelector('.status');
+    const list = box.querySelector('.sugg');
+    let items = [], active = -1, seq = 0;
+    function close() { list.hidden = true; list.innerHTML = ''; items = []; active = -1; }
+    function setStatus(ok, lat, lon) {
+      status.className = 'status'; status.innerHTML = '';
+      if (ok) {
+        const s = document.createElement('span'); s.className = 'badge badge--success'; s.textContent = '✓ Found';
+        status.append(s, ' ', mapLink(lat, lon));
+      } else if (q.value.trim()) {
+        status.textContent = 'Not verified yet: pick a suggestion, or it is looked up when you save.';
+      }
+    }
+    function pick(p) {
+      q.value = p.label; label.value = p.label; coords.value = p.lat.toFixed(6) + ',' + p.lon.toFixed(6);
+      setStatus(true, p.lat, p.lon); close();
+    }
+    function render(results, err) {
+      list.innerHTML = ''; items = results; active = -1;
+      if (err || !results.length) {
+        const li = document.createElement('li'); li.className = 'none';
+        li.textContent = err || 'No place found. Check the spelling.';
+        list.append(li);
+      }
+      results.forEach(function (p) {
+        const li = document.createElement('li');
+        li.innerHTML = {{icon "map-pin"}};
+        li.append(p.label);
+        li.addEventListener('mousedown', function (e) { e.preventDefault(); pick(p); });
+        list.append(li);
+      });
+      list.hidden = false;
+    }
+    const search = debounce(function (text) {
+      const my = ++seq;
+      fetch('settings/search?q=' + encodeURIComponent(text), { credentials: 'same-origin' })
+        .then(r => r.json()).then(function (d) { if (my === seq && q.value.trim() === text) render(d.results || [], d.error); })
+        .catch(function () { if (my === seq) render([], 'Search failed.'); });
+    }, 300);
+    q.addEventListener('input', function () {
+      coords.value = ''; label.value = ''; setStatus(false);
+      const text = q.value.trim();
+      if (text.length < 3 || /^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(text)) { close(); return; }
+      search(text);
+    });
+    q.addEventListener('keydown', function (e) {
+      const lis = list.querySelectorAll('li:not(.none)');
+      if (list.hidden || !lis.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        active = (active + (e.key === 'ArrowDown' ? 1 : lis.length - 1)) % lis.length;
+        lis.forEach((li, i) => li.classList.toggle('active', i === active));
+      } else if (e.key === 'Enter' && active >= 0) {
+        e.preventDefault(); pick(items[active]);
+      } else if (e.key === 'Escape') { close(); }
+    });
+    q.addEventListener('blur', close);
+    boxes[box.dataset.name] = { q: q, coords: coords, label: label, status: status };
+  });
+
+  // Swap start and destination, including the pinned spot and its status line.
+  document.getElementById('swap').addEventListener('click', function () {
+    const a = boxes.origin, b = boxes.dest;
+    ['q', 'coords', 'label'].forEach(function (k) { const t = a[k].value; a[k].value = b[k].value; b[k].value = t; });
+    const s = a.status.innerHTML, c = a.status.className;
+    a.status.innerHTML = b.status.innerHTML; a.status.className = b.status.className;
+    b.status.innerHTML = s; b.status.className = c;
+  });
+
+  const form = document.getElementById('commute-form');
+  const btn = document.getElementById('test'), out = document.getElementById('test-out');
+  btn.addEventListener('click', function () {
+    btn.disabled = true; out.className = 'help'; out.textContent = 'Asking the providers…';
+    fetch('commute-test', { method: 'POST', credentials: 'same-origin', body: new URLSearchParams(new FormData(form)) })
+      .then(r => r.json()).then(function (d) {
+        if (d.error) { out.className = 'err'; out.textContent = 'Not ready: ' + d.error; return; }
+        out.className = 'test-out'; out.textContent = '';
+        (d.results || []).forEach(function (r) {
+          const b = document.createElement('span');
+          b.className = 'badge ' + (r.error ? 'badge--danger' : 'badge--success');
+          b.textContent = r.error ? r.provider + ': failed (' + r.error + ')' : r.provider + ': ' + r.minutes + ' min, ' + r.km + ' km right now';
+          out.append(b);
+        });
+        if (!out.childNodes.length) out.textContent = 'No provider configured.';
+      }).catch(function () { out.className = 'err'; out.textContent = 'Test failed.'; })
+      .finally(function () { btn.disabled = false; });
+  });
+})();
+</script>
+</body>
+</html>
+
+{{define "addr"}}
+<div class="field addrwrap{{if .Error}} field--error{{end}}" data-name="{{.Name}}">
+  <label for="{{.Name}}_q">{{if eq .Name "origin"}}{{icon "home"}}{{else}}{{icon "map-pin"}}{{end}} {{.Title}}</label>
+  <div class="addr">
+    {{icon "search"}}
+    <input type="text" id="{{.Name}}_q" name="{{.Name}}_q" value="{{.Query}}" placeholder="Street, number, town or a place name" spellcheck="false">
+    <input type="hidden" name="{{.Name}}_coords" value="{{.Coords}}">
+    <input type="hidden" name="{{.Name}}_label" value="{{.Label}}">
+    <ul class="sugg" hidden></ul>
+  </div>
+  {{if .Error}}<p class="status err">{{.Error}}</p>
+  {{else if .Verified}}<p class="status"><span class="badge badge--success">✓ Found</span> <a href="{{.MapURL}}" target="_blank" rel="noopener">show on map</a></p>
+  {{else if .Query}}<p class="status">Not verified: kept as typed. Pick a suggestion to pin the exact spot.</p>
+  {{else}}<p class="status"></p>{{end}}
+</div>
+{{end}}

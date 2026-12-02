@@ -23,11 +23,12 @@
   <aside class="side" aria-label="Main navigation">
     <div class="brand">{{template "brand"}}<div><div class="brand__name">Commute</div><div class="brand__sub">Departure optimizer</div></div></div>
     <div class="side__label">Report</div>
-    <a class="side__item" href="./#overview"{{if eq .Active "report"}} aria-current="page"{{end}}>{{icon "layout-dashboard"}} Overview</a>
-    <a class="side__item" href="./#departures">{{icon "clock"}} Departures</a>
-    <a class="side__item" href="./#trends">{{icon "chart-bar"}} Trends</a>
-    <a class="side__item" href="./#roadworks">{{icon "barrier-block"}} Roadworks{{with .NewWorks}} <span class="badge badge--warning">{{.}} new</span>{{end}}</a>
+    <a class="side__item" href="./{{.Here}}#overview"{{if eq .Active "report"}} aria-current="page"{{end}}>{{icon "layout-dashboard"}} Overview</a>
+    <a class="side__item" href="./{{.Here}}#departures">{{icon "clock"}} Departures</a>
+    <a class="side__item" href="./{{.Here}}#trends">{{icon "chart-bar"}} Trends</a>
+    <a class="side__item" href="./{{.Here}}#roadworks">{{icon "barrier-block"}} Roadworks{{with .NewWorks}} <span class="badge badge--warning">{{.}} new</span>{{end}}</a>
     <div class="side__label">Admin</div>
+    <a class="side__item" href="commutes"{{if eq .Active "commutes"}} aria-current="page"{{end}}>{{icon "route"}} Commutes</a>
     <a class="side__item" href="settings"{{if eq .Active "settings"}} aria-current="page"{{end}}>{{icon "settings"}} Settings</a>
     <div class="side__spacer"></div>
     {{if .User}}
@@ -44,7 +45,7 @@
   <div class="main">
     <header class="topbar">
       <label for="nav" class="btn btn--ghost btn--icon nav-toggle" aria-label="Open navigation">{{icon "layout-dashboard"}}</label>
-      <div class="topbar__title">{{icon "route"}} {{if eq .Active "settings"}}Settings{{else}}Commute report{{end}}</div>
+      <div class="topbar__title">{{icon "route"}} {{if eq .Active "settings"}}Settings{{else if eq .Active "commutes"}}Commutes{{else}}Commute report{{end}}</div>
       <div class="topbar__right">
         {{block "actions" .}}{{end}}
         <button type="button" class="btn btn--ghost btn--icon theme-toggle" aria-label="Toggle dark mode" title="Toggle dark mode"><span class="when-light">{{icon "moon"}}</span><span class="when-dark">{{icon "sun"}}</span></button>

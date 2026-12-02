@@ -22,11 +22,11 @@ func TestRecommendRespectsTarget(t *testing.T) {
 		"08:00": {N: 3, Median: 45, P90: 50}, // fastest but 08:00 + 50 = 08:50 > 08:30
 	}}
 	target, _ := slots.ParseClock("08:30")
-	r, ok := Recommend(c, slots.ToWork, &target)
+	r, ok := Recommend(c, &target)
 	if !ok || r.Slot != "07:30" || r.Worst != 70 {
 		t.Fatalf("got %+v", r)
 	}
-	r, _ = Recommend(c, slots.ToHome, &target) // target only applies to the morning
+	r, _ = Recommend(c, nil) // no target: fastest wins
 	if r.Slot != "08:00" {
 		t.Fatalf("got %+v", r)
 	}
@@ -57,8 +57,8 @@ func TestIndexRenders(t *testing.T) {
 	srv := httptest.NewServer((&Server{Live: config.NewLive(cfg), Store: st}).Handler())
 	defer srv.Close()
 
-	get := func() string {
-		resp, err := srv.Client().Get(srv.URL + "/")
+	get := func(path string) string {
+		resp, err := srv.Client().Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,32 +69,58 @@ func TestIndexRenders(t *testing.T) {
 		}
 		return string(b)
 	}
-	if body := get(); !strings.Contains(body, "Not enough observed data") {
-		t.Fatal("empty state missing")
+	if body := get("/"); !strings.Contains(body, "No commutes yet") {
+		t.Fatal("no-commute empty state missing")
 	}
 
 	ctx := context.Background()
+	days, _ := slots.ParseWeekdays("Mon,Tue,Wed,Thu,Fri")
+	morning, _ := slots.ParseWindow("06:00-09:00")
+	evening, _ := slots.ParseWindow("16:00-18:00")
+	target, _ := slots.ParseClock("08:30")
+	work := store.Commute{Name: "To work", Origin: "52.5,13.4", OriginLabel: "Home Street 1", Destination: "48.1,11.6",
+		Weekdays: days, Window: morning, Target: target, HasTarget: true, Enabled: true}
+	ball := store.Commute{Name: "Football", Origin: "52.5,13.4", Destination: "51.5,7.1", Weekdays: days, Window: evening, Enabled: true}
+	for _, c := range []*store.Commute{&work, &ball} {
+		if c.ID, err = st.SaveCommute(ctx, *c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if body := get("/"); !strings.Contains(body, "Not enough observed data") || !strings.Contains(body, "<h1>To work</h1>") {
+		t.Fatal("first commute's empty state missing")
+	}
+
 	loc := cfg.Location
 	for _, day := range []int{1, 2} { // Tue 1 Dec, Wed 2 Dec 2026
 		for i, slot := range []string{"07:00", "07:30", "17:10"} {
 			dep, _ := time.ParseInLocation("2006-01-02 15:04", "2026-12-0"+string(rune('0'+day))+" "+slot, loc)
-			dir := "to_work"
+			c := work
 			if slot == "17:10" {
-				dir = "to_home"
+				c = ball
 			}
 			for _, kind := range []string{"observed", "predicted"} {
 				if err := st.InsertSample(ctx, store.Sample{FetchedAt: dep, DepartureAt: dep, LocalDate: dep.Format("2006-01-02"),
-					Weekday: dep.Weekday(), Slot: slot, Kind: kind, Direction: dir, Provider: "google",
-					DurationS: 3600 + i*300 + day*60}); err != nil {
+					Weekday: dep.Weekday(), Slot: slot, Kind: kind, Provider: "google", CommuteID: c.ID, Origin: c.Origin,
+					Destination: c.Destination, DurationS: 3600 + i*300 + day*60}); err != nil {
 					t.Fatal(err)
 				}
 			}
 		}
 	}
-	body := get()
-	for _, want := range []string{`<div class="stat__value">Tuesday</div>`, "<svg", "2026-12", "Winter", "Provider prediction"} {
+	body := get("/")
+	for _, want := range []string{`<div class="stat__value">07:00</div>`, `<div class="stat__value">Tuesday</div>`, "<svg", "2026-12", "Winter",
+		"Provider prediction", "4 observed drives", `aria-current="true">To work</a>`, `href="?commute=2&amp;provider=google"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q", want)
+		}
+	}
+	if strings.Contains(body, "Home Street 1") {
+		t.Fatal("address shown on the public report to a signed-out visitor")
+	}
+	body = get("/?commute=2")
+	for _, want := range []string{"<h1>Football</h1>", "2 observed drives", `<div class="stat__value">17:10</div>`, `href="./?commute=2#trends"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("football: missing %q", want)
 		}
 	}
 
@@ -104,15 +130,15 @@ func TestIndexRenders(t *testing.T) {
 	}
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if lines := strings.Count(string(b), "\n"); lines != 13 {
-		t.Fatalf("csv lines %d", lines)
+	if lines := strings.Count(string(b), "\n"); lines != 13 || !strings.Contains(string(b), ",1,To work,google,") {
+		t.Fatalf("csv %d lines:\n%s", lines, b)
 	}
 }
 
 // Every icon a template asks for must be in icons.go, or it renders as an empty box.
 func TestTemplateIconsExist(t *testing.T) {
 	re := regexp.MustCompile(`icon "([a-z0-9-]+)"`)
-	for _, name := range []string{"layout.tmpl", "page.tmpl", "settings.tmpl", "auth.tmpl"} {
+	for _, name := range []string{"layout.tmpl", "page.tmpl", "settings.tmpl", "auth.tmpl", "commutes.tmpl", "commute.tmpl"} {
 		b, err := tmplFS.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

@@ -64,84 +64,107 @@ func (c *Collector) refresh() {
 	if cfg := c.Live.Get(); cfg != c.Cfg {
 		c.Cfg = cfg
 		c.Providers = Providers(cfg)
-		c.Log.Info("settings reloaded", "tz", cfg.Location.String(),
-			"morning", cfg.Morning.From.String()+"-"+cfg.Morning.To.String(),
-			"evening", cfg.Evening.From.String()+"-"+cfg.Evening.To.String(), "step", cfg.Step)
+		c.Log.Info("settings reloaded", "tz", cfg.Location.String(), "step", cfg.Step)
 	}
 }
 
-func (c *Collector) cap(p string) int {
+// Cap is the daily request limit of provider p, shared by all commutes.
+func (c *Collector) cap(p string) int { return Cap(c.Cfg, p) }
+
+func Cap(cfg *config.Config, p string) int {
 	switch p {
 	case "google":
-		return c.Cfg.GoogleDailyCap
+		return cfg.GoogleDailyCap
 	case "tomtom":
-		return c.Cfg.TomTomDailyCap
+		return cfg.TomTomDailyCap
 	}
 	return 0
 }
 
-// Job is one departure to query.
+// Job is one departure of one commute to query.
 type Job struct {
-	Direction slots.Direction
+	Commute   store.Commute
 	Departure time.Time // local
 	Kind      string    // observed | predicted
 }
 
-// Due returns the jobs that should run at minute t (local time).
-func (c *Collector) Due(t time.Time) []Job {
-	t = t.In(c.Cfg.Location).Truncate(time.Minute)
-	if !slots.HasDay(c.Cfg.Weekdays, t.Weekday()) {
-		return nil
+// Active filters the commutes that are switched on and complete.
+func Active(cs []store.Commute) []store.Commute {
+	var out []store.Commute
+	for _, cm := range cs {
+		if cm.Enabled && cm.Ready() {
+			out = append(out, cm)
+		}
 	}
+	return out
+}
+
+// Due returns the jobs that should run at minute t (local time).
+func (c *Collector) Due(t time.Time, commutes []store.Commute) []Job {
+	t = t.In(c.Cfg.Location).Truncate(time.Minute)
 	now := slots.ClockOf(t)
 	var jobs []Job
 	if now == c.Cfg.PredictAt {
-		jobs = append(jobs, c.DayJobs(t, "predicted")...)
+		jobs = append(jobs, c.DayJobs(t, "predicted", commutes)...)
 	}
-	for _, w := range []struct {
-		dir slots.Direction
-		win slots.Window
-	}{{slots.ToWork, c.Cfg.Morning}, {slots.ToHome, c.Cfg.Evening}} {
-		for _, s := range w.win.Clocks(c.Cfg.Step) {
+	for _, cm := range Active(commutes) {
+		if !slots.HasDay(cm.Weekdays, t.Weekday()) {
+			continue
+		}
+		for _, s := range cm.Window.Clocks(c.Cfg.Step) {
 			if s == now {
-				jobs = append(jobs, Job{w.dir, t, "observed"})
+				jobs = append(jobs, Job{cm, t, "observed"})
 			}
 		}
 	}
 	return jobs
 }
 
-// DayJobs lists every slot of day d (both directions) that is still in the future.
-func (c *Collector) DayJobs(d time.Time, kind string) []Job {
+// DayJobs lists every slot of day d (all active commutes running that weekday) that is still in the future.
+func (c *Collector) DayJobs(d time.Time, kind string, commutes []store.Commute) []Job {
 	var jobs []Job
 	now := c.Now()
-	for _, w := range []struct {
-		dir slots.Direction
-		win slots.Window
-	}{{slots.ToWork, c.Cfg.Morning}, {slots.ToHome, c.Cfg.Evening}} {
-		for _, s := range w.win.Clocks(c.Cfg.Step) {
+	wd := d.In(c.Cfg.Location).Weekday()
+	for _, cm := range Active(commutes) {
+		if !slots.HasDay(cm.Weekdays, wd) {
+			continue
+		}
+		for _, s := range cm.Window.Clocks(c.Cfg.Step) {
 			dep := s.On(d, c.Cfg.Location)
 			if kind == "predicted" && !dep.After(now) {
 				continue // APIs reject past departure times
 			}
-			jobs = append(jobs, Job{w.dir, dep, kind})
+			jobs = append(jobs, Job{cm, dep, kind})
 		}
 	}
 	return jobs
 }
 
-// Run executes jobs against every configured provider and stores each response.
+// For returns the configured providers a commute uses: the one it names, or all of them.
+func For(ps []provider.Provider, cm store.Commute) []provider.Provider {
+	if cm.Provider == "" {
+		return ps
+	}
+	for _, p := range ps {
+		if p.Name() == cm.Provider {
+			return []provider.Provider{p}
+		}
+	}
+	return nil
+}
+
+// Run executes jobs against the commute's providers and stores each response.
 func (c *Collector) Run(ctx context.Context, jobs []Job) {
 	for _, j := range jobs {
-		origin, dest := c.Cfg.Home, c.Cfg.Work
-		if j.Direction == slots.ToHome {
-			origin, dest = dest, origin
-		}
-		req := provider.Request{Origin: origin, Destination: dest}
+		req := provider.Request{Origin: j.Commute.Origin, Destination: j.Commute.Destination}
 		if j.Kind == "predicted" {
 			req.Departure = j.Departure
 		}
-		for _, p := range c.Providers {
+		ps := For(c.Providers, j.Commute)
+		if len(ps) == 0 {
+			c.Log.Warn("commute's provider has no API key, skipping", "commute", j.Commute.Name, "provider", j.Commute.Provider)
+		}
+		for _, p := range ps {
 			c.runOne(ctx, p, j, req)
 		}
 	}
@@ -152,7 +175,7 @@ func (c *Collector) runOne(ctx context.Context, p provider.Provider, j Job, req 
 	day := fetched.In(c.Cfg.Location).Format("2006-01-02")
 	if err := c.Store.TakeCall(ctx, day, p.Name(), c.cap(p.Name())); err != nil {
 		if errors.Is(err, store.ErrCapReached) {
-			c.Log.Warn("daily cap reached, skipping", "provider", p.Name())
+			c.Log.Warn("daily cap reached, skipping", "provider", p.Name(), "commute", j.Commute.Name)
 		} else {
 			c.Log.Error("call accounting failed", "err", err)
 		}
@@ -166,19 +189,21 @@ func (c *Collector) runOne(ctx context.Context, p provider.Provider, j Job, req 
 		Weekday:     dep.Weekday(),
 		Slot:        dep.Format("15:04"),
 		Kind:        j.Kind,
-		Direction:   string(j.Direction),
 		Provider:    p.Name(),
+		CommuteID:   j.Commute.ID,
+		Origin:      j.Commute.Origin,
+		Destination: j.Commute.Destination,
 	}
 	cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	res, err := p.Route(cctx, req)
 	cancel()
 	if err != nil {
 		s.Error = err.Error()
-		c.Log.Error("route failed", "provider", p.Name(), "dir", j.Direction, "slot", s.Slot, "err", err)
+		c.Log.Error("route failed", "provider", p.Name(), "commute", j.Commute.Name, "slot", s.Slot, "err", err)
 	} else {
 		s.DurationS, s.StaticDurationS, s.DistanceM = res.DurationS, res.StaticDurationS, res.DistanceM
 		s.Polyline, s.Raw = res.Polyline, res.Raw
-		c.Log.Info("sample", "provider", p.Name(), "kind", j.Kind, "dir", j.Direction, "slot", s.Slot,
+		c.Log.Info("sample", "provider", p.Name(), "kind", j.Kind, "commute", j.Commute.Name, "slot", s.Slot,
 			"min", math.Round(float64(res.DurationS)/6)/10)
 	}
 	if err := c.Store.InsertSample(ctx, s); err != nil {
@@ -231,8 +256,10 @@ func (c *Collector) SweepRoadworks(ctx context.Context) {
 	c.Log.Info("roadworks sweep done", "near_route", kept)
 }
 
+var errNoCommute = errors.New("no active commute set up")
+
 // Loop ticks once per minute until ctx is done. Route queries are skipped while
-// the config is incomplete (no addresses or keys yet); the roadworks sweep still runs.
+// no API key is set or no commute is ready; the roadworks sweep still runs.
 func (c *Collector) Loop(ctx context.Context) {
 	last := time.Time{}
 	lastWarn := ""
@@ -241,7 +268,15 @@ func (c *Collector) Loop(ctx context.Context) {
 		now := c.Now().In(c.Cfg.Location).Truncate(time.Minute)
 		if now.After(last) {
 			last = now
-			if err := c.Cfg.Validate(); err != nil {
+			commutes, cerr := c.Store.Commutes(ctx)
+			if cerr != nil {
+				c.Log.Error("load commutes", "err", cerr)
+			}
+			err := c.Cfg.Validate()
+			if err == nil && len(Active(commutes)) == 0 {
+				err = errNoCommute
+			}
+			if err != nil {
 				if err.Error() != lastWarn {
 					c.Log.Warn("route sampling paused until settings are complete", "reason", err)
 					lastWarn = err.Error()
@@ -251,7 +286,7 @@ func (c *Collector) Loop(ctx context.Context) {
 					c.Log.Info("route sampling active")
 					lastWarn = ""
 				}
-				if jobs := c.Due(now); len(jobs) > 0 {
+				if jobs := c.Due(now, commutes); len(jobs) > 0 {
 					c.Run(ctx, jobs)
 				}
 			}

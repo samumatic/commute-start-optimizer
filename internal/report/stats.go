@@ -44,20 +44,17 @@ func quantile(sorted []float64, q float64) float64 {
 	return sorted[lo]*(1-f) + sorted[lo+1]*f
 }
 
-// Curve is duration per departure slot for one weekday (or all days) in one direction.
+// Curve is duration per departure slot for one weekday of one commute.
 type Curve struct {
 	Weekday time.Weekday
 	Slots   []string
 	Stats   map[string]Stat
 }
 
-// Curves groups points of one direction by weekday then slot.
-func Curves(points []store.Point, dir slots.Direction, days []time.Weekday, slotList []string) []Curve {
+// Curves groups the points of one commute by weekday then slot.
+func Curves(points []store.Point, days []time.Weekday, slotList []string) []Curve {
 	by := map[time.Weekday]map[string][]int{}
 	for _, p := range points {
-		if p.Direction != string(dir) {
-			continue
-		}
 		if by[p.Weekday] == nil {
 			by[p.Weekday] = map[string][]int{}
 		}
@@ -79,7 +76,6 @@ func Curves(points []store.Point, dir slots.Direction, days []time.Weekday, slot
 // Recommendation is the best slot of a curve.
 type Recommendation struct {
 	Weekday      time.Weekday
-	Direction    slots.Direction
 	Slot         string
 	Median, P90  float64
 	Worst        float64 // worst median in the window, for contrast
@@ -88,10 +84,10 @@ type Recommendation struct {
 	ArrivalLimit string // non-empty if a target arrival constrained the choice
 }
 
-// Recommend picks the slot with the lowest median. For to_work with a target arrival,
-// only slots whose departure + P90 arrives by the target are eligible (safe choice).
-func Recommend(c Curve, dir slots.Direction, target *slots.Clock) (Recommendation, bool) {
-	r := Recommendation{Weekday: c.Weekday, Direction: dir}
+// Recommend picks the slot with the lowest median. With a target arrival, only slots
+// whose departure + P90 arrives by the target are eligible (safe choice).
+func Recommend(c Curve, target *slots.Clock) (Recommendation, bool) {
+	r := Recommendation{Weekday: c.Weekday}
 	found := false
 	for _, s := range c.Slots {
 		st, ok := c.Stats[s]
@@ -102,7 +98,7 @@ func Recommend(c Curve, dir slots.Direction, target *slots.Clock) (Recommendatio
 		if st.Median > r.Worst {
 			r.Worst, r.WorstSlot = st.Median, s
 		}
-		if dir == slots.ToWork && target != nil {
+		if target != nil {
 			dep, _ := slots.ParseClock(s)
 			if float64(dep)+st.P90 > float64(*target) {
 				continue
@@ -117,16 +113,16 @@ func Recommend(c Curve, dir slots.Direction, target *slots.Clock) (Recommendatio
 	return r, found
 }
 
-// MonthStat is the mean observed duration of one calendar month in one direction.
+// MonthStat is the mean observed duration of one calendar month.
 type MonthStat struct {
 	Month string // YYYY-MM
 	Stat
 }
 
-func Months(points []store.Point, dir slots.Direction) []MonthStat {
+func Months(points []store.Point) []MonthStat {
 	by := map[string][]int{}
 	for _, p := range points {
-		if p.Direction == string(dir) && len(p.LocalDate) >= 7 {
+		if len(p.LocalDate) >= 7 {
 			by[p.LocalDate[:7]] = append(by[p.LocalDate[:7]], p.DurationS)
 		}
 	}
@@ -160,13 +156,11 @@ func Season(month string) string {
 }
 
 // Seasons averages all observed samples per season, across years.
-func Seasons(points []store.Point, dir slots.Direction) map[string]Stat {
+func Seasons(points []store.Point) map[string]Stat {
 	by := map[string][]int{}
 	for _, p := range points {
-		if p.Direction == string(dir) {
-			s := Season(p.LocalDate)
-			by[s] = append(by[s], p.DurationS)
-		}
+		s := Season(p.LocalDate)
+		by[s] = append(by[s], p.DurationS)
 	}
 	out := map[string]Stat{}
 	for k, v := range by {

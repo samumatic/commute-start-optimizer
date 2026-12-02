@@ -20,16 +20,35 @@ CREATE TABLE IF NOT EXISTS samples (
 	weekday           INTEGER NOT NULL, -- 0=Sun .. 6=Sat
 	slot              TEXT    NOT NULL, -- HH:MM local departure
 	kind              TEXT    NOT NULL, -- observed (live, leave now) | predicted (future departure)
-	direction         TEXT    NOT NULL, -- to_work | to_home
+	direction         TEXT    NOT NULL, -- legacy (to_work | to_home); empty since commutes
 	provider          TEXT    NOT NULL, -- google | tomtom
 	duration_s        INTEGER,
 	static_duration_s INTEGER,
 	distance_m        INTEGER,
 	polyline          TEXT,
 	raw               TEXT,             -- provider response body, verbatim
-	error             TEXT
+	error             TEXT,
+	commute_id        INTEGER,          -- commutes.id the sample was taken for
+	origin            TEXT,             -- route the sample was taken for, so an address change
+	destination       TEXT              -- starts a fresh curve instead of mixing two routes
 );
 CREATE INDEX IF NOT EXISTS samples_lookup ON samples(provider, kind, direction, local_date);
+
+-- one row per trip the user wants optimised (home -> work, work -> home, home -> football, ...)
+CREATE TABLE IF NOT EXISTS commutes (
+	id                INTEGER PRIMARY KEY,
+	name              TEXT    NOT NULL,
+	origin            TEXT    NOT NULL, -- "lat,lon" or free text
+	origin_label      TEXT    NOT NULL DEFAULT '',
+	destination       TEXT    NOT NULL,
+	destination_label TEXT    NOT NULL DEFAULT '',
+	weekdays          TEXT    NOT NULL, -- Mon,Tue,...
+	departure_window  TEXT    NOT NULL, -- HH:MM-HH:MM departures
+	target_arrival    TEXT    NOT NULL DEFAULT '', -- HH:MM or empty
+	provider          TEXT    NOT NULL DEFAULT '', -- google | tomtom | empty = every configured one
+	enabled           INTEGER NOT NULL DEFAULT 1,
+	position          INTEGER NOT NULL DEFAULT 0
+);
 
 CREATE TABLE IF NOT EXISTS api_calls (
 	day      TEXT NOT NULL,
@@ -87,7 +106,12 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("schema: %w", err)
 	}
-	return &Store{db}, nil
+	st := &Store{db}
+	if err := st.migrate(context.Background()); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
+	return st, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -100,8 +124,10 @@ type Sample struct {
 	LocalDate              string
 	Weekday                time.Weekday
 	Slot                   string
-	Kind, Direction        string
+	Kind                   string
 	Provider               string
+	CommuteID              int64
+	Origin, Destination    string
 	DurationS              int
 	StaticDurationS        int
 	DistanceM              int
@@ -117,15 +143,22 @@ func nullInt(v int) any {
 	return v
 }
 
+func nullInt64(v int64) any {
+	if v == 0 {
+		return nil
+	}
+	return v
+}
+
 func (s *Store) InsertSample(ctx context.Context, x Sample) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO samples
 		(fetched_at, departure_at, local_date, weekday, slot, kind, direction, provider,
-		 duration_s, static_duration_s, distance_m, polyline, raw, error)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 duration_s, static_duration_s, distance_m, polyline, raw, error, commute_id, origin, destination)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		x.FetchedAt.UTC().Format(time.RFC3339), x.DepartureAt.UTC().Format(time.RFC3339),
-		x.LocalDate, int(x.Weekday), x.Slot, x.Kind, x.Direction, x.Provider,
+		x.LocalDate, int(x.Weekday), x.Slot, x.Kind, "", x.Provider,
 		nullInt(x.DurationS), nullInt(x.StaticDurationS), nullInt(x.DistanceM),
-		x.Polyline, string(x.Raw), x.Error)
+		x.Polyline, string(x.Raw), x.Error, nullInt64(x.CommuteID), x.Origin, x.Destination)
 	return err
 }
 
@@ -158,14 +191,15 @@ type Point struct {
 	LocalDate string
 	Weekday   time.Weekday
 	Slot      string
-	Direction string
 	DurationS int
 }
 
-func (s *Store) Points(ctx context.Context, provider, kind string) ([]Point, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT local_date, weekday, slot, direction, duration_s
-		FROM samples WHERE provider=? AND kind=? AND duration_s IS NOT NULL
-		ORDER BY local_date, slot`, provider, kind)
+// Points returns the successful samples of one commute, for its current route only:
+// samples taken before an address change stay in the database but no longer count.
+func (s *Store) Points(ctx context.Context, c Commute, provider, kind string) ([]Point, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT local_date, weekday, slot, duration_s
+		FROM samples WHERE commute_id=? AND origin=? AND destination=? AND provider=? AND kind=?
+		AND duration_s IS NOT NULL ORDER BY local_date, slot`, c.ID, c.Origin, c.Destination, provider, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +208,7 @@ func (s *Store) Points(ctx context.Context, provider, kind string) ([]Point, err
 	for rows.Next() {
 		var p Point
 		var wd int
-		if err := rows.Scan(&p.LocalDate, &wd, &p.Slot, &p.Direction, &p.DurationS); err != nil {
+		if err := rows.Scan(&p.LocalDate, &wd, &p.Slot, &p.DurationS); err != nil {
 			return nil, err
 		}
 		p.Weekday = time.Weekday(wd)
@@ -201,7 +235,7 @@ func (s *Store) Providers(ctx context.Context) ([]string, error) {
 	return out, rows.Err()
 }
 
-// RecentPolylines returns route polylines seen since t (any provider/direction), deduplicated.
+// RecentPolylines returns route polylines seen since t (any provider or commute), deduplicated.
 func (s *Store) RecentPolylines(ctx context.Context, since time.Time) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT polyline FROM samples
 		WHERE fetched_at >= ? AND polyline IS NOT NULL AND polyline != ''`, since.UTC().Format(time.RFC3339))
@@ -269,21 +303,22 @@ func (s *Store) Roadworks(ctx context.Context, since time.Time) ([]Roadwork, err
 	return out, rows.Err()
 }
 
-// ExportCSV streams all samples without raw bodies.
+// ExportRows streams all samples without raw bodies or addresses.
 func (s *Store) ExportRows(ctx context.Context, fn func(rec []string) error) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT fetched_at, departure_at, local_date, weekday, slot, kind,
-		direction, provider, COALESCE(duration_s,''), COALESCE(static_duration_s,''), COALESCE(distance_m,''),
-		COALESCE(error,'') FROM samples ORDER BY id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT s.fetched_at, s.departure_at, s.local_date, s.weekday, s.slot, s.kind,
+		COALESCE(s.commute_id,''), COALESCE(c.name,''), s.provider, COALESCE(s.duration_s,''),
+		COALESCE(s.static_duration_s,''), COALESCE(s.distance_m,''), COALESCE(s.error,'')
+		FROM samples s LEFT JOIN commutes c ON c.id = s.commute_id ORDER BY s.id`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	if err := fn([]string{"fetched_at", "departure_at", "local_date", "weekday", "slot", "kind",
-		"direction", "provider", "duration_s", "static_duration_s", "distance_m", "error"}); err != nil {
+		"commute_id", "commute", "provider", "duration_s", "static_duration_s", "distance_m", "error"}); err != nil {
 		return err
 	}
-	rec := make([]string, 12)
-	ptrs := make([]any, 12)
+	rec := make([]string, 13)
+	ptrs := make([]any, 13)
 	for i := range rec {
 		ptrs[i] = &rec[i]
 	}

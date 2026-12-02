@@ -7,13 +7,13 @@ import (
 )
 
 func TestLayers(t *testing.T) {
-	t.Setenv("COMMUTE_MORNING", "06:00-08:00") // env is not a settings source
+	t.Setenv("COMMUTE_STEP", "20m") // env is not a settings source
 	c, err := LoadWith(map[string]string{"COMMUTE_STEP": "15m", "COMMUTE_DB": "/evil.db"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Morning.From.String() != "05:00" {
-		t.Fatalf("env leaked into settings: %v", c.Morning)
+	if d, _ := LoadWith(nil); d.Step != 10*time.Minute {
+		t.Fatalf("env leaked into settings: %v", d.Step)
 	}
 	if c.Step != 15*time.Minute {
 		t.Fatalf("saved not applied: %v", c.Step)
@@ -24,7 +24,7 @@ func TestLayers(t *testing.T) {
 	if got := Source("COMMUTE_STEP", map[string]string{"COMMUTE_STEP": "15m"}); got != "saved" {
 		t.Fatal(got)
 	}
-	if got := Source("COMMUTE_EVENING", nil); got != "default" {
+	if got := Source("COMMUTE_TZ", nil); got != "default" {
 		t.Fatal(got)
 	}
 	if c.OIDCEnabled() {
@@ -33,9 +33,9 @@ func TestLayers(t *testing.T) {
 }
 
 func TestKeyError(t *testing.T) {
-	_, err := LoadWith(map[string]string{"COMMUTE_EVENING": "19:00-18:00"})
+	_, err := LoadWith(map[string]string{"COMMUTE_PREDICT_AT": "25:00"})
 	var ke *KeyError
-	if !errors.As(err, &ke) || ke.Key != "COMMUTE_EVENING" {
+	if !errors.As(err, &ke) || ke.Key != "COMMUTE_PREDICT_AT" {
 		t.Fatalf("got %v", err)
 	}
 	if _, err := LoadWith(map[string]string{"COMMUTE_STEP": "90s"}); err == nil {

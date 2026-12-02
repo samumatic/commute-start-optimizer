@@ -92,10 +92,4 @@ func HasDay(days []time.Weekday, d time.Weekday) bool {
 	return false
 }
 
-// Direction of travel.
-type Direction string
-
-const (
-	ToWork Direction = "to_work"
-	ToHome Direction = "to_home"
-)
+func (w Window) String() string { return w.From.String() + "-" + w.To.String() }

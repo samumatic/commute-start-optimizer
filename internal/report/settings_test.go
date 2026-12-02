@@ -83,9 +83,7 @@ func register(t *testing.T, c *http.Client, srv *httptest.Server) {
 
 func baseForm() url.Values {
 	return url.Values{
-		"weekday": {"Mon", "Wed"}, "morning_from": {"06:00"}, "morning_to": {"08:00"},
-		"evening_from": {"16:00"}, "evening_to": {"18:00"}, "step": {"15"}, "target": {"08:30"},
-		"predict_at": {"03:00"}, "roadworks_at": {"04:00"}, "tz": {"Europe/Berlin"},
+		"step": {"15"}, "predict_at": {"03:00"}, "roadworks_at": {"04:00"}, "tz": {"Europe/Berlin"},
 		"google_cap": {"150"}, "tomtom_cap": {"600"}, "radius": {"500"}, "roads": {"A1,A3"},
 		"tomtom_key": {"secret-key-1234"},
 	}
@@ -104,7 +102,7 @@ func TestAccountFlow(t *testing.T) {
 		t.Fatalf("short password: %d", code)
 	}
 	register(t, c, srv)
-	if code, body := do(t, c, srv, "GET", "/settings", nil); code != 200 || !strings.Contains(body, `name="home_q"`) || !strings.Contains(body, "Signed in as admin") {
+	if code, body := do(t, c, srv, "GET", "/settings", nil); code != 200 || !strings.Contains(body, `name="tomtom_key"`) || !strings.Contains(body, "Signed in as admin") {
 		t.Fatalf("after register: %d", code)
 	}
 
@@ -149,23 +147,15 @@ func TestSettingsSaveAndReload(t *testing.T) {
 	c := client(t)
 	register(t, c, srv)
 	before := live.Get()
-	f := baseForm()
-	f.Set("home_q", "Picked Home")
-	f.Set("home_label", "Picked Home")
-	f.Set("home_coords", "52.500000,13.400000")
-	f.Set("work_q", "Some Street 2, Town")
-	code, body := do(t, c, srv, "POST", "/settings", f)
-	if code != 200 || !strings.Contains(body, "Saved.") {
+	code, body := do(t, c, srv, "POST", "/settings", baseForm())
+	if code != 200 || !strings.Contains(body, "Saved.") || !strings.Contains(body, "Next: add a commute") {
 		t.Fatalf("save: %d %s", code, body)
 	}
 	cfg := live.Get()
 	if cfg == before {
 		t.Fatal("live config not swapped")
 	}
-	if cfg.Home != "52.500000,13.400000" || cfg.Work != "52.400000,13.400000" || cfg.WorkLabel != "Resolved Some Street 2, Town" {
-		t.Fatalf("addresses: %q %q %q", cfg.Home, cfg.Work, cfg.WorkLabel)
-	}
-	if cfg.Step != 15*time.Minute || len(cfg.Weekdays) != 2 || cfg.TomTomKey != "secret-key-1234" {
+	if cfg.Step != 15*time.Minute || cfg.TomTomKey != "secret-key-1234" {
 		t.Fatalf("cfg: %+v", cfg)
 	}
 	if strings.Contains(body, "secret-key-1234") {
@@ -179,32 +169,24 @@ func TestSettingsSaveAndReload(t *testing.T) {
 		t.Fatalf("saved: %v", saved)
 	}
 
-	// blank key field keeps the key; unknown address is rejected and nothing changes
-	f = baseForm()
+	// blank key field keeps the key; a bad value is reported on its field and nothing changes
+	f := baseForm()
 	f.Del("tomtom_key")
-	f.Set("home_q", "Picked Home")
-	f.Set("work_q", "Nowhere 99")
 	f.Set("step", "30")
+	f.Set("tz", "Mars/Olympus")
 	code, body = do(t, c, srv, "POST", "/settings", f)
-	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "no place found") {
-		t.Fatalf("bad address: %d", code)
+	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "unknown time zone") {
+		t.Fatalf("bad tz: %d", code)
 	}
 	if live.Get() != cfg {
 		t.Fatal("config changed despite error")
 	}
-
-	f.Set("work_q", "Resolved Some Street 2, Town") // unchanged label: kept without lookup
+	f.Set("tz", "Europe/Berlin")
 	if code, _ = do(t, c, srv, "POST", "/settings", f); code != 200 {
 		t.Fatalf("resave: %d", code)
 	}
-	if c := live.Get(); c.TomTomKey != "secret-key-1234" || c.Step != 30*time.Minute || c.Work != "52.400000,13.400000" {
+	if c := live.Get(); c.TomTomKey != "secret-key-1234" || c.Step != 30*time.Minute {
 		t.Fatalf("after resave: %+v", c)
-	}
-
-	// invalid window is reported on the field
-	f.Set("evening_to", "15:00")
-	if code, body = do(t, c, srv, "POST", "/settings", f); code != http.StatusUnprocessableEntity || !strings.Contains(body, "window end before start") {
-		t.Fatalf("bad window: %d", code)
 	}
 }
 

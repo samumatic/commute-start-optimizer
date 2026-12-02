@@ -9,9 +9,13 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/samumatic/commute-start-optimizer/internal/collector"
 	"github.com/samumatic/commute-start-optimizer/internal/config"
 	"github.com/samumatic/commute-start-optimizer/internal/provider"
 	"github.com/samumatic/commute-start-optimizer/internal/slots"
@@ -36,13 +40,16 @@ var (
 	page         = parse("page.tmpl")
 	settingsPage = parse("settings.tmpl")
 	authPage     = parse("auth.tmpl")
+	commutesPage = parse("commutes.tmpl")
+	commutePage  = parse("commute.tmpl")
 )
 
 // shell is what the page frame (layout.tmpl) needs: the signed-in user and the active nav item.
 type shell struct {
 	User     string
-	Active   string // report | settings
+	Active   string // report | commutes | settings
 	NewWorks int    // roadworks first seen this week, for the nav badge
+	Here     string // query of the report page being shown, so section links keep the commute
 }
 
 type Server struct {
@@ -71,15 +78,23 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /settings", s.admin(http.HandlerFunc(s.settingsGet)))
 	mux.Handle("POST /settings", s.admin(http.HandlerFunc(s.settingsPost)))
 	mux.Handle("GET /settings/search", s.admin(http.HandlerFunc(s.search)))
-	mux.Handle("POST /settings/test", s.admin(http.HandlerFunc(s.testRoute)))
+	mux.Handle("GET /commutes", s.admin(http.HandlerFunc(s.commutesGet)))
+	mux.Handle("GET /commute", s.admin(http.HandlerFunc(s.commuteGet)))
+	mux.Handle("POST /commute", s.admin(http.HandlerFunc(s.commutePost)))
+	mux.Handle("POST /commute-delete", s.admin(http.HandlerFunc(s.commuteDelete)))
+	mux.Handle("POST /commute-test", s.admin(http.HandlerFunc(s.commuteTest)))
 	// Reject cross-origin writes (login CSRF, settings changes from other sites).
 	return http.NewCrossOriginProtection().Handler(s.sm.LoadAndSave(mux))
 }
 
-type dirView struct {
-	Index       int
-	Title       string
-	Short       string // morning | evening
+// commuteView is the report body of one commute.
+type commuteView struct {
+	ID          int64
+	Name        string
+	Route       string // "from → to" labels; only shown to signed-in users
+	Window      string
+	Days        string
+	Target      string // arrive-by time, if set
 	Observed    template.HTML
 	Heat        *heatmap
 	Predicted   template.HTML
@@ -89,6 +104,7 @@ type dirView struct {
 	Best        *Recommendation // fastest recommendation of any day
 	Seasons     []seasonRow
 	MonthRows   []MonthStat
+	Paused      string // why this commute is not sampled, if it is not
 }
 
 type seasonRow struct {
@@ -98,6 +114,13 @@ type seasonRow struct {
 
 type legendItem struct{ Name, Class string }
 
+// tab is one entry of the commute switcher.
+type tab struct {
+	ID      int64
+	Name    string
+	Current bool
+}
+
 type pageData struct {
 	shell
 	Generated  string
@@ -106,12 +129,35 @@ type pageData struct {
 	Samples    int
 	Spark      template.HTML
 	Legend     []legendItem
-	Dirs       []dirView
-	BestDay    string
-	BestTotal  string // both ways, at the best departure times
+	Tabs       []tab
+	C          *commuteView // nil when no commute exists yet
 	Roadworks  []rwView
 	TargetNote string
 	Setup      string // why sampling is paused, if it is
+	SignedIn   bool
+}
+
+// Query keeps the chosen commute and source in links.
+func (d *pageData) Query(commute int64, prov string) string {
+	q := url.Values{}
+	if commute != 0 {
+		q.Set("commute", strconv.FormatInt(commute, 10))
+	}
+	if prov != "" {
+		q.Set("provider", prov)
+	}
+	if len(q) == 0 {
+		return "./"
+	}
+	return "?" + q.Encode()
+}
+
+// CommuteID is the shown commute, or 0.
+func (d *pageData) CommuteID() int64 {
+	if d.C == nil {
+		return 0
+	}
+	return d.C.ID
 }
 
 type rwView struct {
@@ -141,19 +187,60 @@ func (s Stat) MeanFmt() string             { return fmtMin(s.Mean) }
 func (s Stat) P90Fmt() string              { return fmtMin(s.P90) }
 
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
-	data, err := s.build(r.Context(), r.URL.Query().Get("provider"))
-	if err == nil {
-		data.User, data.Active = s.userOf(r), "report"
-	}
+	id, _ := strconv.ParseInt(r.URL.Query().Get("commute"), 10, 64)
+	user := s.userOf(r)
+	data, err := s.build(r.Context(), id, r.URL.Query().Get("provider"), user != "")
 	if err != nil {
 		slog.Error("report", "err", err)
 		http.Error(w, "report failed", http.StatusInternalServerError)
 		return
 	}
+	data.User, data.Active = user, "report"
+	if r.URL.RawQuery != "" {
+		data.Here = data.Query(data.CommuteID(), r.URL.Query().Get("provider"))
+	}
 	render(w, page, http.StatusOK, data)
 }
 
-func (s *Server) build(ctx context.Context, prov string) (*pageData, error) {
+// daysText is a compact weekday list: "Mon–Fri", "Wed", "Mon, Wed, Fri".
+func daysText(days []time.Weekday) string {
+	list := store.WeekdayList(days)
+	switch list {
+	case "Mon,Tue,Wed,Thu,Fri":
+		return "Mon–Fri"
+	case "Mon,Tue,Wed,Thu,Fri,Sat,Sun":
+		return "every day"
+	case "Sat,Sun":
+		return "weekends"
+	}
+	return strings.ReplaceAll(list, ",", ", ")
+}
+
+func routeText(c store.Commute) string {
+	from, to := c.OriginLabel, c.DestinationLabel
+	if from == "" {
+		from = c.Origin
+	}
+	if to == "" {
+		to = c.Destination
+	}
+	return from + " → " + to
+}
+
+// pausedReason says why a commute is not sampled, or "".
+func pausedReason(cfg *config.Config, c store.Commute) string {
+	switch {
+	case !c.Ready():
+		return "start or destination missing"
+	case !c.Enabled:
+		return "paused"
+	case c.Provider != "" && len(collector.For(collector.Providers(cfg), c)) == 0:
+		return "no " + c.Provider + " API key"
+	}
+	return ""
+}
+
+func (s *Server) build(ctx context.Context, commuteID int64, prov string, signedIn bool) (*pageData, error) {
 	cfg := s.Live.Get()
 	provs, err := s.Store.Providers(ctx)
 	if err != nil {
@@ -169,125 +256,130 @@ func (s *Server) build(ctx context.Context, prov string) (*pageData, error) {
 	}
 	d := &pageData{
 		Generated: time.Now().In(cfg.Location).Format("Mon 02 Jan 2006 15:04"),
-		Provider:  prov, Providers: provs,
+		Provider:  prov, Providers: provs, SignedIn: signedIn,
+	}
+	commutes, err := s.Store.Commutes(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if n, err := s.Store.UserCount(ctx); err == nil && n == 0 {
 		d.Setup = "no account yet"
 	} else if err := cfg.Validate(); err != nil {
 		d.Setup = err.Error()
+	} else if len(collector.Active(commutes)) == 0 {
+		d.Setup = "no active commute yet"
 	}
-	obs, err := s.Store.Points(ctx, prov, "observed")
+	if err := s.roadworks(ctx, cfg, d); err != nil {
+		return nil, err
+	}
+	if len(commutes) == 0 {
+		return d, nil
+	}
+	cm := commutes[0]
+	for _, c := range commutes {
+		if c.ID == commuteID {
+			cm = c
+		}
+	}
+	for _, c := range commutes {
+		d.Tabs = append(d.Tabs, tab{c.ID, c.Name, c.ID == cm.ID})
+	}
+
+	obs, err := s.Store.Points(ctx, cm, prov, "observed")
 	if err != nil {
 		return nil, err
 	}
-	pred, err := s.Store.Points(ctx, prov, "predicted")
+	pred, err := s.Store.Points(ctx, cm, prov, "predicted")
 	if err != nil {
 		return nil, err
 	}
 	d.Samples = len(obs)
+	v := &commuteView{ID: cm.ID, Name: cm.Name, Window: cm.Window.From.String() + "–" + cm.Window.To.String(),
+		Days: daysText(cm.Weekdays), Paused: pausedReason(cfg, cm)}
+	if signedIn {
+		v.Route = routeText(cm)
+	}
+	d.C = v
 
-	days := append([]time.Weekday(nil), cfg.Weekdays...)
+	days := append([]time.Weekday(nil), cm.Weekdays...)
 	sort.Slice(days, func(i, j int) bool { return (days[i]+6)%7 < (days[j]+6)%7 }) // Mon first
 	for i, wd := range days {
 		d.Legend = append(d.Legend, legendItem{weekdayNames[wd], seriesClasses[i%len(seriesClasses)]})
 	}
 	var target *slots.Clock
-	if cfg.HasTarget {
-		t := cfg.TargetArrival
+	if cm.HasTarget {
+		t := cm.Target
 		target = &t
-		d.TargetNote = "Morning picks only count departures whose bad-day (p90) drive still arrives by " + t.String() + "."
+		v.Target = t.String()
+		d.TargetNote = "Only departures whose bad-day (p90) drive still arrives by " + t.String() + " count."
 	}
 
-	bestDay, bestTotal := "", 0.0
-	var spark []float64
-	dayTotals := map[time.Weekday]float64{}
-	dayHits := map[time.Weekday]int{}
-	for di, dir := range []struct {
-		dir          slots.Direction
-		title, short string
-		win          slots.Window
-	}{{slots.ToWork, "Morning · to work", "morning", cfg.Morning}, {slots.ToHome, "Evening · home", "evening", cfg.Evening}} {
-		var xs []string
-		for _, c := range dir.win.Clocks(cfg.Step) {
-			xs = append(xs, c.String())
+	var xs []string
+	for _, c := range cm.Window.Clocks(cfg.Step) {
+		xs = append(xs, c.String())
+	}
+	var series []Series
+	for i, c := range Curves(obs, days, xs) {
+		vals := map[string]float64{}
+		for k, st := range c.Stats {
+			vals[k] = st.Median
 		}
-		v := dirView{Index: di, Title: dir.title, Short: dir.short}
-
-		curves := Curves(obs, dir.dir, days, xs)
-		var series []Series
-		for i, c := range curves {
-			vals := map[string]float64{}
-			for k, st := range c.Stats {
-				vals[k] = st.Median
-			}
-			series = append(series, Series{Name: weekdayNames[c.Weekday], Class: seriesClasses[i%len(seriesClasses)], Values: vals})
-			if rec, ok := Recommend(c, dir.dir, target); ok {
-				v.Recs = append(v.Recs, rec)
-				if v.Best == nil || rec.Median < v.Best.Median {
-					r := rec
-					v.Best = &r
-				}
-				dayTotals[c.Weekday] += rec.Median
-				dayHits[c.Weekday]++
+		series = append(series, Series{Name: weekdayNames[c.Weekday], Class: seriesClasses[i%len(seriesClasses)], Values: vals})
+		if rec, ok := Recommend(c, target); ok {
+			v.Recs = append(v.Recs, rec)
+			if v.Best == nil || rec.Median < v.Best.Median {
+				r := rec
+				v.Best = &r
 			}
 		}
-		v.Observed = LineChart(SizeMain, dir.title+": median observed drive time by departure", xs, series)
-		v.Heat = newHeatmap(series, xs)
-		if dir.dir == slots.ToWork {
-			spark = dailyMeans(obs, dir.dir, 30)
-		}
+	}
+	v.Observed = LineChart(SizeMain, cm.Name+": median observed drive time by departure", xs, series)
+	v.Heat = newHeatmap(series, xs)
+	d.Spark = Sparkline(dailyMeans(obs, 30))
 
-		// most recent predicted curve
-		latest := ""
+	// most recent predicted curve
+	latest := ""
+	for _, p := range pred {
+		if p.LocalDate > latest {
+			latest = p.LocalDate
+		}
+	}
+	if latest != "" {
+		vals := map[string]float64{}
 		for _, p := range pred {
-			if p.Direction == string(dir.dir) && p.LocalDate > latest {
-				latest = p.LocalDate
+			if p.LocalDate == latest {
+				vals[p.Slot] = float64(p.DurationS) / 60
 			}
 		}
-		if latest != "" {
-			vals := map[string]float64{}
-			for _, p := range pred {
-				if p.Direction == string(dir.dir) && p.LocalDate == latest {
-					vals[p.Slot] = float64(p.DurationS) / 60
-				}
-			}
-			if t, err := time.Parse("2006-01-02", latest); err == nil {
-				v.PredictedOn = t.Format("Mon 02 Jan 2006")
-			}
-			v.Predicted = LineChart(SizeWide, dir.title+": provider prediction", xs, []Series{{Name: "Predicted", Class: "c1", Values: vals, Area: true}})
+		if t, err := time.Parse("2006-01-02", latest); err == nil {
+			v.PredictedOn = t.Format("Mon 02 Jan 2006")
 		}
+		v.Predicted = LineChart(SizeWide, cm.Name+": provider prediction", xs, []Series{{Name: "Predicted", Class: "c1", Values: vals, Area: true}})
+	}
 
-		v.MonthRows = Months(obs, dir.dir)
-		var cats []string
-		var vals []float64
-		var tips []string
-		for _, m := range v.MonthRows {
-			cats = append(cats, m.Month)
-			vals = append(vals, m.Mean)
-			tips = append(tips, fmt.Sprintf("%s · mean %s · median %s · %d samples", m.Month, fmtMin(m.Mean), fmtMin(m.Median), m.N))
-		}
-		v.Months = BarChart(SizeHalf, dir.title+": mean drive time per month", cats, vals, tips)
-		seas := Seasons(obs, dir.dir)
-		for _, name := range []string{"Winter", "Spring", "Summer", "Autumn"} {
-			if st, ok := seas[name]; ok {
-				v.Seasons = append(v.Seasons, seasonRow{name, st})
-			}
-		}
-		d.Dirs = append(d.Dirs, v)
+	v.MonthRows = Months(obs)
+	var cats []string
+	var vals []float64
+	var tips []string
+	for _, m := range v.MonthRows {
+		cats = append(cats, m.Month)
+		vals = append(vals, m.Mean)
+		tips = append(tips, fmt.Sprintf("%s · mean %s · median %s · %d samples", m.Month, fmtMin(m.Mean), fmtMin(m.Median), m.N))
 	}
-	for _, wd := range days {
-		if dayHits[wd] == 2 && (bestDay == "" || dayTotals[wd] < bestTotal) {
-			bestDay, bestTotal = weekdayNames[wd], dayTotals[wd]
+	v.Months = BarChart(SizeWide, cm.Name+": mean drive time per month", cats, vals, tips)
+	seas := Seasons(obs)
+	for _, name := range []string{"Winter", "Spring", "Summer", "Autumn"} {
+		if st, ok := seas[name]; ok {
+			v.Seasons = append(v.Seasons, seasonRow{name, st})
 		}
 	}
-	if bestDay != "" {
-		d.BestDay, d.BestTotal = bestDay, fmtMin(bestTotal)
-	}
-	d.Spark = Sparkline(spark)
+	return d, nil
+}
 
+func (s *Server) roadworks(ctx context.Context, cfg *config.Config, d *pageData) error {
 	rws, err := s.Store.Roadworks(ctx, time.Now().Add(-48*time.Hour))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, rw := range rws {
 		d.Roadworks = append(d.Roadworks, rwView{
@@ -300,7 +392,7 @@ func (s *Server) build(ctx context.Context, prov string) (*pageData, error) {
 			d.NewWorks++
 		}
 	}
-	return d, nil
+	return nil
 }
 
 func (s *Server) csv(w http.ResponseWriter, r *http.Request) {

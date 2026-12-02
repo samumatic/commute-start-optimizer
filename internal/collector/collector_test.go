@@ -27,9 +27,30 @@ func (f *fake) Route(_ context.Context, r provider.Request) (*provider.Result, e
 	return &provider.Result{DurationS: 3600, DistanceM: 100000, Polyline: "_p~iF~ps|U_ulLnnqC", Raw: []byte(`{}`)}, nil
 }
 
+func commute(t *testing.T, id int64, name, from, to, days, win string) store.Commute {
+	t.Helper()
+	d, err := slots.ParseWeekdays(days)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := slots.ParseWindow(win)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store.Commute{ID: id, Name: name, Origin: from, Destination: to, Weekdays: d, Window: w, Enabled: true}
+}
+
+// homeWork is the classic pair: to work 05:00-09:00 and back 15:30-19:30, Mon-Fri.
+func homeWork(t *testing.T) []store.Commute {
+	return []store.Commute{
+		commute(t, 1, "To work", "home", "work", "Mon,Tue,Wed,Thu,Fri", "05:00-09:00"),
+		commute(t, 2, "Back home", "work", "home", "Mon,Tue,Wed,Thu,Fri", "15:30-19:30"),
+	}
+}
+
 func setup(t *testing.T, now time.Time) (*Collector, *fake, *store.Store) {
 	t.Helper()
-	cfg, err := config.LoadWith(map[string]string{"COMMUTE_HOME": "home", "COMMUTE_WORK": "work", "GOOGLE_MAPS_API_KEY": "k"})
+	cfg, err := config.LoadWith(map[string]string{"GOOGLE_MAPS_API_KEY": "k"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,24 +70,35 @@ func TestDue(t *testing.T) {
 	loc, _ := time.LoadLocation("Europe/Berlin")
 	wed := time.Date(2026, 12, 2, 0, 0, 0, 0, loc) // a Wednesday
 	c, _, _ := setup(t, wed)
-	at := func(h, m int) []Job { return c.Due(wed.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute)) }
+	cs := append(homeWork(t), commute(t, 3, "Football", "home", "pitch", "Wed", "17:00-18:00"))
+	paused := commute(t, 4, "Paused", "home", "x", "Wed", "05:00-09:00")
+	paused.Enabled = false
+	incomplete := commute(t, 5, "No address", "", "x", "Wed", "05:00-09:00")
+	cs = append(cs, paused, incomplete)
+	at := func(h, m int) []Job {
+		return c.Due(wed.Add(time.Duration(h)*time.Hour+time.Duration(m)*time.Minute), cs)
+	}
 
-	if j := at(5, 0); len(j) != 1 || j[0].Direction != slots.ToWork || j[0].Kind != "observed" {
+	if j := at(5, 0); len(j) != 1 || j[0].Commute.ID != 1 || j[0].Kind != "observed" {
 		t.Fatalf("05:00: %+v", j)
 	}
 	if j := at(5, 5); len(j) != 0 {
 		t.Fatalf("05:05 off-slot: %+v", j)
 	}
-	if j := at(17, 10); len(j) != 1 || j[0].Direction != slots.ToHome {
+	if j := at(17, 10); len(j) != 2 || j[0].Commute.ID != 2 || j[1].Commute.ID != 3 {
 		t.Fatalf("17:10: %+v", j)
 	}
-	// predict at 03:00: all 50 slots of the day are in the future
+	// predict at 03:00: all 50 + 7 slots of the day are in the future
 	c.Now = func() time.Time { return wed.Add(3 * time.Hour) }
-	if j := at(3, 0); len(j) != 50 || j[0].Kind != "predicted" {
+	if j := at(3, 0); len(j) != 57 || j[0].Kind != "predicted" {
 		t.Fatalf("03:00: %d jobs", len(j))
 	}
+	thu := wed.AddDate(0, 0, 1) // no football on Thursday
+	if j := c.Due(thu.Add(17*time.Hour), cs); len(j) != 1 || j[0].Commute.ID != 2 {
+		t.Fatalf("thursday 17:00: %+v", j)
+	}
 	sat := wed.AddDate(0, 0, 3)
-	if j := c.Due(sat.Add(5 * time.Hour)); len(j) != 0 {
+	if j := c.Due(sat.Add(5*time.Hour), cs); len(j) != 0 {
 		t.Fatalf("saturday: %+v", j)
 	}
 }
@@ -76,7 +108,7 @@ func TestDayJobsSkipsPast(t *testing.T) {
 	now := time.Date(2026, 12, 2, 8, 55, 0, 0, loc)
 	c, _, _ := setup(t, now)
 	// morning slots after 08:55: only 09:00; evening: all 25
-	if j := c.DayJobs(now, "predicted"); len(j) != 26 {
+	if j := c.DayJobs(now, "predicted", homeWork(t)); len(j) != 26 {
 		t.Fatalf("got %d", len(j))
 	}
 }
@@ -87,7 +119,17 @@ func TestRunStoresAndCaps(t *testing.T) {
 	c, f, st := setup(t, now)
 	c.Cfg.GoogleDailyCap = 2
 	ctx := context.Background()
-	c.Run(ctx, []Job{{slots.ToWork, now, "observed"}, {slots.ToHome, now, "predicted"}, {slots.ToWork, now, "observed"}})
+	hw := homeWork(t)
+	for i := range hw { // real rows, so the points query can match the route
+		hw[i].ID = 0
+		id, err := st.SaveCommute(ctx, hw[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		hw[i].ID = id
+	}
+	toWork, back := hw[0], hw[1]
+	c.Run(ctx, []Job{{toWork, now, "observed"}, {back, now, "predicted"}, {toWork, now, "observed"}})
 	if len(f.calls) != 2 {
 		t.Fatalf("cap not enforced: %d calls", len(f.calls))
 	}
@@ -97,17 +139,58 @@ func TestRunStoresAndCaps(t *testing.T) {
 	if !f.calls[0].Departure.IsZero() || f.calls[1].Departure.IsZero() {
 		t.Fatalf("observed must be live, predicted must carry departure: %+v", f.calls)
 	}
-	pts, err := st.Points(ctx, "google", "observed")
+	pts, err := st.Points(ctx, toWork, "google", "observed")
 	if err != nil || len(pts) != 1 || pts[0].Slot != "07:00" || pts[0].Weekday != time.Wednesday || pts[0].DurationS != 3600 {
 		t.Fatalf("points %+v err %v", pts, err)
 	}
 	// failures are stored too, but are not report points
 	f.fail = true
 	c.Cfg.GoogleDailyCap = 10
-	c.Run(ctx, []Job{{slots.ToWork, now, "observed"}})
-	pts, _ = st.Points(ctx, "google", "observed")
+	c.Run(ctx, []Job{{toWork, now, "observed"}})
+	pts, _ = st.Points(ctx, toWork, "google", "observed")
 	if len(pts) != 1 {
 		t.Fatalf("failed sample leaked into points: %d", len(pts))
+	}
+	// other commutes and an older address of the same commute stay out
+	if pts, _ := st.Points(ctx, back, "google", "observed"); len(pts) != 0 {
+		t.Fatalf("back home got to-work samples: %d", len(pts))
+	}
+	moved := toWork
+	moved.Destination = "new work"
+	if pts, _ := st.Points(ctx, moved, "google", "observed"); len(pts) != 0 {
+		t.Fatalf("samples of the old address counted: %d", len(pts))
+	}
+	// a commute pinned to a provider without a key makes no calls
+	f.fail, f.calls = false, nil
+	tt := toWork
+	tt.Provider = "tomtom"
+	c.Run(ctx, []Job{{tt, now, "observed"}})
+	if len(f.calls) != 0 {
+		t.Fatalf("pinned provider ignored: %d calls", len(f.calls))
+	}
+}
+
+func TestBudgets(t *testing.T) {
+	cfg, err := config.LoadWith(map[string]string{"GOOGLE_MAPS_API_KEY": "g", "TOMTOM_API_KEY": "t", "GOOGLE_DAILY_CAP": "100"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := append(homeWork(t), commute(t, 3, "Football", "home", "pitch", "Wed", "17:00-18:00"))
+	cs[2].Provider = "tomtom"
+	bs := Budgets(cfg, cs)
+	if len(bs) != 2 || bs[0].Provider != "google" || bs[1].Provider != "tomtom" {
+		t.Fatalf("got %+v", bs)
+	}
+	// 10m steps: 25 + 25 live slots and the same again predicted (all after 03:00)
+	if g := bs[0]; g.PerDay[time.Monday] != 100 || g.PerDay[time.Saturday] != 0 || g.Over() {
+		t.Fatalf("google %+v", g)
+	}
+	if tt := bs[1]; tt.PerDay[time.Wednesday] != 114 || tt.Peak != 114 || tt.PeakDay != time.Wednesday {
+		t.Fatalf("tomtom %+v", tt)
+	}
+	cfg.GoogleDailyCap = 99
+	if !Budgets(cfg, cs)[0].Over() {
+		t.Fatal("over cap not flagged")
 	}
 }
 
