@@ -19,8 +19,10 @@
   {{end}}
   {{if .Errors}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div><b>Not saved.</b>Fix the fields marked below.</div></div>{{end}}
 
+  {{if .FromSetup}}<div class="alert alert--info" role="status">{{icon "info-circle"}}<div><b>Last setup step.</b>Search for start and destination, pick a suggestion each, check the window, then save.</div></div>{{end}}
   <form method="post" action="commute" autocomplete="off" class="stack" id="commute-form">
     <input type="hidden" name="id" value="{{.ID}}">
+    {{if .FromSetup}}<input type="hidden" name="guide" value="1">{{end}}
     <section class="card">
       <div class="card__head"><div><h2>Where</h2><p>Search an address or a place name, then pick a suggestion to pin the exact spot.</p></div></div>
       <div class="form-grid">

@@ -3,12 +3,17 @@ package collector
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/samumatic/commute-start-optimizer/internal/config"
 	"github.com/samumatic/commute-start-optimizer/internal/provider"
+	"github.com/samumatic/commute-start-optimizer/internal/roadworks"
 	"github.com/samumatic/commute-start-optimizer/internal/slots"
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
@@ -210,5 +215,48 @@ func TestRefreshPicksUpNewSettings(t *testing.T) {
 	c.refresh()
 	if c.Cfg.Step != 20*time.Minute || len(c.Providers) != 2 || c.Providers[1].Name() != "tomtom" {
 		t.Fatalf("got step %v, %d providers", c.Cfg.Step, len(c.Providers))
+	}
+}
+
+// The sweep needs no list of Autobahns: it asks the API for all of them and keeps what is near a route.
+func TestSweepChecksAllAutobahns(t *testing.T) {
+	now := time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC)
+	c, _, st := setup(t, now)
+	ctx := context.Background()
+	if err := st.InsertSample(ctx, store.Sample{FetchedAt: now, DepartureAt: now, LocalDate: "2026-12-02", Slot: "07:00", Kind: "observed",
+		CommuteID: 1, Provider: "google", DurationS: 60, Polyline: "_p~iF~ps|U_ulLnnqC"}); err != nil {
+		t.Fatal(err)
+	}
+	asked := map[string]bool{}
+	var mu sync.Mutex
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked[r.URL.Path] = true
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprint(w, `{"roads":["A1","A2 ","A99"]}`)
+		case "/A1/services/roadworks": // on the route (its first point)
+			fmt.Fprint(w, `{"roadworks":[{"identifier":"near","title":"near","coordinate":{"lat":"38.5","long":"-120.2"}}]}`)
+		case "/A2/services/roadworks": // far away
+			fmt.Fprint(w, `{"roadworks":[{"identifier":"far","title":"far","coordinate":{"lat":"51.0","long":"7.0"}}]}`)
+		default:
+			http.Error(w, "nope", 500) // one broken road doesn't stop the others
+		}
+	}))
+	defer api.Close()
+	c.Roadworks = &roadworks.Client{BaseURL: api.URL, HTTP: api.Client()}
+	c.SweepRoadworks(ctx)
+	got, err := st.Roadworks(ctx, now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Identifier != "near" || got[0].Road != "A1" {
+		t.Fatalf("got %+v", got)
+	}
+	for _, p := range []string{"/", "/A1/services/roadworks", "/A2/services/roadworks", "/A99/services/roadworks"} {
+		if !asked[p] {
+			t.Errorf("%s not asked", p)
+		}
 	}
 }

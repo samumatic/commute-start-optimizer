@@ -17,7 +17,7 @@
   </div>
 
   {{if .Setup}}
-  <div class="alert alert--warning" role="status">{{icon "alert-triangle"}}<div><b>Route sampling is paused</b>{{.Setup}}.{{if .SignedIn}} {{if eq .Setup "no active commute yet"}}<a href="commutes">Add a commute</a> to start.{{else}}Open <a href="settings">settings</a> to finish setup.{{end}}{{end}}</div></div>
+  <div class="alert alert--warning" role="status">{{icon "alert-triangle"}}<div><b>Route sampling is paused</b>{{.Setup}}.{{if .SignedIn}} <a href="setup">Finish setup</a>.{{end}}</div></div>
   {{else}}{{with .C}}{{if .Paused}}
   <div class="alert alert--warning" role="status">{{icon "alert-triangle"}}<div><b>This commute is not sampled</b>{{.Paused}}.{{if $.SignedIn}} <a href="commute?id={{.ID}}">Edit the commute</a>.{{end}}</div></div>
   {{end}}{{end}}{{end}}
@@ -51,7 +51,7 @@
     </div>
     <div class="card stat">
       <div class="stat__title"><span class="stat__icon">{{icon "car"}}</span>Observed drives</div>
-      <div class="stat__value">{{$.Samples}}</div>
+      <div class="stat__value" data-count>{{$.Samples}}</div>
       {{if $.Spark}}{{$.Spark}}<div class="stat__desc">Mean drive per day</div>{{else}}<div class="stat__desc">Source: {{or $.Provider "none yet"}}</div>{{end}}
     </div>
   </div>
@@ -127,30 +127,7 @@
   </section>
   {{end}}
 
-  <h2 class="section-title" id="roadworks">Roadworks near your routes</h2>
-  <section class="card">
-    <div class="card__head"><div><h3>Active in the last 48 hours</h3><p>Autobahn GmbH open data, matched against the routes of all commutes queried in the last 14 days.</p></div>{{with .NewWorks}}<span class="badge badge--warning">{{.}} new this week</span>{{end}}</div>
-    {{if .Roadworks}}
-    <div class="table-wrap"><table>
-      <thead><tr><th>Road</th><th>Where / what</th><th>First seen</th><th class="num">Distance</th><th></th></tr></thead>
-      <tbody>
-      {{range .Roadworks}}<tr>
-        <td><span class="badge badge--accent">{{.Road}}</span></td>
-        <td>{{if .New}}<span class="badge badge--warning">New</span> {{end}}{{.Title}}{{if .Subtitle}}<span class="sub">{{.Subtitle}}</span>{{end}}</td>
-        <td class="num">{{.FirstSeen}}</td>
-        <td class="num">{{.DistanceM}} m</td>
-        <td class="num"><a class="btn btn--ghost btn--sm" href="{{.MapURL}}" target="_blank" rel="noopener">{{icon "map-pin"}} Map</a></td>
-      </tr>{{end}}
-      </tbody>
-    </table></div>
-    {{else}}<div class="empty"><span class="empty__icon">{{icon "barrier-block"}}</span><b>None found</b><span>No active roadworks near your routes.</span></div>{{end}}
-  </section>
 {{template "bottom" .}}
-<script>
-document.querySelectorAll('.dirs input[name=dir]').forEach(function (r) {
-  r.addEventListener('change', function () { r.closest('.dirs').classList.add('switched'); });
-});
-</script>
 </body>
 </html>
 

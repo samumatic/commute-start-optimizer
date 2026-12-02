@@ -28,7 +28,6 @@ type Config struct {
 	PredictAt   slots.Clock // daily time to fetch predicted curves for the same day
 	RoadworksAt slots.Clock
 
-	AutobahnRoads   []string
 	RoadworksRadius float64 // metres
 
 	// Optional single sign-on next to the local account.
@@ -54,8 +53,6 @@ var Editable = []struct{ Key, Default string }{
 	{"GOOGLE_DAILY_CAP", "150"},
 	{"TOMTOM_DAILY_CAP", "600"},
 	{"ROADWORKS_RADIUS_M", "500"},
-	// Autobahns plausibly on the route corridor; override as needed.
-	{"AUTOBAHN_ROADS", "A1,A2,A3,A4,A31,A40,A42,A43,A44,A45,A46,A52,A57,A59,A535,A559"},
 	{"OIDC_ISSUER", ""},
 	{"OIDC_CLIENT_ID", ""},
 	{"OIDC_CLIENT_SECRET", ""},
@@ -142,11 +139,6 @@ func LoadWith(saved map[string]string) (*Config, error) {
 	}
 	if c.RoadworksRadius, err = strconv.ParseFloat(get("ROADWORKS_RADIUS_M"), 64); err != nil || c.RoadworksRadius <= 0 {
 		return nil, &KeyError{"ROADWORKS_RADIUS_M", fmt.Errorf("must be a positive number")}
-	}
-	for _, r := range strings.Split(get("AUTOBAHN_ROADS"), ",") {
-		if r = strings.TrimSpace(r); r != "" {
-			c.AutobahnRoads = append(c.AutobahnRoads, r)
-		}
 	}
 	return c, nil
 }

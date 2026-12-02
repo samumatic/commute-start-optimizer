@@ -1,0 +1,258 @@
+package report
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/samumatic/commute-start-optimizer/internal/collector"
+	"github.com/samumatic/commute-start-optimizer/internal/config"
+	"github.com/samumatic/commute-start-optimizer/internal/provider"
+	"github.com/samumatic/commute-start-optimizer/internal/store"
+)
+
+// First-run guide: account (done at /register), then a traffic data key, then the commute.
+// Keys come before addresses, so address search works by the time anyone types an address.
+
+const (
+	stepKey   = "key"
+	stepRoute = "route"
+	stepDone  = "done"
+)
+
+func (s *Server) setupStep(ctx context.Context) string {
+	cfg := s.Live.Get()
+	if cfg.GoogleKey == "" && cfg.TomTomKey == "" {
+		return stepKey
+	}
+	cs, err := s.Store.Commutes(ctx)
+	if err != nil {
+		slog.Error("setup: commutes", "err", err)
+		return stepDone // don't trap anyone in the guide over a read error
+	}
+	if len(collector.Active(cs)) == 0 {
+		return stepRoute
+	}
+	return stepDone
+}
+
+type setupView struct {
+	shell
+	Step      string // the step shown open
+	Reached   string // how far the saved settings got
+	Provider  string // tomtom | google, the key form's choice
+	Error     string
+	KeyHint   string // e.g. "TomTom key …ab12"
+	HasGoogle bool
+	HasTomTom bool
+}
+
+// Done reports whether step n (2 = key, 3 = route) is complete.
+func (v setupView) Done(n int) bool {
+	switch n {
+	case 2:
+		return v.Reached != stepKey
+	case 3:
+		return v.Reached == stepDone
+	}
+	return true
+}
+
+func (s *Server) setupView(r *http.Request) setupView {
+	cfg := s.Live.Get()
+	v := setupView{shell: s.frame(r, "setup"), Reached: s.setupStep(r.Context()), Provider: "tomtom",
+		HasGoogle: cfg.GoogleKey != "", HasTomTom: cfg.TomTomKey != ""}
+	v.Step = v.Reached
+	if r.URL.Query().Get("step") == stepKey {
+		v.Step = stepKey
+	}
+	switch {
+	case v.HasTomTom:
+		v.KeyHint = "TomTom key …" + tail(cfg.TomTomKey)
+	case v.HasGoogle:
+		v.KeyHint = "Google key …" + tail(cfg.GoogleKey)
+		v.Provider = "google"
+	}
+	return v
+}
+
+func tail(k string) string { return k[max(0, len(k)-4):] }
+
+func (s *Server) setupGet(w http.ResponseWriter, r *http.Request) {
+	render(w, setupPage, http.StatusOK, s.setupView(r))
+}
+
+// setupPost saves the key from the guide, but only once the provider accepted it.
+func (s *Server) setupPost(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	prov, key := r.PostFormValue("provider"), strings.TrimSpace(r.PostFormValue("key"))
+	v := s.setupView(r)
+	v.Step, v.Provider = stepKey, prov
+	settingKey := map[string]string{"tomtom": "TOMTOM_API_KEY", "google": "GOOGLE_MAPS_API_KEY"}[prov]
+	switch {
+	case settingKey == "":
+		v.Error = "Pick TomTom or Google."
+	case key == "":
+		v.Error = "Paste your API key first."
+	default:
+		if res := s.checkKey(ctx, prov, key); !res.OK {
+			v.Error = res.Summary
+		}
+	}
+	if v.Error != "" {
+		render(w, setupPage, http.StatusUnprocessableEntity, v)
+		return
+	}
+	if err := s.saveSetting(ctx, settingKey, key); err != nil {
+		slog.Error("setup: save key", "err", err)
+		http.Error(w, "saving failed", http.StatusInternalServerError)
+		return
+	}
+	slog.Info("setup: API key saved", "provider", prov)
+	http.Redirect(w, r, "/setup", http.StatusSeeOther)
+}
+
+// saveSetting stores one value and applies the resulting config right away.
+func (s *Server) saveSetting(ctx context.Context, k, val string) error {
+	saved, err := s.Store.Settings(ctx)
+	if err != nil {
+		return err
+	}
+	saved[k] = val
+	cfg, err := config.LoadWith(saved)
+	if err != nil {
+		return err
+	}
+	if err := s.Store.SaveSettings(ctx, map[string]string{k: val}); err != nil {
+		return err
+	}
+	s.Live.Set(cfg)
+	return nil
+}
+
+func (s *Server) providers(cfg *config.Config) []provider.Provider {
+	if s.Providers != nil {
+		return s.Providers(cfg)
+	}
+	return collector.Providers(cfg)
+}
+
+type checkPart struct {
+	Name   string `json:"name"`
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail"`
+}
+
+type keyCheck struct {
+	OK      bool        `json:"ok"`
+	Summary string      `json:"summary"`
+	Parts   []checkPart `json:"parts"`
+}
+
+// Two fixed points in central Berlin: a short live route proves the key can do travel times.
+const checkFrom, checkTo, checkQuery = "52.525083,13.369400", "52.516275,13.377704", "Brandenburger Tor, Berlin"
+
+// checkKey tries one live route and one address search with the key. The route call counts
+// against the provider's daily cap like any other.
+func (s *Server) checkKey(ctx context.Context, prov, key string) keyCheck {
+	cfg := &config.Config{}
+	switch prov {
+	case "google":
+		cfg.GoogleKey = key
+	case "tomtom":
+		cfg.TomTomKey = key
+	default:
+		return keyCheck{Summary: "Unknown provider."}
+	}
+	live := s.Live.Get()
+	res := keyCheck{}
+	route := checkPart{Name: "Travel times"}
+	for _, p := range s.providers(cfg) {
+		if p.Name() != prov {
+			continue
+		}
+		cap := map[string]int{"google": live.GoogleDailyCap, "tomtom": live.TomTomDailyCap}[prov]
+		if err := s.Store.TakeCall(ctx, time.Now().In(live.Location).Format("2006-01-02"), prov, cap); err != nil {
+			route.Detail = "Today's call limit for this provider is used up; try again tomorrow or raise it in settings."
+			if !errors.Is(err, store.ErrCapReached) {
+				route.Detail = err.Error()
+			}
+			break
+		}
+		cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		t0 := time.Now()
+		_, err := p.Route(cctx, provider.Request{Origin: checkFrom, Destination: checkTo})
+		cancel()
+		if err != nil {
+			route.Detail = friendly(prov, "route", err)
+		} else {
+			route.OK, route.Detail = true, "answered in "+time.Since(t0).Round(10*time.Millisecond).String()
+		}
+	}
+	search := checkPart{Name: "Address search"}
+	for _, sr := range s.searchers(cfg) {
+		if sr.Name() != prov {
+			continue
+		}
+		cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		ps, err := sr.Search(cctx, checkQuery, 1)
+		cancel()
+		switch {
+		case err != nil:
+			search.Detail = friendly(prov, "search", err)
+		case len(ps) == 0:
+			search.Detail = "answered, but found nothing for a test address"
+		default:
+			search.OK, search.Detail = true, "works"
+		}
+	}
+	res.Parts = []checkPart{route, search}
+	res.OK = route.OK
+	switch {
+	case route.OK && search.OK:
+		res.Summary = "The key works."
+	case route.OK:
+		res.Summary = "The key works for travel times. Address search failed: " + search.Detail
+	default:
+		res.Summary = "The key didn't work: " + route.Detail
+	}
+	return res
+}
+
+// friendly turns a provider error into a hint a person can act on.
+func friendly(prov, part string, err error) string {
+	msg := err.Error()
+	low := strings.ToLower(msg)
+	api := map[string]string{"google/route": "Routes API", "google/search": "Geocoding API", "tomtom/route": "Routing API", "tomtom/search": "Search API"}[prov+"/"+part]
+	switch {
+	case strings.Contains(low, "has not been used") || strings.Contains(low, "is disabled") || strings.Contains(low, "service_disabled") || strings.Contains(low, "not authorized to use this api"):
+		return "the " + api + " isn't enabled for this key. Enable it in the provider's console."
+	case strings.Contains(msg, "HTTP 401") || strings.Contains(msg, "HTTP 403") || strings.Contains(low, "api key not valid") || strings.Contains(low, "request_denied"):
+		return "the provider refused the key. Check that it was copied completely and that the " + api + " is allowed for it."
+	case strings.Contains(msg, "HTTP 429"):
+		return "the provider is rate limiting; try again in a minute."
+	case strings.HasPrefix(msg, "request failed"):
+		return "couldn't reach the provider (" + strings.TrimPrefix(strings.TrimPrefix(msg, "request failed"), ": ") + ")."
+	}
+	if len(msg) > 160 {
+		msg = msg[:160] + "…"
+	}
+	return msg
+}
+
+// keyCheckHandler checks a pasted key, or the saved one when the box is empty.
+func (s *Server) keyCheckHandler(w http.ResponseWriter, r *http.Request) {
+	prov, key := r.PostFormValue("provider"), strings.TrimSpace(r.PostFormValue("key"))
+	if key == "" {
+		cfg := s.Live.Get()
+		key = map[string]string{"google": cfg.GoogleKey, "tomtom": cfg.TomTomKey}[prov]
+	}
+	if key == "" {
+		writeJSON(w, http.StatusOK, keyCheck{Summary: "Paste a key first."})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.checkKey(r.Context(), prov, key))
+}

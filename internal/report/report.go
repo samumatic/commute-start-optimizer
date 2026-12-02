@@ -33,11 +33,13 @@ var staticFS embed.FS
 var funcs = template.FuncMap{"icon": icon}
 
 func parse(name string) *template.Template {
-	return template.Must(template.New(name).Funcs(funcs).ParseFS(tmplFS, name, "layout.tmpl"))
+	return template.Must(template.New(name).Funcs(funcs).ParseFS(tmplFS, name, "layout.tmpl", "parts.tmpl"))
 }
 
 var (
 	page         = parse("page.tmpl")
+	roadworksTpl = parse("roadworks.tmpl")
+	setupPage    = parse("setup.tmpl")
 	settingsPage = parse("settings.tmpl")
 	authPage     = parse("auth.tmpl")
 	commutesPage = parse("commutes.tmpl")
@@ -46,16 +48,49 @@ var (
 
 // shell is what the page frame (layout.tmpl) needs: the signed-in user and the active nav item.
 type shell struct {
-	User     string
-	Active   string // report | commutes | settings
+	User     string // sign-in name
+	Name     string // display name, falls back to the sign-in name
+	Active   string // report | roadworks | commutes | settings | setup
 	NewWorks int    // roadworks first seen this week, for the nav badge
 	Here     string // query of the report page being shown, so section links keep the commute
+}
+
+// Initials for the avatar: first letters of the first two words of the display name.
+func (sh shell) Initials() string {
+	var out []rune
+	for _, w := range strings.Fields(sh.Name) {
+		out = append(out, []rune(strings.ToUpper(w))[0])
+		if len(out) == 2 {
+			break
+		}
+	}
+	return string(out)
+}
+
+// frame fills the shell for a page.
+func (s *Server) frame(r *http.Request, active string) shell {
+	sh := shell{User: s.userOf(r), Active: active}
+	if sh.User != "" {
+		name, err := s.Store.DisplayName(r.Context(), sh.User)
+		if err != nil {
+			slog.Error("display name", "err", err)
+		}
+		sh.Name = name
+		if sh.Name == "" {
+			sh.Name = strings.TrimSuffix(sh.User, " (SSO)")
+		}
+	}
+	if n, err := s.Store.NewRoadworks(r.Context(), time.Now().Add(-48*time.Hour), time.Now().Add(-7*24*time.Hour)); err == nil {
+		sh.NewWorks = n
+	}
+	return sh
 }
 
 type Server struct {
 	Live      *config.Live
 	Store     *store.Store
 	Searchers func(*config.Config) []provider.Searcher // address search; nil = from the configured keys
+	Providers func(*config.Config) []provider.Provider // routing; nil = from the configured keys
 
 	sm   *scs.SessionManager
 	oidc oidcCache
@@ -65,6 +100,7 @@ func (s *Server) Handler() http.Handler {
 	s.sm = newSessions(s.Store)
 	mux := http.NewServeMux()
 	mux.Handle("GET /{$}", s.viewer(http.HandlerFunc(s.index)))
+	mux.Handle("GET /roadworks", s.viewer(http.HandlerFunc(s.roadworksPage)))
 	mux.Handle("GET /samples.csv", s.viewer(http.HandlerFunc(s.csv)))
 	mux.Handle("GET /static/", staticFiles())
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
@@ -75,6 +111,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /logout", s.logout)
 	mux.HandleFunc("GET /auth/oidc/login", s.oidcStart)
 	mux.HandleFunc("GET /auth/oidc/callback", s.oidcCallback)
+	mux.Handle("GET /setup", s.admin(http.HandlerFunc(s.setupGet)))
+	mux.Handle("POST /setup", s.admin(http.HandlerFunc(s.setupPost)))
+	mux.Handle("POST /settings/keycheck", s.admin(http.HandlerFunc(s.keyCheckHandler)))
 	mux.Handle("GET /settings", s.admin(http.HandlerFunc(s.settingsGet)))
 	mux.Handle("POST /settings", s.admin(http.HandlerFunc(s.settingsPost)))
 	mux.Handle("GET /settings/search", s.admin(http.HandlerFunc(s.search)))
@@ -131,7 +170,6 @@ type pageData struct {
 	Legend     []legendItem
 	Tabs       []tab
 	C          *commuteView // nil when no commute exists yet
-	Roadworks  []rwView
 	TargetNote string
 	Setup      string // why sampling is paused, if it is
 	SignedIn   bool
@@ -195,7 +233,7 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "report failed", http.StatusInternalServerError)
 		return
 	}
-	data.User, data.Active = user, "report"
+	data.shell = s.frame(r, "report")
 	if r.URL.RawQuery != "" {
 		data.Here = data.Query(data.CommuteID(), r.URL.Query().Get("provider"))
 	}
@@ -268,9 +306,6 @@ func (s *Server) build(ctx context.Context, commuteID int64, prov string, signed
 		d.Setup = err.Error()
 	} else if len(collector.Active(commutes)) == 0 {
 		d.Setup = "no active commute yet"
-	}
-	if err := s.roadworks(ctx, cfg, d); err != nil {
-		return nil, err
 	}
 	if len(commutes) == 0 {
 		return d, nil
@@ -374,25 +409,6 @@ func (s *Server) build(ctx context.Context, commuteID int64, prov string, signed
 		}
 	}
 	return d, nil
-}
-
-func (s *Server) roadworks(ctx context.Context, cfg *config.Config, d *pageData) error {
-	rws, err := s.Store.Roadworks(ctx, time.Now().Add(-48*time.Hour))
-	if err != nil {
-		return err
-	}
-	for _, rw := range rws {
-		d.Roadworks = append(d.Roadworks, rwView{
-			Roadwork:  rw,
-			New:       time.Since(rw.FirstSeen) < 7*24*time.Hour,
-			FirstSeen: rw.FirstSeen.In(cfg.Location).Format("02 Jan 2006"),
-			DistanceM: int(rw.DistanceM),
-		})
-		if d.Roadworks[len(d.Roadworks)-1].New {
-			d.NewWorks++
-		}
-	}
-	return nil
 }
 
 func (s *Server) csv(w http.ResponseWriter, r *http.Request) {

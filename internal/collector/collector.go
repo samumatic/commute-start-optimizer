@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"sync"
 	"time"
 
 	"github.com/samumatic/commute-start-optimizer/internal/config"
@@ -228,13 +229,32 @@ func (c *Collector) SweepRoadworks(ctx context.Context) {
 		c.Log.Info("roadworks: no route known yet, skipping")
 		return
 	}
-	kept := 0
-	for _, road := range c.Cfg.AutobahnRoads {
-		items, err := c.Roadworks.Fetch(ctx, road)
-		if err != nil {
-			c.Log.Warn("roadworks fetch", "road", road, "err", err)
-			continue
-		}
+	roads, err := c.Roadworks.Roads(ctx)
+	if err != nil {
+		c.Log.Error("roadworks", "err", err)
+		return
+	}
+	// Every Autobahn is checked, a few at a time; only roadworks near a route are kept.
+	fetched := make([][]roadworks.Item, len(roads))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for i, road := range roads {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			items, err := c.Roadworks.Fetch(ctx, road)
+			if err != nil {
+				c.Log.Warn("roadworks fetch", "road", road, "err", err)
+				return
+			}
+			fetched[i] = items
+		}()
+	}
+	wg.Wait()
+	kept, onRoads := 0, map[string]bool{}
+	for _, items := range fetched {
 		for _, it := range items {
 			d := math.Inf(1)
 			for _, r := range routes {
@@ -244,6 +264,7 @@ func (c *Collector) SweepRoadworks(ctx context.Context) {
 				continue
 			}
 			kept++
+			onRoads[it.Road] = true
 			if err := c.Store.UpsertRoadwork(ctx, store.Roadwork{
 				Identifier: it.Identifier, Road: it.Road, Title: it.Title, Subtitle: it.Subtitle,
 				Description: it.Description, Lat: it.Point.Lat, Lon: it.Point.Lon, StartTS: it.StartTS,
@@ -253,7 +274,7 @@ func (c *Collector) SweepRoadworks(ctx context.Context) {
 			}
 		}
 	}
-	c.Log.Info("roadworks sweep done", "near_route", kept)
+	c.Log.Info("roadworks sweep done", "roads_checked", len(roads), "near_route", kept, "on_roads", len(onRoads))
 }
 
 var errNoCommute = errors.New("no active commute set up")

@@ -1,0 +1,84 @@
+{{/* Pieces shared by the setup guide and the settings page. */}}
+
+{{define "keyguide"}}
+<dialog class="dialog" id="keyguide" aria-labelledby="keyguide-title">
+  <div class="dialog__head">
+    <h2 id="keyguide-title">How to get an API key</h2>
+    <button type="button" class="btn btn--ghost btn--icon" data-close aria-label="Close">{{icon "x"}}</button>
+  </div>
+  <div class="seg seg--block" role="radiogroup" aria-label="Provider">
+    <label><input type="radio" name="guide" id="guide-tomtom" checked><span>TomTom</span></label>
+    <label><input type="radio" name="guide" id="guide-google"><span>Google Maps</span></label>
+  </div>
+  <div class="guide guide--tomtom">
+    <p class="help">Easiest start: free tier, no credit card, one key covers travel times and address search.</p>
+    <ol class="steps">
+      <li>Open <a href="https://developer.tomtom.com/" target="_blank" rel="noopener">developer.tomtom.com {{icon "external-link"}}</a> and register for free.</li>
+      <li>In the dashboard, open <b>Keys</b>. A key named <i>My first API key</i> is already there, with Routing and Search included.</li>
+      <li>Copy the key and paste it here. The app checks it right away.</li>
+    </ol>
+  </div>
+  <div class="guide guide--google">
+    <p class="help">Google is billed per request beyond a monthly free allowance. The daily limit in settings keeps you inside it.</p>
+    <ol class="steps">
+      <li>Open the <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">Google Cloud console {{icon "external-link"}}</a>, create a project and set up billing. Google needs this even for free use.</li>
+      <li>Under <b>APIs &amp; Services → Library</b>, enable <b>Routes API</b> (travel times) and <b>Geocoding API</b> (address search).</li>
+      <li>Under <b>APIs &amp; Services → Credentials</b>, choose <b>Create credentials → API key</b>.</li>
+      <li>Recommended: restrict the key to those two APIs.</li>
+      <li>Copy the key and paste it here. The app checks it right away.</li>
+    </ol>
+  </div>
+  <div class="dialog__foot"><button type="button" class="btn btn--primary" data-close>Got it</button></div>
+</dialog>
+{{end}}
+
+{{define "keycheck-script"}}
+<script>
+// API keys: "Check" asks the provider for one short route and one address search with the key,
+// so people know a key works before relying on it. Pasting a key checks it straight away.
+(function () {
+  var ICON = { ok: {{icon "circle-check"}}, fail: {{icon "alert-triangle"}}, busy: {{icon "loader"}} };
+  document.querySelectorAll('[data-keycheck]').forEach(function (box) {
+    var input = box.querySelector('input[data-key]'), out = box.querySelector('.keystatus'), btn = box.querySelector('[data-check]');
+    var seq = 0;
+    function prov() { var p = box.querySelector('input[name=provider]:checked'); return p ? p.value : box.dataset.provider; }
+    function show(state, html) { out.dataset.state = state; out.innerHTML = html; out.classList.remove('pop'); void out.offsetWidth; out.classList.add('pop'); }
+    function esc(t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+    function run() {
+      var key = input.value.trim();
+      if (!key && !box.dataset.saved) { show('fail', ICON.fail + '<span>Paste a key first.</span>'); return; }
+      var my = ++seq;
+      show('busy', ICON.busy + '<span>Checking with ' + (prov() === 'google' ? 'Google' : 'TomTom') + '…</span>');
+      if (btn) btn.disabled = true;
+      fetch('settings/keycheck', { method: 'POST', credentials: 'same-origin', body: new URLSearchParams({ provider: prov(), key: key }) })
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (d) {
+          if (my !== seq) return;
+          var all = d.ok && (d.parts || []).every(function (p) { return p.ok; });
+          var parts = (d.parts || []).map(function (p) {
+            return '<span class="badge ' + (p.ok ? 'badge--success' : 'badge--danger') + '">' + esc(p.name) + ': ' + esc(p.ok ? 'ok' : 'failed') + '</span>';
+          }).join(' ');
+          show(all ? 'ok' : d.ok ? 'warn' : 'fail', (d.ok ? ICON.ok : ICON.fail) + '<span><b>' + esc(d.summary) + '</b>' + (parts ? '<span class="keystatus__parts">' + parts + '</span>' : '') + '</span>');
+        })
+        .catch(function () { if (my === seq) show('fail', ICON.fail + '<span>The check itself failed. Are you still signed in?</span>'); })
+        .finally(function () { if (btn) btn.disabled = false; });
+    }
+    if (btn) btn.addEventListener('click', run);
+    input.addEventListener('paste', function () { setTimeout(run, 30); });
+    input.addEventListener('input', function (e) { if (e.inputType !== 'insertFromPaste') { seq++; out.dataset.state = ''; out.innerHTML = ''; } });
+    box.querySelectorAll('input[name=provider]').forEach(function (r) { r.addEventListener('change', function () { seq++; out.dataset.state = ''; out.innerHTML = ''; }); });
+  });
+  var dlg = document.getElementById('keyguide');
+  if (!dlg) return;
+  document.querySelectorAll('[data-open-guide]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var p = b.dataset.openGuide; if (p === 'auto') { var c = document.querySelector('input[name=provider]:checked'); p = c ? c.value : 'tomtom'; }
+      var tab = document.getElementById('guide-' + p); if (tab) tab.checked = true;
+      dlg.showModal();
+    });
+  });
+  dlg.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', function () { dlg.close(); }); });
+  dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
+})();
+</script>
+{{end}}

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>Getting started · Commute</title>
+{{template "head"}}
+</head>
+<body>
+<main class="auth auth--wide">
+  <div class="auth__box">
+    <div class="auth__head">
+      {{template "brand"}}
+      <h1>{{if eq .Reached "done"}}You're all set{{else}}Welcome{{with .Name}}, {{.}}{{end}}{{end}}</h1>
+      <p>Three steps, about two minutes. You can change everything later in settings.</p>
+    </div>
+
+    <ol class="stepper" aria-label="Setup steps">
+      <li class="stepper__item is-done"><span class="stepper__dot">{{icon "check"}}</span><span>Account</span></li>
+      <li class="stepper__item{{if .Done 2}} is-done{{else if eq .Step "key"}} is-current{{end}}"><span class="stepper__dot">{{if .Done 2}}{{icon "check"}}{{else}}2{{end}}</span><span>Traffic data</span></li>
+      <li class="stepper__item{{if .Done 3}} is-done{{else if eq .Step "route"}} is-current{{end}}"><span class="stepper__dot">{{if .Done 3}}{{icon "check"}}{{else}}3{{end}}</span><span>Your commute</span></li>
+    </ol>
+
+    {{if eq .Step "key"}}
+    <form class="card step" method="post" action="setup" data-keycheck>
+      <div class="step__head">
+        <h2>Connect a traffic data source</h2>
+        <p>The app asks a routing service how long your drive takes at each departure time. That needs a free API key from TomTom or Google.</p>
+      </div>
+      {{if .Error}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div>{{.Error}}</div></div>{{end}}
+      <div class="choice" role="radiogroup" aria-label="Provider">
+        <label class="choice__item">
+          <input type="radio" name="provider" value="tomtom"{{if eq .Provider "tomtom"}} checked{{end}}>
+          <span><b>TomTom <span class="badge badge--accent">recommended</span></b><span>Free tier, no credit card. One key covers travel times and address search.</span></span>
+        </label>
+        <label class="choice__item">
+          <input type="radio" name="provider" value="google"{{if eq .Provider "google"}} checked{{end}}>
+          <span><b>Google Maps</b><span>Very accurate traffic. Needs a Google Cloud project with billing.</span></span>
+        </label>
+      </div>
+      <div class="field">
+        <label for="key">{{icon "key"}} API key</label>
+        <div class="inline inline--grow">
+          <input type="text" id="key" name="key" data-key autocomplete="off" spellcheck="false" class="mono" placeholder="Paste your key" required autofocus>
+          <button type="button" class="btn btn--outline" data-check>Check</button>
+        </div>
+        <p class="keystatus" aria-live="polite"></p>
+      </div>
+      <div class="step__foot">
+        <button type="button" class="btn btn--ghost" data-open-guide="auto">{{icon "help-circle"}} How do I get a key?</button>
+        <button type="submit" class="btn btn--primary">Save and continue {{icon "arrow-right"}}</button>
+      </div>
+    </form>
+
+    {{else if eq .Step "route"}}
+    <section class="card step">
+      <div class="step__head">
+        <h2>Add your first commute</h2>
+        <p>Where do you start, where do you go, and when? Address search works now, so just start typing. Add more trips (the way back, football, …) any time later.</p>
+      </div>
+      <p class="keystatus" data-state="ok">{{icon "circle-check"}}<span><b>{{.KeyHint}} works.</b> <a href="setup?step=key">Change</a></span></p>
+      <div class="step__foot">
+        <a class="btn btn--ghost" href="./">Skip for now</a>
+        <a class="btn btn--primary" href="commute?guide=1">Add your commute {{icon "arrow-right"}}</a>
+      </div>
+    </section>
+
+    {{else}}
+    <section class="card step step--done">
+      <span class="done-mark">{{icon "circle-check"}}</span>
+      <div class="step__head">
+        <h2>Sampling has started</h2>
+        <p>The app now checks your departure windows on schedule. The first numbers show up after the next window, and recommendations firm up over a few weeks.</p>
+      </div>
+      <div class="step__foot step__foot--center">
+        <a class="btn btn--outline" href="commutes">{{icon "route"}} Commutes</a>
+        <a class="btn btn--primary" href="./">Open the report {{icon "arrow-right"}}</a>
+      </div>
+    </section>
+    {{end}}
+
+    {{if ne .Step "done"}}<p class="auth__foot"><a href="./">Skip setup and look around</a></p>{{end}}
+  </div>
+</main>
+{{template "keyguide"}}
+{{template "keycheck-script"}}
+{{template "theme-script"}}
+</body>
+</html>

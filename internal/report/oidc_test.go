@@ -104,7 +104,7 @@ func TestOIDCLogin(t *testing.T) {
 		u, _ = url.Parse(loc)
 		idp.nonce = u.Query().Get("nonce")
 		code, loc = do(t, b, srv, "GET", "/auth/oidc/callback?code=x&state="+url.QueryEscape(u.Query().Get("state")), nil)
-		want := "/settings"
+		want := "/setup" // no addresses saved yet, so the first-run guide
 		if !ok {
 			want = "/login"
 		}
@@ -112,7 +112,7 @@ func TestOIDCLogin(t *testing.T) {
 			t.Fatalf("callback: %d %s, want %s", code, loc, want)
 		}
 		code, body := do(t, b, srv, "GET", "/settings", nil)
-		if ok && (code != 200 || !strings.Contains(body, "Signed in as me (SSO)")) {
+		if ok && (code != 200 || !strings.Contains(body, "<code>me (SSO)</code>")) {
 			t.Fatalf("after sso: %d", code)
 		}
 		if !ok && code == 200 {

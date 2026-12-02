@@ -75,8 +75,8 @@ func do(t *testing.T, c *http.Client, srv *httptest.Server, method, path string,
 
 func register(t *testing.T, c *http.Client, srv *httptest.Server) {
 	t.Helper()
-	code, loc := do(t, c, srv, "POST", "/register", url.Values{"username": {"admin"}, "password": {"correct horse"}, "password2": {"correct horse"}})
-	if code != http.StatusSeeOther || loc != "/settings" {
+	code, loc := do(t, c, srv, "POST", "/register", url.Values{"name": {"Sam Admin"}, "username": {"admin"}, "password": {"correct horse"}, "password2": {"correct horse"}})
+	if code != http.StatusSeeOther || loc != "/setup" {
 		t.Fatalf("register: %d %s", code, loc)
 	}
 }
@@ -84,7 +84,7 @@ func register(t *testing.T, c *http.Client, srv *httptest.Server) {
 func baseForm() url.Values {
 	return url.Values{
 		"step": {"15"}, "predict_at": {"03:00"}, "roadworks_at": {"04:00"}, "tz": {"Europe/Berlin"},
-		"google_cap": {"150"}, "tomtom_cap": {"600"}, "radius": {"500"}, "roads": {"A1,A3"},
+		"google_cap": {"150"}, "tomtom_cap": {"600"}, "radius": {"500"},
 		"tomtom_key": {"secret-key-1234"},
 	}
 }
@@ -102,7 +102,7 @@ func TestAccountFlow(t *testing.T) {
 		t.Fatalf("short password: %d", code)
 	}
 	register(t, c, srv)
-	if code, body := do(t, c, srv, "GET", "/settings", nil); code != 200 || !strings.Contains(body, `name="tomtom_key"`) || !strings.Contains(body, "Signed in as admin") {
+	if code, body := do(t, c, srv, "GET", "/settings", nil); code != 200 || !strings.Contains(body, `name="tomtom_key"`) || !strings.Contains(body, "<b>Sam Admin</b>") || !strings.Contains(body, ">SA<") {
 		t.Fatalf("after register: %d", code)
 	}
 
@@ -117,7 +117,7 @@ func TestAccountFlow(t *testing.T) {
 	if code, _ := do(t, other, srv, "POST", "/login", url.Values{"username": {"admin"}, "password": {"wrong one"}}); code != http.StatusUnauthorized {
 		t.Fatalf("wrong password: %d", code)
 	}
-	if code, loc := do(t, other, srv, "POST", "/login", url.Values{"username": {"Admin"}, "password": {"correct horse"}}); code != http.StatusSeeOther || loc != "/settings" {
+	if code, loc := do(t, other, srv, "POST", "/login", url.Values{"username": {"Admin"}, "password": {"correct horse"}}); code != http.StatusSeeOther || loc != "/setup" {
 		t.Fatalf("login: %d %s", code, loc)
 	}
 	if code, _ := do(t, other, srv, "GET", "/settings", nil); code != 200 {

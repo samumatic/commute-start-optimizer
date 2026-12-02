@@ -85,6 +85,12 @@ CREATE TABLE IF NOT EXISTS users (
 	created_at    TEXT NOT NULL
 );
 
+-- how a signed-in user (local or single sign-on) is shown in the app
+CREATE TABLE IF NOT EXISTS profiles (
+	user         TEXT PRIMARY KEY,
+	display_name TEXT NOT NULL
+);
+
 -- web sessions, managed by alexedwards/scs (sqlite3store layout)
 CREATE TABLE IF NOT EXISTS sessions (
 	token  TEXT PRIMARY KEY,
@@ -410,4 +416,33 @@ func (s *Store) UserByName(ctx context.Context, username string) (int64, string,
 	var hash string
 	err := s.db.QueryRowContext(ctx, `SELECT id, password_hash FROM users WHERE username=?`, username).Scan(&id, &hash)
 	return id, hash, err
+}
+
+// DisplayName is the name the user picked to be shown in the app; "" if none yet.
+func (s *Store) DisplayName(ctx context.Context, user string) (string, error) {
+	var name string
+	err := s.db.QueryRowContext(ctx, `SELECT display_name FROM profiles WHERE user=?`, user).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return name, err
+}
+
+// SetDisplayName stores the name shown for user; an empty name removes it.
+func (s *Store) SetDisplayName(ctx context.Context, user, name string) error {
+	if name == "" {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM profiles WHERE user=?`, user)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO profiles(user, display_name) VALUES (?,?)
+		ON CONFLICT(user) DO UPDATE SET display_name=excluded.display_name`, user, name)
+	return err
+}
+
+// NewRoadworks counts entries still active (last seen at or after since) that first appeared at or after newSince.
+func (s *Store) NewRoadworks(ctx context.Context, since, newSince time.Time) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM roadworks WHERE last_seen >= ? AND first_seen >= ?`,
+		since.UTC().Format(time.RFC3339), newSince.UTC().Format(time.RFC3339)).Scan(&n)
+	return n, err
 }

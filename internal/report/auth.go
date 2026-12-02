@@ -95,6 +95,7 @@ func (s *Server) admin(h http.Handler) http.Handler {
 type authView struct {
 	Register bool
 	Username string
+	Name     string
 	Error    string
 	Min      int
 	OIDC     string // button label when OIDC is configured
@@ -119,9 +120,12 @@ func (s *Server) registerGet(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) registerPost(w http.ResponseWriter, r *http.Request) {
 	user := strings.TrimSpace(r.PostFormValue("username"))
+	name := strings.TrimSpace(r.PostFormValue("name"))
 	pw, pw2 := r.PostFormValue("password"), r.PostFormValue("password2")
-	v := authView{Register: true, Username: user}
+	v := authView{Register: true, Username: user, Name: name}
 	switch {
+	case len([]rune(name)) > 64:
+		v.Error = "Keep your name to 64 characters."
 	case user == "" || len(user) > 64:
 		v.Error = "Pick a user name (up to 64 characters)."
 	case len([]rune(pw)) < minPassword:
@@ -145,6 +149,9 @@ func (s *Server) registerPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err == nil {
+		err = s.Store.SetDisplayName(r.Context(), user, name)
+	}
+	if err == nil {
 		err = s.signIn(r, user)
 	}
 	if err != nil {
@@ -153,7 +160,7 @@ func (s *Server) registerPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("admin account created", "user", user)
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	http.Redirect(w, r, "/setup", http.StatusSeeOther)
 }
 
 func (s *Server) loginGet(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +169,7 @@ func (s *Server) loginGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.userOf(r) != "" {
-		http.Redirect(w, r, "/settings", http.StatusSeeOther)
+		http.Redirect(w, r, s.landing(r.Context()), http.StatusSeeOther)
 		return
 	}
 	v := authView{}
@@ -196,7 +203,15 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "login failed", http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	http.Redirect(w, r, s.landing(r.Context()), http.StatusSeeOther)
+}
+
+// landing is where a fresh sign-in goes: the setup guide until it is done, then the report.
+func (s *Server) landing(ctx context.Context) string {
+	if s.setupStep(ctx) != stepDone {
+		return "/setup"
+	}
+	return "/"
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
@@ -281,6 +296,7 @@ type oidcClaims struct {
 	Email             string   `json:"email"`
 	EmailVerified     *bool    `json:"email_verified"`
 	PreferredUsername string   `json:"preferred_username"`
+	Name              string   `json:"name"`
 	Groups            []string `json:"groups"`
 }
 
@@ -364,10 +380,17 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = idt.Subject
 	}
-	if err := s.signIn(r, name+" (SSO)"); err != nil {
+	user := name + " (SSO)"
+	if err := s.signIn(r, user); err != nil {
 		fail("Single sign-on failed.", err)
 		return
 	}
+	// First SSO sign-in: show the provider's full name instead of an email or login.
+	if cur, err := s.Store.DisplayName(ctx, user); err == nil && cur == "" && strings.TrimSpace(c.Name) != "" {
+		if err := s.Store.SetDisplayName(ctx, user, strings.TrimSpace(c.Name)); err != nil {
+			slog.Error("display name", "err", err)
+		}
+	}
 	slog.Info("oidc login", "user", name)
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	http.Redirect(w, r, s.landing(r.Context()), http.StatusSeeOther)
 }

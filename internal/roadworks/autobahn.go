@@ -39,8 +39,37 @@ func NewClient() *Client {
 	}
 }
 
+// Roads lists every Autobahn the API knows (A1, A2, …). The sweep checks all of them against
+// the routes, so nobody has to know which Autobahns their commute uses.
+func (c *Client) Roads(ctx context.Context) ([]string, error) {
+	body, err := c.get(ctx, c.BaseURL+"/")
+	if err != nil {
+		return nil, fmt.Errorf("autobahn road list: %w", err)
+	}
+	var resp struct {
+		Roads []string `json:"roads"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return nil, fmt.Errorf("autobahn road list: decode: %w", err)
+	}
+	var out []string
+	for _, r := range resp.Roads {
+		if r = strings.TrimSpace(r); r != "" {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
 func (c *Client) Fetch(ctx context.Context, road string) ([]Item, error) {
-	u := fmt.Sprintf("%s/%s/services/roadworks", c.BaseURL, url.PathEscape(road))
+	body, err := c.get(ctx, fmt.Sprintf("%s/%s/services/roadworks", c.BaseURL, url.PathEscape(road)))
+	if err != nil {
+		return nil, fmt.Errorf("autobahn %s: %w", road, err)
+	}
+	return Parse(road, body)
+}
+
+func (c *Client) get(ctx context.Context, u string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
@@ -55,9 +84,9 @@ func (c *Client) Fetch(ctx context.Context, road string) ([]Item, error) {
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("autobahn %s: HTTP %d", road, resp.StatusCode)
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	return Parse(road, body)
+	return body, nil
 }
 
 // coord tolerates the API's habit of sending numbers as strings.

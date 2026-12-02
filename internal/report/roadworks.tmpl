@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>Roadworks · Commute</title>
+{{template "head"}}
+</head>
+<body>
+{{template "top" .}}
+  <div class="page-head">
+    <div>
+      <h1>Roadworks</h1>
+      <p>Active Autobahn roadworks within {{.Radius}} m of your route. Every Autobahn is checked once a day, so there is nothing to configure.</p>
+    </div>
+  </div>
+
+  {{if .Items}}
+  <div class="grid grid--stats grid--3">
+    <div class="card stat"><div class="stat__title"><span class="stat__icon">{{icon "barrier-block"}}</span>Active near the route</div><div class="stat__value" data-count>{{len .Items}}</div></div>
+    <div class="card stat"><div class="stat__title"><span class="stat__icon">{{icon "alert-triangle"}}</span>New this week</div><div class="stat__value" data-count>{{.NewWorks}}</div></div>
+    <div class="card stat"><div class="stat__title"><span class="stat__icon">{{icon "route"}}</span>Autobahns affected</div><div class="stat__value">{{range $i, $r := .Roads}}{{if $i}}, {{end}}{{$r}}{{end}}</div></div>
+  </div>
+
+  <section class="card">
+    <div class="card__head"><div><h3>Active in the last 48 hours</h3><p>Open an entry for details. Source: Autobahn GmbH open data.</p></div></div>
+    <ul class="rw-list">
+      {{range .Items}}
+      <li>
+        <details class="rw">
+          <summary>
+            <span class="badge badge--accent">{{.Road}}</span>
+            <span class="rw__title"><b>{{.Title}}</b>{{if .Subtitle}}<span>{{.Subtitle}}</span>{{end}}</span>
+            {{if .New}}<span class="badge badge--warning">New</span>{{end}}
+            <span class="rw__meta">{{.DistanceM}} m from route</span>
+            <span class="rw__chev">{{icon "chevron-down"}}</span>
+          </summary>
+          <div class="rw__body">
+            {{with .Lines}}<ul class="rw__lines">{{range .}}<li>{{.}}</li>{{end}}</ul>{{else}}<p class="subtle">No further details published.</p>{{end}}
+            <div class="rw__foot">
+              <span class="help">First seen {{.FirstSeen}}</span>
+              <a class="btn btn--outline btn--sm" href="{{.MapURL}}" target="_blank" rel="noopener">{{icon "map-pin"}} Show on map</a>
+            </div>
+          </div>
+        </details>
+      </li>
+      {{end}}
+    </ul>
+  </section>
+  {{else}}
+  <section class="card">
+    <div class="empty"><span class="empty__icon">{{icon "barrier-block"}}</span>
+      {{if .Swept}}<b>No roadworks near your route</b><span>Nothing active within {{.Radius}} m right now. The next check runs tonight.</span>
+      {{else}}<b>No route known yet</b><span>Roadworks are matched against the routes the app has queried. They show up here after the first commute window has been sampled.</span>{{end}}
+    </div>
+  </section>
+  {{end}}
+{{template "bottom" .}}
+</body>
+</html>

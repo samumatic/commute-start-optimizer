@@ -79,7 +79,8 @@ type commuteForm struct {
 	CanSearch   bool
 	ReverseOf   string // name of the commute this form was prefilled from, reversed
 	StepMin     int
-	CallsPerDay int // requests per provider on a sampled day with the saved window
+	CallsPerDay int  // requests per provider on a sampled day with the saved window
+	FromSetup   bool // the first-run guide sent the user here
 }
 
 var dayOrder = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
@@ -122,7 +123,8 @@ func newCommute() store.Commute {
 }
 
 func (s *Server) renderCommute(w http.ResponseWriter, r *http.Request, code int, v *commuteForm) {
-	v.User, v.Active = s.userOf(r), "commutes"
+	v.shell = s.frame(r, "commutes")
+	v.FromSetup = r.FormValue("guide") == "1"
 	render(w, commutePage, code, v)
 }
 
@@ -273,6 +275,10 @@ func (s *Server) commutePost(w http.ResponseWriter, r *http.Request) {
 	for _, n := range notes {
 		q.Add("note", n)
 	}
+	if r.PostFormValue("guide") == "1" && s.setupStep(r.Context()) == stepDone {
+		http.Redirect(w, r, "setup#done", http.StatusSeeOther) // back to the guide's last step
+		return
+	}
 	http.Redirect(w, r, "commutes?"+q.Encode(), http.StatusSeeOther)
 }
 
@@ -342,7 +348,7 @@ func (s *Server) commutesGet(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	v := &commutesView{Step: int(cfg.Step / time.Minute), NoKey: cfg.Validate() != nil, Notes: q["note"], Deleted: q.Get("deleted")}
-	v.User, v.Active = s.userOf(r), "commutes"
+	v.shell = s.frame(r, "commutes")
 	savedID, _ := strconv.ParseInt(q.Get("saved"), 10, 64)
 	for _, c := range cs {
 		row := commuteRow{Commute: c, Route: routeText(c), Days: daysText(c.Weekdays), Samples: counts[c.ID], Paused: pausedReason(cfg, c)}

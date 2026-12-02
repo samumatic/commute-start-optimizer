@@ -24,11 +24,13 @@ func (s *Server) searchers(cfg *config.Config) []provider.Searcher {
 
 type keyView struct {
 	Name, Title, Hint, Source, Help string
+	Provider                        string // google | tomtom: offers the live check
 	Set                             bool
 }
 
 type settingsView struct {
 	shell
+	DisplayName string
 	Saved       bool
 	Notes       []string
 	Errors      map[string]string
@@ -42,7 +44,6 @@ type settingsView struct {
 	GoogleCap   string
 	TomTomCap   string
 	Radius      string
-	Roads       string
 
 	OIDCIssuer   string
 	OIDCClientID string
@@ -69,13 +70,15 @@ func view(saved map[string]string) *settingsView {
 		return kv
 	}
 	v.Google = key("google_key", "Google Maps API key", "GOOGLE_MAPS_API_KEY", "Routes API for travel times. Address search also needs the Geocoding API enabled on this key.")
+	v.Google.Provider = "google"
 	v.TomTom = key("tomtom_key", "TomTom API key", "TOMTOM_API_KEY", "Routing + Search API (address search uses TomTom first when set).")
+	v.TomTom.Provider = "tomtom"
 	if d, err := time.ParseDuration(get("COMMUTE_STEP")); err == nil {
 		v.StepMin = int(d / time.Minute)
 	}
 	v.PredictAt, v.RoadworksAt, v.TZ = get("COMMUTE_PREDICT_AT"), get("COMMUTE_ROADWORKS_AT"), get("COMMUTE_TZ")
 	v.GoogleCap, v.TomTomCap = get("GOOGLE_DAILY_CAP"), get("TOMTOM_DAILY_CAP")
-	v.Radius, v.Roads = get("ROADWORKS_RADIUS_M"), get("AUTOBAHN_ROADS")
+	v.Radius = get("ROADWORKS_RADIUS_M")
 	v.OIDCIssuer, v.OIDCClientID, v.OIDCAllowed, v.OIDCName = get("OIDC_ISSUER"), get("OIDC_CLIENT_ID"), get("OIDC_ALLOWED"), get("OIDC_NAME")
 	v.PublicReport = get("PUBLIC_REPORT") == "on"
 	v.OIDCSecret = key("oidc_secret", "Client secret", "OIDC_CLIENT_SECRET", "Leave empty for a public client.")
@@ -93,7 +96,10 @@ func (s *Server) settingsGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, code int, v *settingsView) {
-	v.User, v.Active = s.userOf(r), "settings"
+	v.shell = s.frame(r, "settings")
+	if v.DisplayName == "" && v.Errors["display_name"] == "" {
+		v.DisplayName, _ = s.Store.DisplayName(r.Context(), v.User)
+	}
 	v.CallbackURL = CallbackURL(r)
 	render(w, settingsPage, code, v)
 }
@@ -102,7 +108,7 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, code int
 var fieldOf = map[string]string{
 	"COMMUTE_STEP": "step", "COMMUTE_PREDICT_AT": "predict_at",
 	"COMMUTE_ROADWORKS_AT": "roadworks_at", "COMMUTE_TZ": "tz", "GOOGLE_DAILY_CAP": "google_cap",
-	"TOMTOM_DAILY_CAP": "tomtom_cap", "ROADWORKS_RADIUS_M": "radius", "AUTOBAHN_ROADS": "roads",
+	"TOMTOM_DAILY_CAP": "tomtom_cap", "ROADWORKS_RADIUS_M": "radius",
 }
 
 func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
@@ -132,7 +138,6 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 	set("GOOGLE_DAILY_CAP", f("google_cap"))
 	set("TOMTOM_DAILY_CAP", f("tomtom_cap"))
 	set("ROADWORKS_RADIUS_M", f("radius"))
-	set("AUTOBAHN_ROADS", f("roads"))
 	set("OIDC_ISSUER", strings.TrimRight(f("oidc_issuer"), "/"))
 	set("OIDC_CLIENT_ID", f("oidc_client_id"))
 	set("OIDC_ALLOWED", f("oidc_allowed"))
@@ -152,6 +157,10 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	errs := map[string]string{}
+	displayName := f("display_name")
+	if len([]rune(displayName)) > 64 {
+		errs["display_name"] = "Keep it to 64 characters."
+	}
 	var notes []string
 
 	cfg, err := config.LoadWith(next)
@@ -180,6 +189,7 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 	if len(errs) > 0 {
 		v := view(next)
 		v.Errors = errs
+		v.DisplayName = displayName
 		s.renderSettings(w, r, http.StatusUnprocessableEntity, v)
 		return
 	}
@@ -199,6 +209,9 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Live.Set(cfg)
+	if err := s.Store.SetDisplayName(ctx, s.userOf(r), displayName); err != nil {
+		slog.Error("save display name", "err", err)
+	}
 	slog.Info("settings saved via web UI")
 	stored, _ := s.Store.Settings(ctx)
 	v := view(stored)
