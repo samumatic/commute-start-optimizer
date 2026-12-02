@@ -1,0 +1,71 @@
+{{/* Shared page frame in the SakaniUI dashboard style: sidebar, top bar, content. static/app.css styles it. */}}
+
+{{define "head"}}
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="preload" href="static/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="static/tokens.css">
+<link rel="stylesheet" href="static/app.css">
+<script>
+// Sakani themes with a .dark class: the saved choice, else the system setting. Runs before first paint.
+(function () { var t = null; try { t = localStorage.getItem('theme'); } catch (e) {}
+  if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark'); })();
+</script>
+{{end}}
+
+{{define "brand"}}<span class="brand__mark"><svg class="ico ico--lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M19 7a2 2 0 1 0 0 -4a2 2 0 0 0 0 4"/><path d="M11 19h5.5a3.5 3.5 0 0 0 0 -7h-8a3.5 3.5 0 0 1 0 -7h4.5"/></svg></span>{{end}}
+
+{{define "top"}}
+<div class="app">
+  <input type="checkbox" id="nav" class="sr" aria-hidden="true" tabindex="-1">
+  <aside class="side" aria-label="Main navigation">
+    <div class="brand">{{template "brand"}}<div><div class="brand__name">Commute</div><div class="brand__sub">Departure optimizer</div></div></div>
+    <div class="side__label">Report</div>
+    <a class="side__item" href="./#overview"{{if eq .Active "report"}} aria-current="page"{{end}}>{{icon "layout-dashboard"}} Overview</a>
+    <a class="side__item" href="./#departures">{{icon "clock"}} Departures</a>
+    <a class="side__item" href="./#trends">{{icon "chart-bar"}} Trends</a>
+    <a class="side__item" href="./#roadworks">{{icon "barrier-block"}} Roadworks{{with .NewWorks}} <span class="badge badge--warning">{{.}} new</span>{{end}}</a>
+    <div class="side__label">Admin</div>
+    <a class="side__item" href="settings"{{if eq .Active "settings"}} aria-current="page"{{end}}>{{icon "settings"}} Settings</a>
+    <div class="side__spacer"></div>
+    {{if .User}}
+    <form method="post" action="logout" class="side__user">
+      <span class="avatar" aria-hidden="true">{{printf "%.2s" .User}}</span>
+      <span class="side__who"><b>{{.User}}</b><span>Signed in as {{.User}}</span></span>
+      <button type="submit" class="btn btn--ghost btn--icon" aria-label="Sign out" title="Sign out">{{icon "logout"}}</button>
+    </form>
+    {{else}}
+    <div class="side__user"><a class="btn btn--outline btn--block" href="login">{{icon "login"}} Sign in</a></div>
+    {{end}}
+  </aside>
+  <label for="nav" class="scrim" aria-hidden="true"></label>
+  <div class="main">
+    <header class="topbar">
+      <label for="nav" class="btn btn--ghost btn--icon nav-toggle" aria-label="Open navigation">{{icon "layout-dashboard"}}</label>
+      <div class="topbar__title">{{icon "route"}} {{if eq .Active "settings"}}Settings{{else}}Commute report{{end}}</div>
+      <div class="topbar__right">
+        {{block "actions" .}}{{end}}
+        <button type="button" class="btn btn--ghost btn--icon theme-toggle" aria-label="Toggle dark mode" title="Toggle dark mode"><span class="when-light">{{icon "moon"}}</span><span class="when-dark">{{icon "sun"}}</span></button>
+      </div>
+    </header>
+    <main class="content">
+{{end}}
+
+{{define "bottom"}}
+    </main>
+  </div>
+</div>
+{{template "theme-script"}}
+{{end}}
+
+{{define "theme-script"}}
+<script>
+document.querySelectorAll('.theme-toggle').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var dark = document.documentElement.classList.toggle('dark');
+    try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (e) {}
+  });
+});
+</script>
+{{end}}

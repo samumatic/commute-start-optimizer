@@ -38,6 +38,8 @@ With both keys set, both providers are queried for every slot; the report defaul
 
 Report (`/`): best departure per weekday and direction (morning: only departures whose p90 drive still arrives by the target arrival time), median drive time vs departure time per weekday, the latest provider prediction, mean per month, per season (winter/spring/summer/autumn), and roadworks near the route (new in the last 7 days are flagged). `/samples.csv` exports all samples.
 
+Look: the [SakaniUI](https://www.sakaniui.com/) dashboard style (sidebar, stat cards, tables, light/dark), rebuilt as Go templates with no npm or JavaScript build. Sakani's design tokens and the Geist font are vendored in `internal/report/static/` (licenses in `LICENSES.md` there); charts and the heatmap are drawn server-side as SVG/HTML.
+
 Manual runs: `docker compose run --rm commute sample|predict|roadworks`.
 
 Configuration: settings page; defaults in [`internal/config/config.go`](internal/config/config.go).

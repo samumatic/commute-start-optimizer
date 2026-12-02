@@ -57,7 +57,7 @@ type dayView struct {
 }
 
 type settingsView struct {
-	User        string
+	shell
 	Saved       bool
 	Notes       []string
 	Errors      map[string]string
@@ -164,7 +164,7 @@ func (s *Server) settingsGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, code int, v *settingsView) {
-	v.User = s.userOf(r)
+	v.User, v.Active = s.userOf(r), "settings"
 	v.CallbackURL = CallbackURL(r)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)

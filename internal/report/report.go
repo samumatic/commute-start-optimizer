@@ -21,11 +21,29 @@ import (
 //go:embed *.tmpl
 var tmplFS embed.FS
 
+// static holds the stylesheet, Sakani's design tokens and the Geist font (see static/LICENSES.md).
+//
+//go:embed static
+var staticFS embed.FS
+
+var funcs = template.FuncMap{"icon": icon}
+
+func parse(name string) *template.Template {
+	return template.Must(template.New(name).Funcs(funcs).ParseFS(tmplFS, name, "layout.tmpl"))
+}
+
 var (
-	page         = template.Must(template.New("page.tmpl").ParseFS(tmplFS, "page.tmpl", "style.tmpl"))
-	settingsPage = template.Must(template.New("settings.tmpl").ParseFS(tmplFS, "settings.tmpl", "style.tmpl"))
-	authPage     = template.Must(template.New("auth.tmpl").ParseFS(tmplFS, "auth.tmpl", "style.tmpl"))
+	page         = parse("page.tmpl")
+	settingsPage = parse("settings.tmpl")
+	authPage     = parse("auth.tmpl")
 )
+
+// shell is what the page frame (layout.tmpl) needs: the signed-in user and the active nav item.
+type shell struct {
+	User     string
+	Active   string // report | settings
+	NewWorks int    // roadworks first seen this week, for the nav badge
+}
 
 type Server struct {
 	Live      *config.Live
@@ -41,6 +59,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /{$}", s.viewer(http.HandlerFunc(s.index)))
 	mux.Handle("GET /samples.csv", s.viewer(http.HandlerFunc(s.csv)))
+	mux.Handle("GET /static/", staticFiles())
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
 	mux.HandleFunc("GET /register", s.registerGet)
 	mux.HandleFunc("POST /register", s.registerPost)
@@ -58,12 +77,16 @@ func (s *Server) Handler() http.Handler {
 }
 
 type dirView struct {
+	Index       int
 	Title       string
+	Short       string // morning | evening
 	Observed    template.HTML
+	Heat        *heatmap
 	Predicted   template.HTML
 	PredictedOn string
 	Months      template.HTML
 	Recs        []Recommendation
+	Best        *Recommendation // fastest recommendation of any day
 	Seasons     []seasonRow
 	MonthRows   []MonthStat
 }
@@ -76,13 +99,16 @@ type seasonRow struct {
 type legendItem struct{ Name, Class string }
 
 type pageData struct {
+	shell
 	Generated  string
 	Provider   string
 	Providers  []string
 	Samples    int
+	Spark      template.HTML
 	Legend     []legendItem
 	Dirs       []dirView
 	BestDay    string
+	BestTotal  string // both ways, at the best departure times
 	Roadworks  []rwView
 	TargetNote string
 	Setup      string // why sampling is paused, if it is
@@ -93,6 +119,11 @@ type rwView struct {
 	New       bool
 	FirstSeen string
 	DistanceM int
+}
+
+// MapURL opens the roadwork's spot on OpenStreetMap.
+func (r rwView) MapURL() string {
+	return fmt.Sprintf("https://www.openstreetmap.org/?mlat=%.5f&mlon=%.5f#map=14/%.5f/%.5f", r.Lat, r.Lon, r.Lat, r.Lon)
 }
 
 var weekdayNames = map[time.Weekday]string{
@@ -111,6 +142,9 @@ func (s Stat) P90Fmt() string              { return fmtMin(s.P90) }
 
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	data, err := s.build(r.Context(), r.URL.Query().Get("provider"))
+	if err == nil {
+		data.User, data.Active = s.userOf(r), "report"
+	}
 	if err != nil {
 		slog.Error("report", "err", err)
 		http.Error(w, "report failed", http.StatusInternalServerError)
@@ -158,28 +192,29 @@ func (s *Server) build(ctx context.Context, prov string) (*pageData, error) {
 	days := append([]time.Weekday(nil), cfg.Weekdays...)
 	sort.Slice(days, func(i, j int) bool { return (days[i]+6)%7 < (days[j]+6)%7 }) // Mon first
 	for i, wd := range days {
-		d.Legend = append(d.Legend, legendItem{weekdayNames[wd], seriesVars[i%len(seriesVars)][2:]})
+		d.Legend = append(d.Legend, legendItem{weekdayNames[wd], seriesClasses[i%len(seriesClasses)]})
 	}
 	var target *slots.Clock
 	if cfg.HasTarget {
 		t := cfg.TargetArrival
 		target = &t
-		d.TargetNote = "Morning picks only count departures whose 90th-percentile drive still arrives by " + t.String() + "."
+		d.TargetNote = "Morning picks only count departures whose bad-day (p90) drive still arrives by " + t.String() + "."
 	}
 
 	bestDay, bestTotal := "", 0.0
+	var spark []float64
 	dayTotals := map[time.Weekday]float64{}
 	dayHits := map[time.Weekday]int{}
-	for _, dir := range []struct {
-		dir   slots.Direction
-		title string
-		win   slots.Window
-	}{{slots.ToWork, "Morning · to work", cfg.Morning}, {slots.ToHome, "Evening · home", cfg.Evening}} {
+	for di, dir := range []struct {
+		dir          slots.Direction
+		title, short string
+		win          slots.Window
+	}{{slots.ToWork, "Morning · to work", "morning", cfg.Morning}, {slots.ToHome, "Evening · home", "evening", cfg.Evening}} {
 		var xs []string
 		for _, c := range dir.win.Clocks(cfg.Step) {
 			xs = append(xs, c.String())
 		}
-		v := dirView{Title: dir.title}
+		v := dirView{Index: di, Title: dir.title, Short: dir.short}
 
 		curves := Curves(obs, dir.dir, days, xs)
 		var series []Series
@@ -188,14 +223,22 @@ func (s *Server) build(ctx context.Context, prov string) (*pageData, error) {
 			for k, st := range c.Stats {
 				vals[k] = st.Median
 			}
-			series = append(series, Series{Name: weekdayNames[c.Weekday], Color: seriesVars[i%len(seriesVars)], Values: vals})
+			series = append(series, Series{Name: weekdayNames[c.Weekday], Class: seriesClasses[i%len(seriesClasses)], Values: vals})
 			if rec, ok := Recommend(c, dir.dir, target); ok {
 				v.Recs = append(v.Recs, rec)
+				if v.Best == nil || rec.Median < v.Best.Median {
+					r := rec
+					v.Best = &r
+				}
 				dayTotals[c.Weekday] += rec.Median
 				dayHits[c.Weekday]++
 			}
 		}
-		v.Observed = LineChart(dir.title+": median observed drive time by departure", xs, series)
+		v.Observed = LineChart(SizeMain, dir.title+": median observed drive time by departure", xs, series)
+		v.Heat = newHeatmap(series, xs)
+		if dir.dir == slots.ToWork {
+			spark = dailyMeans(obs, dir.dir, 30)
+		}
 
 		// most recent predicted curve
 		latest := ""
@@ -214,7 +257,7 @@ func (s *Server) build(ctx context.Context, prov string) (*pageData, error) {
 			if t, err := time.Parse("2006-01-02", latest); err == nil {
 				v.PredictedOn = t.Format("Mon 02 Jan 2006")
 			}
-			v.Predicted = LineChart(dir.title+": provider prediction", xs, []Series{{Name: "Predicted", Color: "--s1", Values: vals, Dashed: true}})
+			v.Predicted = LineChart(SizeWide, dir.title+": provider prediction", xs, []Series{{Name: "Predicted", Class: "c1", Values: vals, Area: true}})
 		}
 
 		v.MonthRows = Months(obs, dir.dir)
@@ -226,7 +269,7 @@ func (s *Server) build(ctx context.Context, prov string) (*pageData, error) {
 			vals = append(vals, m.Mean)
 			tips = append(tips, fmt.Sprintf("%s · mean %s · median %s · %d samples", m.Month, fmtMin(m.Mean), fmtMin(m.Median), m.N))
 		}
-		v.Months = BarChart(dir.title+": mean drive time per month", cats, vals, tips)
+		v.Months = BarChart(SizeHalf, dir.title+": mean drive time per month", cats, vals, tips)
 		seas := Seasons(obs, dir.dir)
 		for _, name := range []string{"Winter", "Spring", "Summer", "Autumn"} {
 			if st, ok := seas[name]; ok {
@@ -241,8 +284,9 @@ func (s *Server) build(ctx context.Context, prov string) (*pageData, error) {
 		}
 	}
 	if bestDay != "" {
-		d.BestDay = fmt.Sprintf("%s (≈ %s in the car, both ways, at the best departure times)", bestDay, fmtMin(bestTotal))
+		d.BestDay, d.BestTotal = bestDay, fmtMin(bestTotal)
 	}
+	d.Spark = Sparkline(spark)
 
 	rws, err := s.Store.Roadworks(ctx, time.Now().Add(-48*time.Hour))
 	if err != nil {
@@ -255,6 +299,9 @@ func (s *Server) build(ctx context.Context, prov string) (*pageData, error) {
 			FirstSeen: rw.FirstSeen.In(cfg.Location).Format("02 Jan 2006"),
 			DistanceM: int(rw.DistanceM),
 		})
+		if d.Roadworks[len(d.Roadworks)-1].New {
+			d.NewWorks++
+		}
 	}
 	return d, nil
 }

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -91,7 +92,7 @@ func TestIndexRenders(t *testing.T) {
 		}
 	}
 	body := get()
-	for _, want := range []string{"Best weekday so far:</strong> Tuesday", "<svg", "2026-12", "Winter", "Provider prediction"} {
+	for _, want := range []string{`<div class="stat__value">Tuesday</div>`, "<svg", "2026-12", "Winter", "Provider prediction"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q", want)
 		}
@@ -105,5 +106,39 @@ func TestIndexRenders(t *testing.T) {
 	resp.Body.Close()
 	if lines := strings.Count(string(b), "\n"); lines != 13 {
 		t.Fatalf("csv lines %d", lines)
+	}
+}
+
+// Every icon a template asks for must be in icons.go, or it renders as an empty box.
+func TestTemplateIconsExist(t *testing.T) {
+	re := regexp.MustCompile(`icon "([a-z0-9-]+)"`)
+	for _, name := range []string{"layout.tmpl", "page.tmpl", "settings.tmpl", "auth.tmpl"} {
+		b, err := tmplFS.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range re.FindAllStringSubmatch(string(b), -1) {
+			if _, ok := tablerPaths[m[1]]; !ok {
+				t.Errorf("%s: icon %q missing from icons.go", name, m[1])
+			}
+		}
+	}
+	if !strings.Contains(string(emptyState("a", "b")), "<path") {
+		t.Error("empty state icon missing")
+	}
+}
+
+func TestStaticFiles(t *testing.T) {
+	srv := httptest.NewServer(staticFiles())
+	defer srv.Close()
+	for path, want := range map[string]int{"/static/app.css": 200, "/static/tokens.css": 200, "/static/geist.woff2": 200, "/static/": 404, "/static/nope.css": 404} {
+		resp, err := srv.Client().Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%s: %d, want %d", path, resp.StatusCode, want)
+		}
 	}
 }

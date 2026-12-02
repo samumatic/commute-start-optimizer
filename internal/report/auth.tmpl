@@ -1,38 +1,45 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{if .Register}}Create account{{else}}Sign in{{end}} · Commute</title>
-{{template "style"}}
-<style>
-main { max-width: 420px; }
-label { display: block; font-weight: 600; margin: 14px 0 4px; }
-input { font: inherit; width: 100%; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
-button { font: inherit; margin-top: 18px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--s1); background: var(--s1); color: #fff; cursor: pointer; }
-.err { color: var(--new); }
-</style>
+{{template "head"}}
 </head>
 <body>
-<main>
-  <p class="meta"><a href="./">← report</a></p>
-  <h1>{{if .Register}}Create the admin account{{else}}Sign in{{end}}</h1>
-  {{if .Register}}<p class="meta">First start: no account exists yet. This account can change all settings. Only one account can be created here.</p>{{end}}
-  <div class="card">
-  {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
-  <form method="post" action="{{if .Register}}register{{else}}login{{end}}">
-    <label for="username">User name</label>
-    <input id="username" name="username" value="{{.Username}}" autocomplete="username" required autofocus>
-    <label for="password">Password</label>
-    <input id="password" name="password" type="password" {{if .Register}}minlength="{{.Min}}" autocomplete="new-password"{{else}}autocomplete="current-password"{{end}} required>
-    {{if .Register}}
-    <label for="password2">Repeat password</label>
-    <input id="password2" name="password2" type="password" minlength="{{.Min}}" autocomplete="new-password" required>
-    {{end}}
-    <button type="submit">{{if .Register}}Create account{{else}}Sign in{{end}}</button>
-  </form>
-  {{if .OIDC}}<p><a href="auth/oidc/login">Sign in with {{.OIDC}}</a></p>{{end}}
+<main class="auth">
+  <div class="auth__box">
+    <div class="auth__head">
+      {{template "brand"}}
+      <h1>{{if .Register}}Create the admin account{{else}}Sign in to Commute{{end}}</h1>
+      <p>{{if .Register}}First start: no account exists yet. This account can change all settings, and only one can be created here.{{else}}Departure times, trends and roadworks for your commute.{{end}}</p>
+    </div>
+    <div class="card">
+      {{if .Error}}<div class="alert alert--danger" role="alert" style="margin-bottom:16px">{{icon "alert-triangle"}}<div>{{.Error}}</div></div>{{end}}
+      {{if .OIDC}}
+      <a class="btn btn--outline btn--block" href="auth/oidc/login">{{icon "shield-lock"}} Sign in with {{.OIDC}}</a>
+      <div class="divider" style="margin:16px 0">or with your password</div>
+      {{end}}
+      <form method="post" action="{{if .Register}}register{{else}}login{{end}}">
+        <div class="field">
+          <label for="username">User name</label>
+          <input type="text" id="username" name="username" value="{{.Username}}" autocomplete="username" required autofocus>
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" {{if .Register}}minlength="{{.Min}}" autocomplete="new-password"{{else}}autocomplete="current-password"{{end}} required>
+          {{if .Register}}<p class="help">At least {{.Min}} characters.</p>{{end}}
+        </div>
+        {{if .Register}}
+        <div class="field">
+          <label for="password2">Repeat password</label>
+          <input id="password2" name="password2" type="password" minlength="{{.Min}}" autocomplete="new-password" required>
+        </div>
+        {{end}}
+        <button type="submit" class="btn btn--primary btn--block">{{if .Register}}{{icon "user-plus"}} Create account{{else}}{{icon "login"}} Sign in{{end}}</button>
+      </form>
+    </div>
+    <p class="auth__foot">{{icon "lock"}} Sessions stay signed in for 30 days after the last visit.</p>
   </div>
 </main>
+{{template "theme-script"}}
 </body>
 </html>

@@ -6,22 +6,35 @@ import (
 	"html/template"
 	"math"
 	"strings"
+	"sync/atomic"
 )
 
-// Series colours are CSS variables (see page.tmpl) so light/dark both work.
-// Fixed order, never cycled: weekday Mon..Sun -> slot 1..7.
-var seriesVars = []string{"--s1", "--s2", "--s3", "--s4", "--s5", "--s6", "--s7"}
+// Charts are drawn here as SVG in the SakaniUI chart style (dashed grid, no axis lines, Sakani chart
+// tokens), so the pages need no JavaScript. Series colours are classes c1..c7 (static/app.css), which
+// map to Sakani's --color-chart-* tokens and follow light/dark.
+// Fixed order, never cycled: weekday Mon..Sun -> c1..c7.
+var seriesClasses = []string{"c1", "c2", "c3", "c4", "c5", "c6", "c7"}
 
 type Series struct {
 	Name   string
-	Color  string             // CSS var name
+	Class  string             // colour class, c1..c7
 	Values map[string]float64 // x label -> minutes; missing = gap
-	Dashed bool
+	Area   bool               // fill under the line (single-series charts)
 }
 
+// Size is a chart's viewBox in px. Pick it close to the width the chart is shown at, so the
+// 11px tick labels stay about 11px on screen.
+type Size struct{ W, H int }
+
+var (
+	SizeWide = Size{1120, 260} // full-width card
+	SizeMain = Size{680, 300}  // the wide column of a two-column row
+	SizeHalf = Size{540, 240}  // half-width card
+)
+
 const (
-	chartW, chartH         = 760, 300
-	padL, padR, padT, padB = 48, 16, 12, 36
+	padL, padR = 52, 12
+	padT, padB = 12, 32
 )
 
 func niceRange(lo, hi float64) (float64, float64, float64) {
@@ -61,7 +74,8 @@ func fmtMin(m float64) string {
 }
 
 // LineChart draws duration (y, minutes) over departure slots (x).
-func LineChart(label string, xs []string, series []Series) template.HTML {
+func LineChart(sz Size, label string, xs []string, series []Series) template.HTML {
+	chartW, chartH := sz.W, sz.H
 	lo, hi := math.Inf(1), math.Inf(-1)
 	for _, s := range series {
 		for _, v := range s.Values {
@@ -69,7 +83,7 @@ func LineChart(label string, xs []string, series []Series) template.HTML {
 		}
 	}
 	if len(xs) == 0 || math.IsInf(lo, 1) {
-		return template.HTML(`<p class="empty">No data yet.</p>`)
+		return emptyState("No data yet", "Nothing sampled in this window so far.")
 	}
 	ymin, ymax, ystep := niceRange(lo, hi)
 	pw, ph := float64(chartW-padL-padR), float64(chartH-padT-padB)
@@ -109,16 +123,29 @@ func LineChart(label string, xs []string, series []Series) template.HTML {
 			fmt.Fprintf(&path, "%s%.1f %.1f ", cmd, x(i), y(v))
 			pen = true
 		}
-		dash := ""
-		if s.Dashed {
-			dash = ` stroke-dasharray="6 4"`
+		d := strings.TrimSpace(path.String())
+		if s.Area {
+			first, last := -1, -1
+			for i, lbl := range xs {
+				if _, ok := s.Values[lbl]; ok {
+					if first < 0 {
+						first = i
+					}
+					last = i
+				}
+			}
+			id := fmt.Sprintf("fill%d", chartSeq.Add(1))
+			fmt.Fprintf(&b, `<defs><linearGradient id="%s" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style="stop-color:var(--c);stop-opacity:.28"/><stop offset="1" style="stop-color:var(--c);stop-opacity:0"/></linearGradient></defs>`, id)
+			if !strings.Contains(d[1:], "M") { // one unbroken run: close it down to the baseline
+				fmt.Fprintf(&b, `<path class="area %s" d="%s L%.1f %.1f L%.1f %.1f Z" fill="url(#%s)"/>`, s.Class, d, x(last), y(ymin), x(first), y(ymin), id)
+			}
 		}
-		fmt.Fprintf(&b, `<path class="line" d="%s" style="stroke:var(%s)"%s/>`, strings.TrimSpace(path.String()), s.Color, dash)
+		fmt.Fprintf(&b, `<path class="line %s" d="%s" style="stroke:var(--c)"/>`, s.Class, d)
 		for i, lbl := range xs {
 			if v, ok := s.Values[lbl]; ok {
-				// visible 4px-radius marker with a surface ring, inside a larger invisible hit target
-				fmt.Fprintf(&b, `<g class="pt"><circle class="hit" cx="%.1f" cy="%.1f" r="10"/><circle class="dot" cx="%.1f" cy="%.1f" r="4" style="fill:var(%s)"/><title>%s · leave %s · %s</title></g>`,
-					x(i), y(v), x(i), y(v), s.Color, html.EscapeString(s.Name), lbl, fmtMin(v))
+				// marker shows on hover, inside a larger invisible hit target
+				fmt.Fprintf(&b, `<g class="pt %s"><circle class="hit" cx="%.1f" cy="%.1f" r="10"/><circle class="dot" cx="%.1f" cy="%.1f" r="4" style="fill:var(--c)"/><title>%s · leave %s · %s</title></g>`,
+					s.Class, x(i), y(v), x(i), y(v), html.EscapeString(s.Name), lbl, fmtMin(v))
 			}
 		}
 	}
@@ -127,9 +154,10 @@ func LineChart(label string, xs []string, series []Series) template.HTML {
 }
 
 // BarChart draws one value per category (single series).
-func BarChart(label string, cats []string, vals []float64, tips []string) template.HTML {
+func BarChart(sz Size, label string, cats []string, vals []float64, tips []string) template.HTML {
+	chartW, chartH := sz.W, sz.H
 	if len(cats) == 0 {
-		return template.HTML(`<p class="empty">No data yet.</p>`)
+		return emptyState("No months yet", "Monthly averages appear once drives are sampled.")
 	}
 	lo, hi := math.Inf(1), math.Inf(-1)
 	for _, v := range vals {
@@ -140,7 +168,7 @@ func BarChart(label string, cats []string, vals []float64, tips []string) templa
 	ymin := 0.0
 	pw, ph := float64(chartW-padL-padR), float64(chartH-padT-padB)
 	slot := pw / float64(len(cats))
-	bw := math.Min(48, slot*0.7)
+	bw := math.Min(56, slot*0.6)
 	y := func(v float64) float64 { return padT + ph*(1-(v-ymin)/(ymax-ymin)) }
 
 	var b strings.Builder
@@ -163,6 +191,51 @@ func BarChart(label string, cats []string, vals []float64, tips []string) templa
 		if i%every == 0 {
 			fmt.Fprintf(&b, `<text class="tick" x="%.1f" y="%d" text-anchor="middle">%s</text>`, cx, chartH-padB+18, html.EscapeString(c))
 		}
+	}
+	b.WriteString(`</svg>`)
+	return template.HTML(b.String())
+}
+
+// chartSeq keeps gradient ids unique within a page.
+var chartSeq atomic.Int64
+
+// emptyState is Sakani's EmptyState: icon tile, title, one line.
+func emptyState(title, desc string) template.HTML {
+	return template.HTML(`<div class="empty"><span class="empty__icon">` + string(icon("chart-line")) + `</span><b>` +
+		html.EscapeString(title) + `</b><span>` + html.EscapeString(desc) + `</span></div>`)
+}
+
+// Sparkline is the small trend line of a stat card: values left to right, scaled to their own range.
+func Sparkline(vals []float64) template.HTML {
+	if len(vals) < 2 {
+		return ""
+	}
+	lo, hi := math.Inf(1), math.Inf(-1)
+	for _, v := range vals {
+		lo, hi = math.Min(lo, v), math.Max(hi, v)
+	}
+	if hi-lo < 1 {
+		lo, hi = lo-1, hi+1
+	}
+	var b strings.Builder
+	b.WriteString(`<svg class="spark" viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true"><path d="`)
+	for i, v := range vals {
+		cmd := "L"
+		if i == 0 {
+			cmd = "M"
+		}
+		fmt.Fprintf(&b, "%s%.1f %.1f ", cmd, 100*float64(i)/float64(len(vals)-1), 33-30*(v-lo)/(hi-lo))
+	}
+	b.WriteString(`"/></svg>`)
+	return template.HTML(b.String())
+}
+
+// icon renders one Tabler outline icon (icons.go) at 16px; it inherits the text colour.
+func icon(name string) template.HTML {
+	var b strings.Builder
+	b.WriteString(`<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">`)
+	for _, d := range tablerPaths[name] {
+		b.WriteString(`<path d="` + d + `"/>`)
 	}
 	b.WriteString(`</svg>`)
 	return template.HTML(b.String())

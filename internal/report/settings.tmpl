@@ -1,142 +1,169 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Commute settings</title>
-{{template "style"}}
-<style>
-form .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 10px 0; }
-label.f { display: block; font-weight: 600; margin: 14px 0 4px; }
-.card > label.f:first-child { margin-top: 0; }
-input[type=text], input[type=password], input[type=number], input[type=time] {
-  font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
-input[type=text], input[type=password] { width: 100%; }
-input[type=number] { width: 7em; }
-.days label { white-space: nowrap; }
-.src { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 6px; }
-.err { color: var(--new); font-size: 14px; margin: 4px 0 0; }
-.ok { color: var(--s6); }
-.help { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
-.addr { position: relative; }
-.sugg { position: absolute; z-index: 2; left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: 4px 0; list-style: none;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
-.sugg li { padding: 6px 10px; cursor: pointer; }
-.sugg li:hover, .sugg li.active { background: var(--bg); }
-.sugg li.none { color: var(--muted); cursor: default; }
-.status { font-size: 13px; margin: 4px 0 0; color: var(--muted); }
-button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
-button.primary { background: var(--s1); border-color: var(--s1); color: #fff; }
-.notice { border-color: var(--s6); }
-</style>
+<title>Settings · Commute</title>
+{{template "head"}}
 </head>
 <body>
-<main>
-  <form method="post" action="logout" class="meta row"><a href="./">← report</a> <span>Signed in as {{.User}}</span> <button type="submit">Sign out</button></form>
-  <h1>Settings</h1>
-  <p class="meta">Stored in the database and applied right away (no restart). A cleared field goes back to its default.</p>
-
-  {{if .Saved}}<div class="card notice"><strong class="ok">Saved.</strong>{{range .Notes}}<br>{{.}}{{end}}</div>{{end}}
-  {{if .Errors}}<div class="card warn"><strong>Not saved.</strong> Fix the fields marked below.{{with index .Errors "form"}}<br>{{.}}{{end}}</div>{{end}}
-
-  <form method="post" action="settings" autocomplete="off">
-  <h2>Route</h2>
-  <div class="card">
-    {{template "addr" .Home}}
-    {{template "addr" .Work}}
-    {{if not .CanSearch}}<p class="help">Address search needs an API key: add one below and save, then search. Coordinates (lat,lon) work without a key.</p>{{end}}
-    <p class="row"><button type="button" id="test">Test route now</button> <span class="status" id="test-out">Uses the saved settings and one call per provider from today's cap.</span></p>
+{{template "top" .}}
+  <div class="page-head">
+    <div>
+      <h1>Settings</h1>
+      <p>Stored in the database and applied right away, no restart. A cleared field goes back to its default.</p>
+    </div>
   </div>
 
-  <h2>When to sample</h2>
-  <div class="card">
-    <label class="f">Weekdays <span class="src">{{index .Src "COMMUTE_WEEKDAYS"}}</span></label>
-    <div class="row days">{{range .Days}}<label><input type="checkbox" name="weekday" value="{{.Name}}"{{if .Checked}} checked{{end}}> {{.Name}}</label>{{end}}</div>
-    {{with index .Errors "weekdays"}}<p class="err">{{.}}</p>{{end}}
+  {{if .Saved}}<div class="alert alert--success" role="status">{{icon "circle-check"}}<div><b>Saved.</b>{{range .Notes}}{{.}}<br>{{end}}</div></div>{{end}}
+  {{if .Errors}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div><b>Not saved.</b>Fix the fields marked below.{{with index .Errors "form"}}<br>{{.}}{{end}}</div></div>{{end}}
 
-    <label class="f">Morning departures, to work <span class="src">{{index .Src "COMMUTE_MORNING"}}</span></label>
-    <div class="row"><input type="time" name="morning_from" value="{{.MorningFrom}}" required> to <input type="time" name="morning_to" value="{{.MorningTo}}" required></div>
-    {{with index .Errors "morning"}}<p class="err">{{.}}</p>{{end}}
+  <div class="settings">
+    <nav class="settings__nav" aria-label="Settings sections">
+      <a href="#route">Route</a><a href="#schedule">When to sample</a><a href="#keys">API keys and limits</a>
+      <a href="#jobs">Daily jobs and roadworks</a><a href="#access">Access</a><a href="#sso">Single sign-on</a>
+    </nav>
 
-    <label class="f">Evening departures, home <span class="src">{{index .Src "COMMUTE_EVENING"}}</span></label>
-    <div class="row"><input type="time" name="evening_from" value="{{.EveningFrom}}" required> to <input type="time" name="evening_to" value="{{.EveningTo}}" required></div>
-    {{with index .Errors "evening"}}<p class="err">{{.}}</p>{{end}}
+    <form method="post" action="settings" autocomplete="off" class="settings__body">
+      <section class="card" id="route">
+        <div class="card__head"><div><h2>Route</h2><p>Where the morning trip starts and ends. The evening trip runs the other way.</p></div></div>
+        <div class="form-grid">
+          {{template "addr" .Home}}
+          {{template "addr" .Work}}
+        </div>
+        {{if not .CanSearch}}<p class="help" style="margin-top:12px">Address search needs an API key: add one below and save, then search. Coordinates (lat,lon) work without a key.</p>{{end}}
+        <div class="card__foot">
+          <button type="button" class="btn btn--outline btn--sm" id="test">{{icon "player-play"}} Test route now</button>
+          <span class="help" id="test-out">Uses the saved settings and one call per provider from today's cap.</span>
+        </div>
+      </section>
 
-    <label class="f">Every <span class="src">{{index .Src "COMMUTE_STEP"}}</span></label>
-    <div class="row"><input type="number" name="step" min="1" max="120" value="{{.StepMin}}" required> minutes</div>
-    {{with index .Errors "step"}}<p class="err">{{.}}</p>{{end}}
+      <section class="card" id="schedule">
+        <div class="card__head"><div><h2>When to sample</h2><p>Departure windows are sampled every few minutes on the chosen days.</p></div></div>
+        <div class="form-grid">
+          <div class="field wide{{if index .Errors "weekdays"}} field--error{{end}}">
+            <span class="field__label">Weekdays <span class="src">{{index .Src "COMMUTE_WEEKDAYS"}}</span></span>
+            <div class="chips">{{range .Days}}<label class="chip"><input type="checkbox" name="weekday" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Name}}</span></label>{{end}}</div>
+            {{with index .Errors "weekdays"}}<p class="err">{{.}}</p>{{end}}
+          </div>
+          <div class="field{{if index .Errors "morning"}} field--error{{end}}">
+            <span class="field__label">{{icon "sunrise"}} Morning departures, to work <span class="src">{{index .Src "COMMUTE_MORNING"}}</span></span>
+            <div class="inline"><input type="time" name="morning_from" value="{{.MorningFrom}}" required aria-label="Morning from"> to <input type="time" name="morning_to" value="{{.MorningTo}}" required aria-label="Morning to"></div>
+            {{with index .Errors "morning"}}<p class="err">{{.}}</p>{{end}}
+          </div>
+          <div class="field{{if index .Errors "evening"}} field--error{{end}}">
+            <span class="field__label">{{icon "sunset"}} Evening departures, home <span class="src">{{index .Src "COMMUTE_EVENING"}}</span></span>
+            <div class="inline"><input type="time" name="evening_from" value="{{.EveningFrom}}" required aria-label="Evening from"> to <input type="time" name="evening_to" value="{{.EveningTo}}" required aria-label="Evening to"></div>
+            {{with index .Errors "evening"}}<p class="err">{{.}}</p>{{end}}
+          </div>
+          <div class="field{{if index .Errors "step"}} field--error{{end}}">
+            <label for="step">Sample every <span class="src">{{index .Src "COMMUTE_STEP"}}</span></label>
+            <div class="inline"><input type="number" id="step" name="step" min="1" max="120" value="{{.StepMin}}" required> minutes</div>
+            {{with index .Errors "step"}}<p class="err">{{.}}</p>{{end}}
+          </div>
+          <div class="field{{if index .Errors "target"}} field--error{{end}}">
+            <label for="target">Arrive at work by <span class="src">{{index .Src "COMMUTE_TARGET_ARRIVAL"}}</span></label>
+            <div class="inline"><input type="time" id="target" name="target" value="{{.Target}}"> <label class="check"><input type="checkbox" name="target_off" value="1"{{if .TargetOff}} checked{{end}}> no target</label></div>
+            <p class="help">Morning picks only count departures whose bad-day (p90) drive still arrives by then.</p>
+            {{with index .Errors "target"}}<p class="err">{{.}}</p>{{end}}
+          </div>
+          <div class="field wide{{if index .Errors "tz"}} field--error{{end}}">
+            <label for="tz">Time zone <span class="src">{{index .Src "COMMUTE_TZ"}}</span></label>
+            <input type="text" id="tz" name="tz" value="{{.TZ}}" required>
+            {{with index .Errors "tz"}}<p class="err">{{.}}</p>{{end}}
+          </div>
+        </div>
+      </section>
 
-    <label class="f">Arrive at work by <span class="src">{{index .Src "COMMUTE_TARGET_ARRIVAL"}}</span></label>
-    <div class="row"><input type="time" name="target" value="{{.Target}}"> <label><input type="checkbox" name="target_off" value="1"{{if .TargetOff}} checked{{end}}> no target</label></div>
-    <p class="help">Morning recommendations only count departures whose bad-day (p90) drive still arrives by then.</p>
-    {{with index .Errors "target"}}<p class="err">{{.}}</p>{{end}}
+      <section class="card" id="keys">
+        <div class="card__head"><div><h2>API keys and limits</h2><p>Caps count route queries only. Keys are stored in the database on the data volume.</p></div></div>
+        <div class="form-grid">
+          {{template "key" .Google}}
+          <div class="field{{if index .Errors "google_cap"}} field--error{{end}}">
+            <label for="google_cap">Google calls per day, max <span class="src">{{index .Src "GOOGLE_DAILY_CAP"}}</span></label>
+            <input type="number" id="google_cap" name="google_cap" min="0" value="{{.GoogleCap}}" required>
+            {{with index .Errors "google_cap"}}<p class="err">{{.}}</p>{{end}}
+          </div>
+          {{template "key" .TomTom}}
+          <div class="field{{if index .Errors "tomtom_cap"}} field--error{{end}}">
+            <label for="tomtom_cap">TomTom calls per day, max <span class="src">{{index .Src "TOMTOM_DAILY_CAP"}}</span></label>
+            <input type="number" id="tomtom_cap" name="tomtom_cap" min="0" value="{{.TomTomCap}}" required>
+            {{with index .Errors "tomtom_cap"}}<p class="err">{{.}}</p>{{end}}
+          </div>
+        </div>
+      </section>
 
-    <label class="f">Time zone <span class="src">{{index .Src "COMMUTE_TZ"}}</span></label>
-    <input type="text" name="tz" value="{{.TZ}}" required>
-    {{with index .Errors "tz"}}<p class="err">{{.}}</p>{{end}}
+      <section class="card" id="jobs">
+        <div class="card__head"><div><h2>Daily jobs and roadworks</h2><p>Once a day: the provider's predicted curve, and a sweep of Autobahn roadworks along the route.</p></div></div>
+        <div class="form-grid">
+          <div class="field{{if index .Errors "predict_at"}} field--error{{end}}">
+            <label for="predict_at">Fetch the day's predicted curve at <span class="src">{{index .Src "COMMUTE_PREDICT_AT"}}</span></label>
+            <input type="time" id="predict_at" name="predict_at" value="{{.PredictAt}}" required>
+            {{with index .Errors "predict_at"}}<p class="err">{{.}}</p>{{end}}
+          </div>
+          <div class="field{{if index .Errors "roadworks_at"}} field--error{{end}}">
+            <label for="roadworks_at">Roadworks check at <span class="src">{{index .Src "COMMUTE_ROADWORKS_AT"}}</span></label>
+            <input type="time" id="roadworks_at" name="roadworks_at" value="{{.RoadworksAt}}" required>
+            {{with index .Errors "roadworks_at"}}<p class="err">{{.}}</p>{{end}}
+          </div>
+          <div class="field{{if index .Errors "radius"}} field--error{{end}}">
+            <label for="radius">Roadworks within <span class="src">{{index .Src "ROADWORKS_RADIUS_M"}}</span></label>
+            <div class="inline"><input type="number" id="radius" name="radius" min="1" value="{{.Radius}}" required> metres of the route</div>
+            {{with index .Errors "radius"}}<p class="err">{{.}}</p>{{end}}
+          </div>
+          <div class="field{{if index .Errors "roads"}} field--error{{end}}">
+            <label for="roads">Autobahns to check <span class="src">{{index .Src "AUTOBAHN_ROADS"}}</span></label>
+            <input type="text" id="roads" name="roads" value="{{.Roads}}" placeholder="A1, A3, A43">
+            {{with index .Errors "roads"}}<p class="err">{{.}}</p>{{end}}
+          </div>
+        </div>
+      </section>
+
+      <section class="card" id="access">
+        <div class="card__head"><div><h2>Access</h2><p>Settings always need a sign-in.</p></div></div>
+        <label class="switch"><input type="checkbox" name="public_report" value="1"{{if .PublicReport}} checked{{end}}><span><b>Public report</b><span class="help">Lets anyone who can reach this app read the report and download the CSV without signing in.</span></span></label>
+      </section>
+
+      <section class="card" id="sso">
+        <div class="card__head"><div><h2>Single sign-on <span class="badge">optional</span></h2><p>OpenID Connect, e.g. Authelia, Authentik, Keycloak, Pocket ID. The local account keeps working.</p></div></div>
+        <div class="form-grid">
+          <div class="field wide"><span class="field__label">Redirect URI to register at the provider</span><code>{{.CallbackURL}}</code></div>
+          <div class="field">
+            <label for="oidc_issuer">Issuer URL <span class="src">{{index .Src "OIDC_ISSUER"}}</span></label>
+            <input type="text" id="oidc_issuer" name="oidc_issuer" value="{{.OIDCIssuer}}" placeholder="https://auth.example.com (empty = off)">
+          </div>
+          <div class="field">
+            <label for="oidc_client_id">Client ID</label>
+            <input type="text" id="oidc_client_id" name="oidc_client_id" value="{{.OIDCClientID}}">
+          </div>
+          {{template "key" .OIDCSecret}}
+          <div class="field">
+            <label for="oidc_name">Button label</label>
+            <input type="text" id="oidc_name" name="oidc_name" value="{{.OIDCName}}">
+          </div>
+          <div class="field wide">
+            <label for="oidc_allowed">Allowed users</label>
+            <input type="text" id="oidc_allowed" name="oidc_allowed" value="{{.OIDCAllowed}}" placeholder="me@example.com, admins">
+            <p class="help">Comma-separated emails, user names or group names. Anyone else is turned away.</p>
+          </div>
+          {{with index .Errors "oidc"}}<p class="err wide">{{.}}</p>{{end}}
+        </div>
+      </section>
+
+      <div class="savebar">
+        <span class="help">Changes apply as soon as they are saved.</span>
+        <button type="submit" class="btn btn--primary">{{icon "circle-check"}} Save settings</button>
+      </div>
+    </form>
   </div>
-
-  <h2>API keys and limits</h2>
-  <div class="card">
-    {{template "key" .Google}}
-    <label class="f">Google calls per day, max <span class="src">{{index .Src "GOOGLE_DAILY_CAP"}}</span></label>
-    <input type="number" name="google_cap" min="0" value="{{.GoogleCap}}" required>
-    {{with index .Errors "google_cap"}}<p class="err">{{.}}</p>{{end}}
-
-    {{template "key" .TomTom}}
-    <label class="f">TomTom calls per day, max <span class="src">{{index .Src "TOMTOM_DAILY_CAP"}}</span></label>
-    <input type="number" name="tomtom_cap" min="0" value="{{.TomTomCap}}" required>
-    {{with index .Errors "tomtom_cap"}}<p class="err">{{.}}</p>{{end}}
-    <p class="help">Caps count route queries only. Keys are stored in the database on the data volume.</p>
-  </div>
-
-  <h2>Daily jobs and roadworks</h2>
-  <div class="card">
-    <label class="f">Fetch the day's predicted curve at <span class="src">{{index .Src "COMMUTE_PREDICT_AT"}}</span></label>
-    <input type="time" name="predict_at" value="{{.PredictAt}}" required>
-    {{with index .Errors "predict_at"}}<p class="err">{{.}}</p>{{end}}
-
-    <label class="f">Roadworks check at <span class="src">{{index .Src "COMMUTE_ROADWORKS_AT"}}</span></label>
-    <input type="time" name="roadworks_at" value="{{.RoadworksAt}}" required>
-    {{with index .Errors "roadworks_at"}}<p class="err">{{.}}</p>{{end}}
-
-    <label class="f">Roadworks within <span class="src">{{index .Src "ROADWORKS_RADIUS_M"}}</span></label>
-    <div class="row"><input type="number" name="radius" min="1" value="{{.Radius}}" required> metres of the route</div>
-    {{with index .Errors "radius"}}<p class="err">{{.}}</p>{{end}}
-
-    <label class="f">Autobahns to check <span class="src">{{index .Src "AUTOBAHN_ROADS"}}</span></label>
-    <input type="text" name="roads" value="{{.Roads}}">
-    {{with index .Errors "roads"}}<p class="err">{{.}}</p>{{end}}
-  </div>
-
-  <h2>Access</h2>
-  <div class="card">
-    <label><input type="checkbox" name="public_report" value="1"{{if .PublicReport}} checked{{end}}> Public report</label>
-    <p class="help">Lets anyone who can reach this app read the report and download the CSV without signing in. Settings always need a sign-in.</p>
-  </div>
-
-  <h2>Single sign-on (optional)</h2>
-  <div class="card">
-    <p class="help">OpenID Connect, e.g. Authelia, Authentik, Keycloak, Pocket ID. The local account keeps working. Register this redirect URI at the provider: <code>{{.CallbackURL}}</code></p>
-    <label class="f" for="oidc_issuer">Issuer URL <span class="src">{{index .Src "OIDC_ISSUER"}}</span></label>
-    <input type="text" id="oidc_issuer" name="oidc_issuer" value="{{.OIDCIssuer}}" placeholder="https://auth.example.com (empty = off)">
-    <label class="f" for="oidc_client_id">Client ID</label>
-    <input type="text" id="oidc_client_id" name="oidc_client_id" value="{{.OIDCClientID}}">
-    {{template "key" .OIDCSecret}}
-    <label class="f" for="oidc_allowed">Allowed users</label>
-    <input type="text" id="oidc_allowed" name="oidc_allowed" value="{{.OIDCAllowed}}" placeholder="me@example.com, admins">
-    <p class="help">Comma-separated emails, user names or group names. Anyone else is turned away.</p>
-    <label class="f" for="oidc_name">Button label</label>
-    <input type="text" id="oidc_name" name="oidc_name" value="{{.OIDCName}}">
-    {{with index .Errors "oidc"}}<p class="err">{{.}}</p>{{end}}
-  </div>
-
-  <p><button type="submit" class="primary">Save settings</button></p>
-  </form>
-</main>
+{{template "bottom" .}}
 <script>
 (function () {
   function debounce(fn, ms) { let t; return function () { clearTimeout(t); const a = arguments; t = setTimeout(() => fn.apply(null, a), ms); }; }
+  function mapLink(lat, lon) {
+    const a = document.createElement('a');
+    a.href = 'https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lon + '#map=17/' + lat + '/' + lon;
+    a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'show on map';
+    return a;
+  }
   document.querySelectorAll('.addrwrap').forEach(function (box) {
     const q = box.querySelector('input[type=text]');
     const coords = box.querySelector('input[name$=_coords]');
@@ -152,11 +179,8 @@ button.primary { background: var(--s1); border-color: var(--s1); color: #fff; }
     function setStatus(ok, lat, lon) {
       status.innerHTML = '';
       if (ok) {
-        const s = document.createElement('span'); s.className = 'ok'; s.textContent = '✓ Found ';
-        const a = document.createElement('a');
-        a.href = 'https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lon + '#map=17/' + lat + '/' + lon;
-        a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'show on map';
-        status.append(s, a);
+        const s = document.createElement('span'); s.className = 'badge badge--success'; s.textContent = '✓ Found';
+        status.append(s, ' ', mapLink(lat, lon));
       } else {
         status.textContent = 'Not verified yet: pick a suggestion, or it is looked up when you save.';
       }
@@ -168,8 +192,10 @@ button.primary { background: var(--s1); border-color: var(--s1); color: #fff; }
         li.textContent = err || 'No place found. Check the spelling.';
         list.append(li);
       }
-      results.forEach(function (p, i) {
-        const li = document.createElement('li'); li.textContent = p.label;
+      results.forEach(function (p) {
+        const li = document.createElement('li');
+        li.innerHTML = {{icon "map-pin"}};
+        li.append(p.label);
         li.addEventListener('mousedown', function (e) { e.preventDefault(); pick(p); });
         list.append(li);
       });
@@ -202,13 +228,18 @@ button.primary { background: var(--s1); border-color: var(--s1); color: #fff; }
   });
   const btn = document.getElementById('test'), out = document.getElementById('test-out');
   btn.addEventListener('click', function () {
-    btn.disabled = true; out.textContent = 'Asking the providers…';
+    btn.disabled = true; out.className = 'help'; out.textContent = 'Asking the providers…';
     fetch('settings/test', { method: 'POST', credentials: 'same-origin' }).then(r => r.json()).then(function (d) {
-      if (d.error) { out.textContent = 'Not ready: ' + d.error; return; }
-      out.textContent = (d.results || []).map(function (r) {
-        return r.error ? r.provider + ': failed (' + r.error + ')' : r.provider + ': ' + r.minutes + ' min, ' + r.km + ' km right now';
-      }).join(' · ') || 'No provider configured.';
-    }).catch(function () { out.textContent = 'Test failed.'; }).finally(function () { btn.disabled = false; });
+      if (d.error) { out.className = 'err'; out.textContent = 'Not ready: ' + d.error; return; }
+      out.className = 'test-out'; out.textContent = '';
+      (d.results || []).forEach(function (r) {
+        const b = document.createElement('span');
+        b.className = 'badge ' + (r.error ? 'badge--danger' : 'badge--success');
+        b.textContent = r.error ? r.provider + ': failed (' + r.error + ')' : r.provider + ': ' + r.minutes + ' min, ' + r.km + ' km right now';
+        out.append(b);
+      });
+      if (!out.childNodes.length) out.textContent = 'No provider configured.';
+    }).catch(function () { out.className = 'err'; out.textContent = 'Test failed.'; }).finally(function () { btn.disabled = false; });
   });
 })();
 </script>
@@ -216,24 +247,27 @@ button.primary { background: var(--s1); border-color: var(--s1); color: #fff; }
 </html>
 
 {{define "addr"}}
-<div class="addrwrap">
-<label class="f" for="{{.Name}}_q">{{.Title}} <span class="src">{{.Source}}</span></label>
-<div class="addr">
-  <input type="text" id="{{.Name}}_q" name="{{.Name}}_q" value="{{.Query}}" placeholder="Search street, number, town or a place name" spellcheck="false">
-  <input type="hidden" name="{{.Name}}_coords" value="{{.Coords}}">
-  <input type="hidden" name="{{.Name}}_label" value="{{.Label}}">
-  <ul class="sugg" hidden></ul>
-</div>
-{{if .Error}}<p class="status err">{{.Error}}</p>
-{{else if .Verified}}<p class="status"><span class="ok">✓ Found</span> <a href="{{.MapURL}}" target="_blank" rel="noopener">show on map</a></p>
-{{else if .Query}}<p class="status">Not verified: kept as typed. Pick a suggestion to pin the exact spot.</p>
-{{else}}<p class="status"></p>{{end}}
+<div class="field addrwrap{{if .Error}} field--error{{end}}">
+  <label for="{{.Name}}_q">{{if eq .Name "home"}}{{icon "home"}}{{else}}{{icon "briefcase"}}{{end}} {{.Title}} <span class="src">{{.Source}}</span></label>
+  <div class="addr">
+    {{icon "search"}}
+    <input type="text" id="{{.Name}}_q" name="{{.Name}}_q" value="{{.Query}}" placeholder="Street, number, town or a place name" spellcheck="false">
+    <input type="hidden" name="{{.Name}}_coords" value="{{.Coords}}">
+    <input type="hidden" name="{{.Name}}_label" value="{{.Label}}">
+    <ul class="sugg" hidden></ul>
+  </div>
+  {{if .Error}}<p class="status err">{{.Error}}</p>
+  {{else if .Verified}}<p class="status"><span class="badge badge--success">✓ Found</span> <a href="{{.MapURL}}" target="_blank" rel="noopener">show on map</a></p>
+  {{else if .Query}}<p class="status">Not verified: kept as typed. Pick a suggestion to pin the exact spot.</p>
+  {{else}}<p class="status"></p>{{end}}
 </div>
 {{end}}
 
 {{define "key"}}
-<label class="f" for="{{.Name}}">{{.Title}} <span class="src">{{if .Set}}set {{.Hint}} · {{.Source}}{{else}}not set{{end}}</span></label>
-<input type="password" id="{{.Name}}" name="{{.Name}}" placeholder="{{if .Set}}leave blank to keep the current key{{else}}paste key{{end}}" autocomplete="new-password">
-{{if and .Set (eq .Source "saved")}}<label><input type="checkbox" name="{{.Name}}_clear" value="1"> remove saved key</label>{{end}}
-<p class="help">{{.Help}}</p>
+<div class="field">
+  <label for="{{.Name}}">{{icon "key"}} {{.Title}} {{if .Set}}<span class="badge badge--success">set {{.Hint}} · {{.Source}}</span>{{else}}<span class="badge">not set</span>{{end}}</label>
+  <input type="password" id="{{.Name}}" name="{{.Name}}" placeholder="{{if .Set}}leave blank to keep the current key{{else}}paste key{{end}}" autocomplete="new-password">
+  <p class="help">{{.Help}}</p>
+  {{if and .Set (eq .Source "saved")}}<label class="check"><input type="checkbox" name="{{.Name}}_clear" value="1"> remove saved key</label>{{end}}
+</div>
 {{end}}

@@ -1,91 +1,151 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Commute report</title>
-{{template "style"}}
+{{template "head"}}
 </head>
 <body>
-<main>
-  <h1>Commute report</h1>
-  <p class="meta">Generated {{.Generated}} · source: {{.Provider}} · {{.Samples}} observed samples
-    {{- if gt (len .Providers) 1}} · switch: {{range .Providers}}<a href="?provider={{.}}">{{.}}</a> {{end}}{{end}}
-    · <a href="samples.csv">download CSV</a> · <a href="settings">settings</a></p>
-
-  {{if .Setup}}<div class="card warn">Route sampling is paused: {{.Setup}}. Open <a href="settings">settings</a> to finish setup.</div>{{end}}
-
-  <div class="card hero">
-    {{if .BestDay}}<strong>Best weekday so far:</strong> {{.BestDay}}{{else}}Not enough observed data yet for a recommendation. The first numbers appear after the first commute window has been sampled.{{end}}
+{{template "top" .}}
+  <div class="page-head" id="overview">
+    <div>
+      <h1>Overview</h1>
+      <p>Updated {{.Generated}} · {{.Samples}} observed drives · source {{.Provider}}</p>
+    </div>
   </div>
 
-  {{range .Dirs}}
-  <h2>{{.Title}}</h2>
-
-  <h3>Best departure per weekday</h3>
-  <div class="card">
-  {{if .Recs}}
-    <table>
-      <thead><tr><th>Day</th><th>Leave at</th><th class="num">Median</th><th class="num">Bad day (p90)</th><th class="num">Worst slot</th><th class="num">Saves</th><th class="num">Samples</th></tr></thead>
-      <tbody>
-      {{range .Recs}}<tr><td>{{.Day}}</td><td><strong>{{.Slot}}</strong></td><td class="num">{{.MedianFmt}}</td><td class="num">{{.P90Fmt}}</td><td class="num">{{.WorstFmt}} at {{.WorstSlot}}</td><td class="num">{{.SavedFmt}}</td><td class="num">{{.N}}</td></tr>
-      {{end}}
-      </tbody>
-    </table>
-  {{else}}<p class="empty">No data yet.</p>{{end}}
-  </div>
-
-  <h3>Drive time by departure time (median of observed trips)</h3>
-  <div class="card">
-    <ul class="legend">{{range $.Legend}}<li><i class="{{.Class}}"></i>{{.Name}}</li>{{end}}</ul>
-    {{.Observed}}
-  </div>
-
-  {{if .Predicted}}
-  <h3>Provider prediction for {{.PredictedOn}}</h3>
-  <div class="card">{{.Predicted}}</div>
+  {{if .Setup}}
+  <div class="alert alert--warning" role="status">{{icon "alert-triangle"}}<div><b>Route sampling is paused</b>{{.Setup}}. Open <a href="settings">settings</a> to finish setup.</div></div>
   {{end}}
 
-  <h3>Mean drive time per month</h3>
-  <div class="card">
-    {{.Months}}
-    {{if .MonthRows}}
-    <table>
-      <thead><tr><th>Month</th><th class="num">Mean</th><th class="num">Median</th><th class="num">p90</th><th class="num">Samples</th></tr></thead>
-      <tbody>{{range .MonthRows}}<tr><td>{{.Month}}</td><td class="num">{{.MeanFmt}}</td><td class="num">{{.MedianFmt}}</td><td class="num">{{.P90Fmt}}</td><td class="num">{{.N}}</td></tr>{{end}}</tbody>
-    </table>
+  <div class="grid grid--stats">
+    <div class="card stat stat--featured">
+      <div class="stat__title"><span class="stat__icon">{{icon "calendar-stats"}}</span>Best weekday so far</div>
+      {{if .BestDay}}
+      <div class="stat__value">{{.BestDay}}</div>
+      <div class="stat__desc">≈ {{.BestTotal}} in the car, both ways, at the best times</div>
+      {{else}}
+      <div class="stat__value subtle">–</div>
+      <div class="stat__desc">Not enough observed data yet for a recommendation. The first numbers appear after the first commute window has been sampled.</div>
+      {{end}}
+    </div>
+    {{range .Dirs}}
+    <div class="card stat">
+      <div class="stat__title"><span class="stat__icon">{{if eq .Index 0}}{{icon "sunrise"}}{{else}}{{icon "sunset"}}{{end}}</span>Best {{.Short | printf "%s"}} departure</div>
+      {{with .Best}}
+      <div class="stat__value">{{.Slot}}</div>
+      <div class="stat__desc"><span class="badge badge--success">saves {{.SavedFmt}}</span> {{.Day}} · {{.MedianFmt}} median</div>
+      {{else}}
+      <div class="stat__value subtle">–</div>
+      <div class="stat__desc">No data yet</div>
+      {{end}}
+    </div>
+    {{end}}
+    <div class="card stat">
+      <div class="stat__title"><span class="stat__icon">{{icon "car"}}</span>Observed drives</div>
+      <div class="stat__value">{{.Samples}}</div>
+      {{if .Spark}}{{.Spark}}<div class="stat__desc">Morning drive, mean per day</div>{{else}}<div class="stat__desc">Source: {{or .Provider "none yet"}}</div>{{end}}
+    </div>
+  </div>
+
+  <div class="dirs" id="departures">
+    <div class="toolbar">
+      <h2 class="section-title" style="margin:0">Departures</h2>
+      <div class="seg" role="radiogroup" aria-label="Direction">
+        {{range .Dirs}}<label><input type="radio" name="dir" id="dir-{{.Index}}"{{if eq .Index 0}} checked{{end}}><span>{{.Title}}</span></label>{{end}}
+      </div>
+      {{if .TargetNote}}<span class="help">{{.TargetNote}}</span>{{end}}
+    </div>
+
+    {{range .Dirs}}
+    <div class="dir dir-{{.Index}}">
+      <div class="grid grid--2">
+        <section class="card">
+          <div class="card__head"><div><h3>Drive time by departure time</h3><p>Median of observed trips per weekday · {{.Title}}</p></div></div>
+          {{.Observed}}
+          <ul class="legend">{{range $.Legend}}<li class="{{.Class}}"><i></i>{{.Name}}</li>{{end}}</ul>
+        </section>
+        <section class="card">
+          <div class="card__head"><div><h3>Where the time goes</h3><p>Minutes above each day's fastest slot. Pale is the time to leave.</p></div></div>
+          {{with $h := .Heat}}
+          <div class="heat" style="{{.GridStyle}}">
+            {{range .Rows}}<span>{{.Name}}</span>{{range .Cells}}<span class="heat__cell{{if not .Has}} heat__cell--none{{end}}" style="{{.Style}}" title="{{.Title}}"></span>{{end}}
+            {{end}}<span></span>{{range $i, $c := .Cols}}<span class="heat__col">{{if $h.Every $i}}{{$c}}{{end}}</span>{{end}}
+          </div>
+          <div class="heat__scale">best<span class="heat__ramp"></span>{{.MaxFmt}}</div>
+          {{else}}
+          <div class="empty"><span class="empty__icon">{{icon "chart-line"}}</span><b>No data yet</b><span>Nothing sampled in this window so far.</span></div>
+          {{end}}
+        </section>
+      </div>
+
+      <section class="card">
+        <div class="card__head"><div><h3>Best departure per weekday</h3><p>{{.Title}} · lowest median drive</p></div></div>
+        {{if .Recs}}
+        <div class="table-wrap"><table>
+          <thead><tr><th>Day</th><th>Leave at</th><th class="num">Median</th><th class="num">Bad day (p90)</th><th class="num">Worst slot</th><th class="num">Saves</th><th class="num">Samples</th></tr></thead>
+          <tbody>
+          {{range .Recs}}<tr><td><b>{{.Day}}</b></td><td><span class="badge badge--accent">{{.Slot}}</span></td><td class="num">{{.MedianFmt}}</td><td class="num">{{.P90Fmt}}</td><td class="num">{{.WorstFmt}} <span class="subtle">at {{.WorstSlot}}</span></td><td class="num"><span class="badge badge--success">{{.SavedFmt}}</span></td><td class="num">{{.N}}</td></tr>
+          {{end}}
+          </tbody>
+        </table></div>
+        {{else}}<div class="empty"><span class="empty__icon">{{icon "clock"}}</span><b>No data yet</b><span>Recommendations appear once this window has been sampled.</span></div>{{end}}
+      </section>
+
+      {{if .Predicted}}
+      <section class="card">
+        <div class="card__head"><div><h3>Provider prediction for {{.PredictedOn}}</h3><p>{{$.Provider}} forecast by departure time · {{.Title}}</p></div><span class="badge badge--info">forecast</span></div>
+        {{.Predicted}}
+      </section>
+      {{end}}
+    </div>
     {{end}}
   </div>
 
-  {{if .Seasons}}
-  <h3>By season (all years)</h3>
-  <div class="card">
-    <table>
-      <thead><tr><th>Season</th><th class="num">Mean</th><th class="num">Median</th><th class="num">p90</th><th class="num">Samples</th></tr></thead>
-      <tbody>{{range .Seasons}}<tr><td>{{.Name}}</td><td class="num">{{.MeanFmt}}</td><td class="num">{{.MedianFmt}}</td><td class="num">{{.P90Fmt}}</td><td class="num">{{.N}}</td></tr>{{end}}</tbody>
-    </table>
+  <h2 class="section-title" id="trends">Trends</h2>
+  <div class="grid grid--half">
+    {{range .Dirs}}
+    <section class="card">
+      <div class="card__head"><div><h3>Mean drive time per month</h3><p>{{.Title}}</p></div></div>
+      {{.Months}}
+      {{if .MonthRows}}
+      <div class="table-wrap" style="margin-top:16px"><table>
+        <thead><tr><th>Month</th><th class="num">Mean</th><th class="num">Median</th><th class="num">p90</th><th class="num">Samples</th></tr></thead>
+        <tbody>{{range .MonthRows}}<tr><td>{{.Month}}</td><td class="num">{{.MeanFmt}}</td><td class="num">{{.MedianFmt}}</td><td class="num">{{.P90Fmt}}</td><td class="num">{{.N}}</td></tr>{{end}}</tbody>
+      </table></div>
+      {{end}}
+      {{if .Seasons}}
+      <div class="table-wrap" style="margin-top:16px"><table>
+        <thead><tr><th>Season (all years)</th><th class="num">Mean</th><th class="num">Median</th><th class="num">p90</th><th class="num">Samples</th></tr></thead>
+        <tbody>{{range .Seasons}}<tr><td>{{.Name}}</td><td class="num">{{.MeanFmt}}</td><td class="num">{{.MedianFmt}}</td><td class="num">{{.P90Fmt}}</td><td class="num">{{.N}}</td></tr>{{end}}</tbody>
+      </table></div>
+      {{end}}
+    </section>
+    {{end}}
   </div>
-  {{end}}
-  {{end}}
 
-  <h2>Roadworks near the route</h2>
-  <p class="note">Autobahn GmbH open data, active in the last 48 h. Matched against routes queried in the last 14 days.</p>
-  <div class="card">
-  {{if .Roadworks}}
-    <table>
-      <thead><tr><th>Road</th><th>Where / what</th><th>First seen</th><th class="num">Distance</th></tr></thead>
+  <h2 class="section-title" id="roadworks">Roadworks near the route</h2>
+  <section class="card">
+    <div class="card__head"><div><h3>Active in the last 48 hours</h3><p>Autobahn GmbH open data, matched against routes queried in the last 14 days.</p></div>{{with .NewWorks}}<span class="badge badge--warning">{{.}} new this week</span>{{end}}</div>
+    {{if .Roadworks}}
+    <div class="table-wrap"><table>
+      <thead><tr><th>Road</th><th>Where / what</th><th>First seen</th><th class="num">Distance</th><th></th></tr></thead>
       <tbody>
       {{range .Roadworks}}<tr>
-        <td>{{.Road}}</td>
-        <td>{{if .New}}<span class="badge">New</span> {{end}}{{.Title}}{{if .Subtitle}}<br><span class="note">{{.Subtitle}}</span>{{end}}</td>
-        <td>{{.FirstSeen}}</td>
+        <td><span class="badge badge--accent">{{.Road}}</span></td>
+        <td>{{if .New}}<span class="badge badge--warning">New</span> {{end}}{{.Title}}{{if .Subtitle}}<span class="sub">{{.Subtitle}}</span>{{end}}</td>
+        <td class="num">{{.FirstSeen}}</td>
         <td class="num">{{.DistanceM}} m</td>
+        <td class="num"><a class="btn btn--ghost btn--sm" href="{{.MapURL}}" target="_blank" rel="noopener">{{icon "map-pin"}} Map</a></td>
       </tr>{{end}}
       </tbody>
-    </table>
-  {{else}}<p class="empty">None found.</p>{{end}}
-  </div>
-  {{if .TargetNote}}<p class="note">{{.TargetNote}}</p>{{end}}
-</main>
+    </table></div>
+    {{else}}<div class="empty"><span class="empty__icon">{{icon "barrier-block"}}</span><b>None found</b><span>No active roadworks near the route.</span></div>{{end}}
+  </section>
+{{template "bottom" .}}
 </body>
 </html>
+
+{{define "actions"}}
+{{if gt (len .Providers) 1}}<nav class="seg" aria-label="Data source">{{range .Providers}}<a href="?provider={{.}}"{{if eq . $.Provider}} aria-current="true"{{end}}>{{.}}</a>{{end}}</nav>{{end}}
+<a class="btn btn--outline btn--sm" href="samples.csv">{{icon "download"}}<span class="btn__label">Export CSV</span></a>
+{{end}}
