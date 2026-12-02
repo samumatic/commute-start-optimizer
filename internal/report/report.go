@@ -39,8 +39,8 @@ type Server struct {
 func (s *Server) Handler() http.Handler {
 	s.sm = newSessions(s.Store)
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", s.index)
-	mux.HandleFunc("GET /samples.csv", s.csv)
+	mux.Handle("GET /{$}", s.viewer(http.HandlerFunc(s.index)))
+	mux.Handle("GET /samples.csv", s.viewer(http.HandlerFunc(s.csv)))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
 	mux.HandleFunc("GET /register", s.registerGet)
 	mux.HandleFunc("POST /register", s.registerPost)

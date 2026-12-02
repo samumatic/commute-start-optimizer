@@ -35,8 +35,9 @@ var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("not-a-password"), bcrypt.
 func newSessions(st *store.Store) *scs.SessionManager {
 	sm := scs.New()
 	sm.Store = sqlite3store.New(st.DB())
-	sm.Lifetime = 30 * 24 * time.Hour
-	sm.IdleTimeout = 7 * 24 * time.Hour
+	// Sliding: each visit extends the session by 30 days; hard cap one year.
+	sm.IdleTimeout = 30 * 24 * time.Hour
+	sm.Lifetime = 365 * 24 * time.Hour
 	sm.Cookie.Name = "commute_session"
 	sm.Cookie.HttpOnly = true
 	sm.Cookie.SameSite = http.SameSiteLaxMode
@@ -53,6 +54,18 @@ func (s *Server) signIn(r *http.Request, user string) error {
 	}
 	s.sm.Put(r.Context(), "user", user)
 	return nil
+}
+
+// viewer guards the report: open when the public-report setting is on, otherwise like admin.
+func (s *Server) viewer(h http.Handler) http.Handler {
+	gated := s.admin(h)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.Live.Get().PublicReport {
+			h.ServeHTTP(w, r)
+			return
+		}
+		gated.ServeHTTP(w, r)
+	})
 }
 
 // admin requires a signed-in user. Before the first account exists, it sends people to /register.

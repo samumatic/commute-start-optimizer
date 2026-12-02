@@ -44,7 +44,7 @@ func TestSummarizeAndSeasons(t *testing.T) {
 }
 
 func TestIndexRenders(t *testing.T) {
-	cfg, err := config.Load()
+	cfg, err := config.LoadWith(map[string]string{"PUBLIC_REPORT": "on"})
 	if err != nil {
 		t.Fatal(err)
 	}

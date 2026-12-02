@@ -109,6 +109,12 @@ button.primary { background: var(--s1); border-color: var(--s1); color: #fff; }
     {{with index .Errors "roads"}}<p class="err">{{.}}</p>{{end}}
   </div>
 
+  <h2>Access</h2>
+  <div class="card">
+    <label><input type="checkbox" name="public_report" value="1"{{if .PublicReport}} checked{{end}}> Public report</label>
+    <p class="help">Lets anyone who can reach this app read the report and download the CSV without signing in. Settings always need a sign-in.</p>
+  </div>
+
   <h2>Single sign-on (optional)</h2>
   <div class="card">
     <p class="help">OpenID Connect, e.g. Authelia, Authentik, Keycloak, Pocket ID. The local account keeps working. Register this redirect URI at the provider: <code>{{.CallbackURL}}</code></p>

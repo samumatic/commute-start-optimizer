@@ -217,3 +217,47 @@ func TestSettingsSearch(t *testing.T) {
 		t.Fatalf("%d %s", code, body)
 	}
 }
+
+func TestReportGate(t *testing.T) {
+	srv, live, _ := settingsServer(t)
+	anon := client(t)
+	for _, p := range []string{"/", "/samples.csv"} {
+		if code, loc := do(t, anon, srv, "GET", p, nil); code != http.StatusSeeOther || loc != "/register" {
+			t.Fatalf("%s before account: %d %s", p, code, loc)
+		}
+	}
+	c := client(t)
+	register(t, c, srv)
+	if code, loc := do(t, anon, srv, "GET", "/", nil); code != http.StatusSeeOther || loc != "/login" {
+		t.Fatalf("anon report: %d %s", code, loc)
+	}
+	if code, _ := do(t, c, srv, "GET", "/", nil); code != 200 {
+		t.Fatalf("signed-in report: %d", code)
+	}
+	if code, _ := do(t, anon, srv, "GET", "/healthz", nil); code != 200 {
+		t.Fatalf("healthz: %d", code)
+	}
+
+	// public toggle opens report + CSV, not settings
+	f := baseForm()
+	f.Set("public_report", "1")
+	if code, _ := do(t, c, srv, "POST", "/settings", f); code != 200 || !live.Get().PublicReport {
+		t.Fatalf("toggle on: %d", code)
+	}
+	for _, p := range []string{"/", "/samples.csv"} {
+		if code, _ := do(t, anon, srv, "GET", p, nil); code != 200 {
+			t.Fatalf("public %s: %d", p, code)
+		}
+	}
+	if code, _ := do(t, anon, srv, "GET", "/settings", nil); code != http.StatusSeeOther {
+		t.Fatalf("settings stayed open: %d", code)
+	}
+	f.Del("public_report")
+	f.Del("tomtom_key")
+	if code, _ := do(t, c, srv, "POST", "/settings", f); code != 200 || live.Get().PublicReport {
+		t.Fatalf("toggle off: %d", code)
+	}
+	if code, _ := do(t, anon, srv, "GET", "/", nil); code != http.StatusSeeOther {
+		t.Fatalf("report still public: %d", code)
+	}
+}

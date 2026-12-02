@@ -20,7 +20,7 @@ Saved values live in the `settings` table and apply without a restart. Until add
 
 Single sign-on (optional): any OpenID Connect provider (issuer URL, client ID/secret, allow list of emails, user names or groups). The page shows the redirect URI to register at the provider. Uses `coreos/go-oidc` + `golang.org/x/oauth2` (state, nonce, PKCE); sessions via `alexedwards/scs` in SQLite; cross-origin form posts are refused (`http.CrossOriginProtection`). The local account keeps working.
 
-The report (`/`) stays readable without signing in; keep it LAN/tailnet only. The image contains no addresses or keys; what you save sits in the SQLite file on the data volume.
+The whole app needs a sign-in, report and CSV included; sessions slide for 30 days, so you rarely sign in again. A "Public report" switch on the settings page (off by default) opens the report and CSV to anyone who can reach the app; settings always need a sign-in. `/healthz` is always open. The image contains no addresses or keys; what you save sits in the SQLite file on the data volume.
 
 Only infrastructure env vars exist, both optional and already set in the image: `COMMUTE_DB` (`/data/commute.db`) and `COMMUTE_LISTEN` (`:8080`).
 

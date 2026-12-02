@@ -88,6 +88,7 @@ type settingsView struct {
 	OIDCAllowed  string
 	OIDCName     string
 	CallbackURL  string
+	PublicReport bool
 }
 
 var dayOrder = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
@@ -147,6 +148,7 @@ func view(saved map[string]string) *settingsView {
 	v.GoogleCap, v.TomTomCap = get("GOOGLE_DAILY_CAP"), get("TOMTOM_DAILY_CAP")
 	v.Radius, v.Roads = get("ROADWORKS_RADIUS_M"), get("AUTOBAHN_ROADS")
 	v.OIDCIssuer, v.OIDCClientID, v.OIDCAllowed, v.OIDCName = get("OIDC_ISSUER"), get("OIDC_CLIENT_ID"), get("OIDC_ALLOWED"), get("OIDC_NAME")
+	v.PublicReport = get("PUBLIC_REPORT") == "on"
 	v.OIDCSecret = key("oidc_secret", "Client secret", "OIDC_CLIENT_SECRET", "Leave empty for a public client.")
 	return v
 }
@@ -219,6 +221,11 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 	set("OIDC_CLIENT_ID", f("oidc_client_id"))
 	set("OIDC_ALLOWED", f("oidc_allowed"))
 	set("OIDC_NAME", f("oidc_name"))
+	if r.PostFormValue("public_report") != "" {
+		set("PUBLIC_REPORT", "on")
+	} else {
+		set("PUBLIC_REPORT", "off")
+	}
 	// Keys: blank keeps the current one; the remove box drops the saved one.
 	for _, k := range []struct{ field, key string }{{"google_key", "GOOGLE_MAPS_API_KEY"}, {"tomtom_key", "TOMTOM_API_KEY"}, {"oidc_secret", "OIDC_CLIENT_SECRET"}} {
 		if r.PostFormValue(k.field+"_clear") != "" {
