@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,7 +31,7 @@ var tmplFS embed.FS
 //go:embed static
 var staticFS embed.FS
 
-var funcs = template.FuncMap{"icon": icon}
+var funcs = template.FuncMap{"icon": icon, "last": func(v any) int { return reflect.ValueOf(v).Len() - 1 }}
 
 func parse(name string) *template.Template {
 	return template.Must(template.New(name).Funcs(funcs).ParseFS(tmplFS, name, "layout.tmpl", "parts.tmpl"))
@@ -149,8 +150,9 @@ type commuteView struct {
 	Predicted   template.HTML
 	PredictedOn string
 	Months      template.HTML
-	Recs        []Recommendation
-	Best        *Recommendation // fastest recommendation of any day
+	Recs        []Recommendation // each day's pick (with a target: by on-time chance)
+	Fast        []Recommendation // each day's fastest slot
+	Best        *Recommendation  // fastest pick of any day
 	Seasons     []seasonRow
 	MonthRows   []MonthStat
 	Paused      string // why this commute is not sampled, if it is not
@@ -439,7 +441,7 @@ func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int
 		d.Legend = append(d.Legend, legendItem{weekdayNames[wd], seriesClasses[i%len(seriesClasses)]})
 	}
 	if v.Target != "" {
-		d.TargetNote = "Only departures whose bad-day (p90) drive still arrives by " + v.Target + " count."
+		d.TargetNote = "Picks are the latest departures that still arrive by " + v.Target + " on 9 of 10 trips."
 	}
 
 	var xs []string
@@ -453,6 +455,9 @@ func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int
 			vals[k] = st.Median
 		}
 		series = append(series, Series{Name: weekdayNames[c.Weekday], Class: seriesClasses[i%len(seriesClasses)], Values: vals})
+		if rec, ok := Recommend(c, nil); ok {
+			v.Fast = append(v.Fast, rec)
+		}
 		if rec, ok := Recommend(c, targetOn(cm, c.Weekday)); ok {
 			v.Recs = append(v.Recs, rec)
 			if v.Best == nil || rec.Median < v.Best.Median {

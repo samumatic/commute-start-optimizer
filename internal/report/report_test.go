@@ -17,15 +17,36 @@ import (
 )
 
 func TestRecommendRespectsTarget(t *testing.T) {
-	c := Curve{Slots: []string{"07:00", "07:30", "08:00"}, Stats: map[string]Stat{
-		"07:00": {N: 3, Median: 70, P90: 80},
-		"07:30": {N: 3, Median: 50, P90: 58}, // 07:30 + 58 = 08:28, fits
-		"08:00": {N: 3, Median: 45, P90: 50}, // fastest but 08:00 + 50 = 08:50 > 08:30
-	}}
+	mins := func(ms ...int) []int {
+		out := make([]int, len(ms))
+		for i, m := range ms {
+			out[i] = m * 60
+		}
+		return out
+	}
+	// arrive by 08:30; drives of 40-60 minutes
+	raw := map[string][]int{
+		"07:00": mins(40, 42, 45, 44, 41, 43, 46, 40, 42, 44),
+		"07:15": mins(40, 42, 45, 44, 41, 43, 46, 40, 42, 44),
+		"07:30": mins(40, 42, 45, 44, 41, 43, 46, 40, 42, 70), // the slot itself is on time 9 of 10
+		"07:45": mins(40, 42, 45, 44, 41, 43, 46, 40, 42, 44),
+		"08:00": mins(40, 42, 45, 44, 41, 43, 46, 40, 42, 44), // fastest, but always late
+	}
+	c := Curve{Slots: []string{"07:00", "07:15", "07:30", "07:45", "08:00"}, Stats: map[string]Stat{}, Raw: raw}
+	for s, v := range raw {
+		c.Stats[s] = summarize(v)
+	}
+	c.Stats["08:00"] = Stat{N: 10, Median: 30, P90: 35} // pretend it's the quickest
 	target, _ := slots.ParseClock("08:30")
 	r, ok := Recommend(c, &target)
-	if !ok || r.Slot != "07:30" || r.Worst != 70 {
-		t.Fatalf("got %+v", r)
+	if !ok || r.Slot != "07:30" || r.Pct() < 90 {
+		t.Fatalf("pick: %+v", r)
+	}
+	if r.Sure == nil || r.Sure.Slot != "07:15" {
+		t.Fatalf("sure: %+v", r.Sure)
+	}
+	if r.Trade == nil || r.Trade.Slot != "07:45" || r.Trade.GainMin != 15 || r.Trade.Pct() >= 90 || r.Trade.WhenLate <= 0 {
+		t.Fatalf("trade: %+v", r.Trade)
 	}
 	r, _ = Recommend(c, nil) // no target: fastest wins
 	if r.Slot != "08:00" {

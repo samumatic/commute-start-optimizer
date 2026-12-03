@@ -176,6 +176,17 @@ type apiRecomm struct {
 	WorstMedian  float64 `json:"worst_median_min"`
 	Samples      int     `json:"samples"`
 	ArrivalLimit string  `json:"arrival_limit,omitempty"`
+	// with an arrival target: slot is the latest departure on time on 9 of 10 trips
+	OnTime  *float64  `json:"on_time_chance,omitempty"`
+	Safest  string    `json:"safest_slot,omitempty"` // on time on 99 of 100
+	SleepIn *apiTrade `json:"sleep_in,omitempty"`    // a later departure, sometimes late
+}
+
+type apiTrade struct {
+	Slot     string  `json:"slot"`
+	GainMin  float64 `json:"gain_min"`
+	OnTime   float64 `json:"on_time_chance"`
+	WhenLate float64 `json:"late_min_when_late"`
 }
 
 type apiPrediction struct {
@@ -245,6 +256,16 @@ func (s *Server) apiReport(w http.ResponseWriter, r *http.Request) {
 		if rec, ok := Recommend(c, targetOn(cm, c.Weekday)); ok {
 			d.Best = &apiRecomm{Slot: rec.Slot, MedianMin: rec.Median, P90Min: rec.P90, WorstSlot: rec.WorstSlot,
 				WorstMedian: rec.Worst, Samples: rec.N, ArrivalLimit: rec.ArrivalLimit}
+			if rec.ArrivalLimit != "" {
+				ch := rec.Chance
+				d.Best.OnTime = &ch
+				if rec.Sure != nil {
+					d.Best.Safest = rec.Sure.Slot
+				}
+				if t := rec.Trade; t != nil {
+					d.Best.SleepIn = &apiTrade{Slot: t.Slot, GainMin: t.GainMin, OnTime: t.Chance, WhenLate: t.WhenLate}
+				}
+			}
 		}
 		out = append(out, d)
 	}

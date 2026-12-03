@@ -51,6 +51,7 @@ type Curve struct {
 	Weekday time.Weekday
 	Slots   []string
 	Stats   map[string]Stat
+	Raw     map[string][]int // observed durations (seconds) per slot
 }
 
 // Curves groups the points of one commute by weekday then slot.
@@ -64,10 +65,11 @@ func Curves(points []store.Point, days []time.Weekday, slotList []string) []Curv
 	}
 	var out []Curve
 	for _, d := range days {
-		c := Curve{Weekday: d, Slots: slotList, Stats: map[string]Stat{}}
+		c := Curve{Weekday: d, Slots: slotList, Stats: map[string]Stat{}, Raw: map[string][]int{}}
 		for _, s := range slotList {
 			if v := by[d][s]; len(v) > 0 {
 				c.Stats[s] = summarize(v)
+				c.Raw[s] = v
 			}
 		}
 		out = append(out, c)
@@ -75,7 +77,11 @@ func Curves(points []store.Point, days []time.Weekday, slotList []string) []Curv
 	return out
 }
 
-// Recommendation is the best slot of a curve.
+// Recommendation is the pick of one weekday's curve. Without an arrival target it is the fastest
+// slot. With one it is the latest departure that still arrives in time on 9 of 10 trips, so the
+// pick buys sleep rather than starting at the window's first minute; Sure is the latest departure
+// that arrives in time on 99 of 100, and Trade the best later departure for whom a few minutes
+// late is fine.
 type Recommendation struct {
 	Weekday      time.Weekday
 	Slot         string
@@ -83,11 +89,80 @@ type Recommendation struct {
 	Worst        float64 // worst median in the window, for contrast
 	WorstSlot    string
 	N            int
-	ArrivalLimit string // non-empty if a target arrival constrained the choice
+	ArrivalLimit string // the arrival target the pick meets, if one is set
+
+	Chance float64     // share of trips from Slot that arrive in time (0..1), with a target
+	Sure   *OnTime     // latest departure with at least 99 % on time
+	Trade  *Trade      // a later departure, for more sleep against arriving a little late
+	Slots  []OnTime    // every slot with data, with a target
+	Target slots.Clock // the arrival target, with one
 }
 
-// Recommend picks the slot with the lowest median. With a target arrival, only slots
-// whose departure + P90 arrives by the target are eligible (safe choice).
+// OnTime is how reliably one departure slot arrives by the target.
+type OnTime struct {
+	Slot     string
+	Chance   float64 // 0..1
+	N        int     // trips it is based on
+	Arrive   string  // median arrival time
+	LateMin  float64 // median arrival minus target, in minutes; negative = early
+	WhenLate float64 // median minutes late, over the trips that are late
+	expLate  float64 // mean minutes late, counting on-time trips as 0
+}
+
+// Trade is a later departure than the pick: more sleep, at the price of often arriving late.
+type Trade struct {
+	OnTime
+	GainMin float64 // minutes later than the pick
+}
+
+const (
+	sureChance = 0.9  // the pick
+	safeChance = 0.99 // Sure
+	// A trade must give at least this much more time at home.
+	minGain = 10.0
+)
+
+// onTime estimates, per slot, the chance of arriving by target. Trips of the neighbouring slots
+// count as if they had left at this one, which smooths the estimate while data is thin.
+func onTime(c Curve, target slots.Clock) []OnTime {
+	var out []OnTime
+	for i, s := range c.Slots {
+		if _, ok := c.Stats[s]; !ok {
+			continue
+		}
+		dep, err := slots.ParseClock(s)
+		if err != nil {
+			continue
+		}
+		var mins []float64
+		for k := max(0, i-1); k <= min(len(c.Slots)-1, i+1); k++ {
+			for _, d := range c.Raw[c.Slots[k]] {
+				mins = append(mins, float64(d)/60)
+			}
+		}
+		sort.Float64s(mins)
+		in := 0
+		var late []float64
+		sum := 0.0
+		for _, m := range mins {
+			if l := float64(dep) + m - float64(target); l <= 0 {
+				in++
+			} else {
+				late = append(late, l)
+				sum += l
+			}
+		}
+		med := quantile(mins, 0.5)
+		o := OnTime{Slot: s, Chance: float64(in) / float64(len(mins)), N: len(mins), expLate: sum / float64(len(mins)),
+			Arrive: slots.Clock(int(float64(dep)+med+0.5) % (24 * 60)).String(), LateMin: float64(dep) + med - float64(target)}
+		if len(late) > 0 {
+			o.WhenLate = quantile(late, 0.5)
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
 func Recommend(c Curve, target *slots.Clock) (Recommendation, bool) {
 	r := Recommendation{Weekday: c.Weekday}
 	found := false
@@ -100,19 +175,68 @@ func Recommend(c Curve, target *slots.Clock) (Recommendation, bool) {
 		if st.Median > r.Worst {
 			r.Worst, r.WorstSlot = st.Median, s
 		}
-		if target != nil {
-			dep, _ := slots.ParseClock(s)
-			if float64(dep)+st.P90 > float64(*target) {
-				continue
-			}
-			r.ArrivalLimit = target.String()
-		}
-		if !found || st.Median < r.Median {
+		if target == nil && (!found || st.Median < r.Median) {
 			r.Slot, r.Median, r.P90 = s, st.Median, st.P90
 			found = true
 		}
 	}
-	return r, found
+	if target == nil {
+		return r, found
+	}
+
+	r.Target, r.ArrivalLimit = *target, target.String()
+	r.Slots = onTime(c, *target)
+	if len(r.Slots) == 0 {
+		return r, false
+	}
+	pick := -1
+	for i, o := range r.Slots {
+		if o.Chance >= sureChance {
+			pick = i // latest one wins: slots are in time order
+		}
+		if o.Chance >= safeChance {
+			o := o
+			r.Sure = &o
+		}
+	}
+	if pick < 0 { // nothing is reliable: the best chance, earliest on a tie
+		pick = 0
+		for i, o := range r.Slots {
+			if o.Chance > r.Slots[pick].Chance {
+				pick = i
+			}
+		}
+	}
+	p := r.Slots[pick]
+	st := c.Stats[p.Slot]
+	r.Slot, r.Median, r.P90, r.Chance = p.Slot, st.Median, st.P90, p.Chance
+	if r.Sure != nil && r.Sure.Slot == r.Slot {
+		r.Sure = nil // the pick is already that safe
+	}
+
+	// The trade: the later departure that gives the most extra time at home against the minutes
+	// late it costs on average (a late minute weighs two at home).
+	pd, _ := slots.ParseClock(p.Slot)
+	best := 0.0
+	for _, o := range r.Slots[pick+1:] {
+		d, _ := slots.ParseClock(o.Slot)
+		gain := float64(d - pd)
+		if gain < minGain || o.Chance >= 1 {
+			continue
+		}
+		if score := gain - 2*o.expLate; score > best {
+			best = score
+			r.Trade = &Trade{OnTime: o, GainMin: gain}
+		}
+	}
+	return r, true
+}
+
+func (o OnTime) Pct() int        { return int(o.Chance*100 + 0.5) }
+func (o OnTime) LateFmt() string { return fmtMin(o.WhenLate) }
+func (t Trade) GainFmt() string  { return fmtMin(t.GainMin) }
+func (r Recommendation) Pct() int {
+	return int(r.Chance*100 + 0.5)
 }
 
 // MonthStat is the mean observed duration of one calendar month.

@@ -22,10 +22,11 @@
   {{if .C}}{{with .C}}
   <div class="grid grid--stats">
     <div class="card stat stat--featured">
-      <div class="stat__title"><span class="stat__icon">{{icon "clock"}}</span>Best departure</div>
+      <div class="stat__title"><span class="stat__icon">{{icon "clock"}}</span>{{if $.C.Target}}Leave by{{else}}Best departure{{end}}</div>
       {{with .Best}}
       <div class="stat__value">{{.Slot}}</div>
-      <div class="stat__desc"><span class="badge badge--success">saves {{.SavedFmt}}</span> on {{.Day}} · {{.MedianFmt}} median</div>
+      {{if .ArrivalLimit}}<div class="stat__desc"><span class="badge badge--success">{{.Pct}}% on time</span> on {{.Day}} · arrive by {{.ArrivalLimit}}</div>
+      {{else}}<div class="stat__desc"><span class="badge badge--success">saves {{.SavedFmt}}</span> on {{.Day}} · {{.MedianFmt}} median</div>{{end}}
       {{else}}
       <div class="stat__value subtle">–</div>
       <div class="stat__desc">Not enough observed data yet for a recommendation. The first numbers appear after the window has been sampled.</div>
@@ -44,7 +45,7 @@
     <div class="card stat">
       <div class="stat__title"><span class="stat__icon">{{icon "flag"}}</span>Arrive by</div>
       {{if .Target}}<div class="stat__value">{{.Target}}</div>{{else}}<div class="stat__value subtle">–</div>{{end}}
-      <div class="stat__desc">{{if .Target}}Picks still arrive in time on a bad day{{else}}No arrival target set{{end}}</div>
+      <div class="stat__desc">{{if .Target}}{{with .Best}}{{with .Sure}}Leave {{.Slot}} to be on time 99 of 100{{else}}Picks arrive in time 9 of 10 trips{{end}}{{else}}Picks arrive in time 9 of 10 trips{{end}}{{else}}No arrival target set{{end}}</div>
     </div>
     <div class="card stat">
       <div class="stat__title"><span class="stat__icon">{{icon "car"}}</span>Observed drives</div>
@@ -78,13 +79,36 @@
       </section>
     </div>
 
+    {{if .Target}}
     <section class="card">
-      <div class="card__head"><div><h3>Best departure per weekday</h3><p>Lowest median drive</p></div></div>
+      <div class="card__head"><div><h3>When to leave to arrive by {{.Target}}</h3><p>The latest departures that still make it, and what leaving later costs. Based on the observed trips of each weekday.</p></div></div>
       {{if .Recs}}
+      <div class="table-wrap"><table class="ontime">
+        <thead><tr><th>Day</th><th>Leave by</th><th>Safest</th><th>Sleep in</th><th>On time, by departure</th></tr></thead>
+        <tbody>
+        {{range .Recs}}<tr>
+          <td><b>{{.Day}}</b>{{if ne .ArrivalLimit $.C.Target}}<br><span class="help">by {{.ArrivalLimit}}</span>{{end}}</td>
+          <td><span class="badge badge--accent">{{.Slot}}</span><br><span class="help">{{.Pct}}% on time · {{.MedianFmt}}</span></td>
+          <td>{{with .Sure}}<b>{{.Slot}}</b><br><span class="help">{{.Pct}}% on time</span>{{else}}<span class="help">{{if ge .Pct 99}}same{{else}}no departure is that safe yet{{end}}</span>{{end}}</td>
+          <td>{{with .Trade}}<b>{{.Slot}}</b> <span class="badge badge--info">+{{.GainFmt}}</span><br><span class="help">{{.Pct}}% on time · late by ~{{.LateFmt}} when late</span>{{else}}<span class="help">–</span>{{end}}</td>
+          <td><div class="ontime__strip" role="img" aria-label="On-time chance per departure on {{.Day}}">{{range .Slots}}<span class="ontime__cell" style="--p: {{.Pct}}" title="{{.Slot}}: {{.Pct}}% on time, arrives ~{{.Arrive}} ({{.N}} trips)"></span>{{end}}</div>
+            {{with .Slots}}<div class="ontime__ends"><span>{{(index . 0).Slot}}</span><span>{{(index . (last .)).Slot}}</span></div>{{end}}</td>
+        </tr>
+        {{end}}
+        </tbody>
+      </table></div>
+      <p class="help">Leave by: the latest departure that arrived in time on at least 9 of 10 trips. Safest: 99 of 100. Sleep in: a later departure that gives you more time at home for a few minutes late now and then. Trips from the neighbouring departure times count too while data is thin.</p>
+      {{else}}<div class="empty"><span class="empty__icon">{{icon "clock"}}</span><b>No data yet</b><span>Recommendations appear once this window has been sampled.</span></div>{{end}}
+    </section>
+    {{end}}
+
+    <section class="card">
+      <div class="card__head"><div><h3>{{if .Target}}Fastest drives per weekday{{else}}Best departure per weekday{{end}}</h3><p>Lowest median drive</p></div></div>
+      {{if .Fast}}
       <div class="table-wrap"><table>
         <thead><tr><th>Day</th><th>Leave at</th><th class="num">Median</th><th class="num">Bad day (p90)</th><th class="num">Worst slot</th><th class="num">Saves</th><th class="num">Samples</th></tr></thead>
         <tbody>
-        {{range .Recs}}<tr><td><b>{{.Day}}</b></td><td><span class="badge badge--accent">{{.Slot}}</span></td><td class="num">{{.MedianFmt}}</td><td class="num">{{.P90Fmt}}</td><td class="num">{{.WorstFmt}} <span class="subtle">at {{.WorstSlot}}</span></td><td class="num"><span class="badge badge--success">{{.SavedFmt}}</span></td><td class="num">{{.N}}</td></tr>
+        {{range .Fast}}<tr><td><b>{{.Day}}</b></td><td><span class="badge badge--accent">{{.Slot}}</span></td><td class="num">{{.MedianFmt}}</td><td class="num">{{.P90Fmt}}</td><td class="num">{{.WorstFmt}} <span class="subtle">at {{.WorstSlot}}</span></td><td class="num"><span class="badge badge--success">{{.SavedFmt}}</span></td><td class="num">{{.N}}</td></tr>
         {{end}}
         </tbody>
       </table></div>
@@ -148,7 +172,7 @@
       <div class="cmcard__head"><h3>{{.Name}}</h3>{{if .Paused}}<span class="badge badge--warning">{{.Paused}}</span>{{end}}</div>
       <p class="help">{{with .Route}}{{.}} · {{end}}{{.Times}}, {{.Days}}</p>
       <dl class="cmcard__facts">
-        <div><dt>Today</dt><dd>{{with .Today}}leave <b>{{.Slot}}</b> · {{.MedianFmt}}{{else}}<span class="subtle">no trip today</span>{{end}}</dd></div>
+        <div><dt>Today</dt><dd>{{with .Today}}leave <b>{{.Slot}}</b> · {{if .ArrivalLimit}}{{.Pct}}% on time{{else}}{{.MedianFmt}}{{end}}{{else}}<span class="subtle">no trip today</span>{{end}}</dd></div>
         <div><dt>Best</dt><dd>{{with .Best}}<b>{{.Slot}}</b> {{.Day}} · {{.MedianFmt}}{{else}}<span class="subtle">not enough data</span>{{end}}</dd></div>
         <div><dt>Typical drive</dt><dd>{{if .N}}{{.TypicalFmt}} <span class="subtle">· {{.N}} drives</span>{{else}}<span class="subtle">–</span>{{end}}</dd></div>
       </dl>
