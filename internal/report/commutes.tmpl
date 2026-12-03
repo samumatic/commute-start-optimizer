@@ -31,8 +31,8 @@
       {{range .Rows}}<tr>
         <td><b>{{.Name}}</b>{{if .Paused}} <span class="badge badge--warning">{{.Paused}}</span>{{end}}<span class="sub">{{.Route}}</span></td>
         <td>{{.Days}}</td>
-        <td>{{.Window.From}}–{{.Window.To}}</td>
-        <td>{{if .HasTarget}}{{.Target}}{{else}}<span class="subtle">–</span>{{end}}</td>
+        <td>{{.Times}}</td>
+        <td>{{with .Arrive}}{{.}}{{else}}<span class="subtle">–</span>{{end}}</td>
         <td>{{if .Provider}}{{.Provider}}{{else}}all{{end}}</td>
         <td class="num">{{.Samples}}</td>
         <td class="num">{{if .Calls}}{{.Calls}}{{else}}<span class="subtle">0</span>{{end}}</td>

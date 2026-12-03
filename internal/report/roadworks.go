@@ -535,7 +535,8 @@ func clash(v rwView, c store.Commute, now time.Time, loc *time.Location) string 
 			if !slots.HasDay(c.Weekdays, d.Weekday()) {
 				continue
 			}
-			from, to := c.Window.From.On(d, loc), c.Window.To.On(d, loc)
+			win := c.On(d.Weekday()).Window
+			from, to := win.From.On(d, loc), win.To.On(d, loc)
 			if w.From.Before(to) && w.To.After(from) && to.After(now) {
 				return fmt.Sprintf("In place during your %s window on %s", c.Name, d.Format("Mon 2 Jan"))
 			}

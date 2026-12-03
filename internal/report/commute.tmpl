@@ -57,8 +57,20 @@
         <div class="field{{if index .Errors "target"}} field--error{{end}}">
           <label for="target">{{icon "flag"}} Arrive by <span class="badge">optional</span></label>
           <input type="time" id="target" name="target" value="{{.Target}}">
-          <p class="help">Then only departures whose bad-day (p90) drive still arrives in time are recommended. Leave empty for none.</p>
+          <p class="help">Then the report shows how likely each departure gets you there in time. Leave empty for none.</p>
           {{with index .Errors "target"}}<p class="err">{{.}}</p>{{end}}
+        </div>
+        <label class="switch wide"><input type="checkbox" name="per_day" value="1" data-perday{{if .PerDay}} checked{{end}}><span><b>Different times per day</b><span class="help">E.g. later on Fridays, or an earlier start on Mondays. Each day starts with the times above.</span></span></label>
+        <div class="perday wide" data-perday-rows{{if not .PerDay}} hidden{{end}}>
+          {{with index .Errors "perday"}}<p class="err">{{.}}</p>{{end}}
+          <table>
+            <thead><tr><th>Day</th><th>Leave between</th><th>Arrive by</th></tr></thead>
+            <tbody>{{range .Days}}<tr data-day="{{.Name}}"{{if not .Checked}} hidden{{end}}{{if .Err}} class="field--error"{{end}}>
+              <th scope="row">{{.Name}}</th>
+              <td><div class="inline"><input type="time" name="d_{{.Name}}_from" value="{{.From}}" aria-label="{{.Name}}: earliest departure"> and <input type="time" name="d_{{.Name}}_to" value="{{.To}}" aria-label="{{.Name}}: latest departure"></div>{{with .Err}}<p class="err">{{.}}</p>{{end}}</td>
+              <td><input type="time" name="d_{{.Name}}_target" value="{{.Target}}" aria-label="{{.Name}}: arrive by"></td>
+            </tr>{{end}}</tbody>
+          </table>
         </div>
       </div>
     </section>
@@ -199,6 +211,36 @@
       }).catch(function () { out.className = 'err'; out.textContent = 'Test failed.'; })
       .finally(function () { btn.disabled = false; });
   });
+})();
+
+// Different times per day: rows follow the ticked days, and a row nobody changed follows the shared
+// times, so switching on starts from them.
+(function () {
+  const sw = document.querySelector('[data-perday]'), box = document.querySelector('[data-perday-rows]');
+  if (!sw || !box) return;
+  const shared = { from: document.querySelector('input[name=from]'), to: document.querySelector('input[name=to]'), target: document.querySelector('input[name=target]') };
+  const rows = [].slice.call(box.querySelectorAll('tr[data-day]'));
+  rows.forEach(function (tr) {
+    tr.querySelectorAll('input').forEach(function (i) { i.addEventListener('input', function () { i.dataset.own = '1'; }); });
+  });
+  function follow() {
+    rows.forEach(function (tr) {
+      ['from', 'to', 'target'].forEach(function (k) {
+        const i = tr.querySelector('input[name$=_' + k + ']');
+        if (!i.dataset.own && !sw.checked) i.value = shared[k].value;
+      });
+    });
+  }
+  function days() {
+    rows.forEach(function (tr) {
+      const box = document.querySelector('input[name=weekday][value=' + tr.dataset.day + ']');
+      tr.hidden = !(box && box.checked);
+    });
+  }
+  Object.keys(shared).forEach(function (k) { shared[k].addEventListener('input', follow); });
+  document.querySelectorAll('input[name=weekday]').forEach(function (b) { b.addEventListener('change', days); });
+  sw.addEventListener('change', function () { if (sw.checked) follow(); box.hidden = !sw.checked; });
+  days();
 })();
 </script>
 </body>

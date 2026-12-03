@@ -55,6 +55,9 @@ func newAddr(name, title, raw, label string) addrView {
 type dayView struct {
 	Name    string
 	Checked bool
+	// own times when the commute has different times per day (prefilled with the shared ones)
+	From, To, Target string
+	Err              string
 }
 
 type providerOption struct {
@@ -72,6 +75,7 @@ type commuteForm struct {
 	Days        []dayView
 	From, To    string
 	Target      string
+	PerDay      bool // "different times per day" is on
 	Provider    string
 	Providers   []providerOption
 	Enabled     bool
@@ -99,9 +103,15 @@ func formOf(cfg *config.Config, c store.Commute) *commuteForm {
 	if c.HasTarget {
 		v.Target = c.Target.String()
 	}
+	v.PerDay = len(c.PerDay) > 0
 	for _, n := range dayOrder {
 		d, _ := slots.ParseWeekdays(n)
-		v.Days = append(v.Days, dayView{n, slots.HasDay(c.Weekdays, d[0])})
+		t := c.On(d[0])
+		dv := dayView{Name: n, Checked: slots.HasDay(c.Weekdays, d[0]), From: t.Window.From.String(), To: t.Window.To.String()}
+		if t.HasTarget {
+			dv.Target = t.Target.String()
+		}
+		v.Days = append(v.Days, dv)
 	}
 	v.Providers = []providerOption{{"", "Every provider with a key", false},
 		{"google", "Google only", cfg.GoogleKey == ""}, {"tomtom", "TomTom only", cfg.TomTomKey == ""}}
@@ -207,6 +217,31 @@ func (s *Server) commutePost(w http.ResponseWriter, r *http.Request) {
 			next.HasTarget = true
 		}
 	}
+	next.PerDay = nil
+	dayErrs := map[string]string{}
+	if r.PostFormValue("per_day") != "" && errs["weekdays"] == "" {
+		next.PerDay = map[time.Weekday]store.DayTimes{}
+		for _, d := range next.Weekdays {
+			n := store.WeekdayList([]time.Weekday{d})
+			var t store.DayTimes
+			var err error
+			if t.Window, err = slots.ParseWindow(f("d_"+n+"_from") + "-" + f("d_"+n+"_to")); err != nil {
+				dayErrs[n] = err.Error()
+				continue
+			}
+			if s := f("d_" + n + "_target"); s != "" {
+				if t.Target, err = slots.ParseClock(s); err != nil {
+					dayErrs[n] = err.Error()
+					continue
+				}
+				t.HasTarget = true
+			}
+			next.PerDay[d] = t
+		}
+		if len(dayErrs) > 0 {
+			errs["perday"] = "Fix the times marked below."
+		}
+	}
 	switch next.Provider = f("provider"); next.Provider {
 	case "", "google", "tomtom":
 	default:
@@ -248,9 +283,14 @@ func (s *Server) commutePost(w http.ResponseWriter, r *http.Request) {
 				a.Query, a.Coords, a.Label, a.Verified, a.Error = f(a.Name+"_q"), "", "", false, e
 			}
 		}
-		if errs["weekdays"] != "" {
-			for i := range v.Days {
-				v.Days[i].Checked = false
+		v.PerDay = r.PostFormValue("per_day") != ""
+		for i := range v.Days {
+			d := &v.Days[i]
+			if errs["weekdays"] != "" {
+				d.Checked = false
+			}
+			if v.PerDay {
+				d.From, d.To, d.Target, d.Err = f("d_"+d.Name+"_from"), f("d_"+d.Name+"_to"), f("d_"+d.Name+"_target"), dayErrs[d.Name]
 			}
 		}
 		v.From, v.To, v.Target = f("from"), f("to"), f("target")
@@ -302,6 +342,8 @@ func (s *Server) commuteDelete(w http.ResponseWriter, r *http.Request) {
 
 type commuteRow struct {
 	store.Commute
+	Times   string // departure window(s)
+	Arrive  string // arrive-by time(s)
 	Route   string
 	Days    string
 	Samples int
@@ -359,7 +401,7 @@ func (s *Server) commutesGet(w http.ResponseWriter, r *http.Request) {
 	v.shell = s.frame(r, "commutes")
 	savedID, _ := strconv.ParseInt(q.Get("saved"), 10, 64)
 	for _, c := range cs {
-		row := commuteRow{Commute: c, Route: routeText(c), Days: daysText(c.Weekdays), Samples: counts[c.ID], Paused: pausedReason(cfg, c)}
+		row := commuteRow{Commute: c, Times: windowText(c), Arrive: targetText(c), Route: routeText(c), Days: daysText(c.Weekdays), Samples: counts[c.ID], Paused: pausedReason(cfg, c)}
 		for wd := time.Sunday; wd <= time.Saturday; wd++ {
 			row.Calls = max(row.Calls, collector.Calls(cfg, c, wd))
 		}

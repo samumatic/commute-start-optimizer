@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/samumatic/commute-start-optimizer/internal/collector"
-	"github.com/samumatic/commute-start-optimizer/internal/slots"
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
 
@@ -62,23 +61,29 @@ func (s *Server) api(h http.Handler) http.Handler {
 	})
 }
 
+type apiDayTimes struct {
+	Window        string `json:"departure_window"`
+	TargetArrival string `json:"target_arrival,omitempty"`
+}
+
 type apiError struct {
 	Error string `json:"error"`
 }
 
 type apiCommute struct {
-	ID               int64  `json:"id"`
-	Name             string `json:"name"`
-	Origin           string `json:"origin"`
-	OriginLabel      string `json:"origin_label"`
-	Destination      string `json:"destination"`
-	DestinationLabel string `json:"destination_label"`
-	Weekdays         string `json:"weekdays"`
-	Window           string `json:"departure_window"`
-	TargetArrival    string `json:"target_arrival,omitempty"`
-	Provider         string `json:"provider,omitempty"` // empty = every configured provider
-	Enabled          bool   `json:"enabled"`
-	Paused           string `json:"paused,omitempty"` // why it is not sampled
+	ID               int64                  `json:"id"`
+	Name             string                 `json:"name"`
+	Origin           string                 `json:"origin"`
+	OriginLabel      string                 `json:"origin_label"`
+	Destination      string                 `json:"destination"`
+	DestinationLabel string                 `json:"destination_label"`
+	Weekdays         string                 `json:"weekdays"`
+	Window           string                 `json:"departure_window"`
+	TargetArrival    string                 `json:"target_arrival,omitempty"`
+	PerDay           map[string]apiDayTimes `json:"per_day,omitempty"`  // weekdays with their own times
+	Provider         string                 `json:"provider,omitempty"` // empty = every configured provider
+	Enabled          bool                   `json:"enabled"`
+	Paused           string                 `json:"paused,omitempty"` // why it is not sampled
 }
 
 func (s *Server) toAPICommute(c store.Commute) apiCommute {
@@ -88,6 +93,18 @@ func (s *Server) toAPICommute(c store.Commute) apiCommute {
 		Paused: pausedReason(s.Live.Get(), c)}
 	if c.HasTarget {
 		a.TargetArrival = c.Target.String()
+	}
+	for _, d := range c.Weekdays {
+		if t, ok := c.PerDay[d]; ok {
+			if a.PerDay == nil {
+				a.PerDay = map[string]apiDayTimes{}
+			}
+			dt := apiDayTimes{Window: t.Window.String()}
+			if t.HasTarget {
+				dt.TargetArrival = t.Target.String()
+			}
+			a.PerDay[weekdayNames[d]] = dt
+		}
 	}
 	return a
 }
@@ -214,13 +231,8 @@ func (s *Server) apiReport(w http.ResponseWriter, r *http.Request) {
 	days := append([]time.Weekday(nil), cm.Weekdays...)
 	sort.Slice(days, func(i, j int) bool { return (days[i]+6)%7 < (days[j]+6)%7 })
 	var xs []string
-	for _, c := range cm.Window.Clocks(cfg.Step) {
+	for _, c := range cm.Span().Clocks(cfg.Step) {
 		xs = append(xs, c.String())
-	}
-	var target *slots.Clock
-	if cm.HasTarget {
-		t := cm.Target
-		target = &t
 	}
 	var out []apiDay
 	for _, c := range Curves(obs, days, xs) {
@@ -230,7 +242,7 @@ func (s *Server) apiReport(w http.ResponseWriter, r *http.Request) {
 				d.Slots = append(d.Slots, apiSlot{x, st})
 			}
 		}
-		if rec, ok := Recommend(c, target); ok {
+		if rec, ok := Recommend(c, targetOn(cm, c.Weekday)); ok {
 			d.Best = &apiRecomm{Slot: rec.Slot, MedianMin: rec.Median, P90Min: rec.P90, WorstSlot: rec.WorstSlot,
 				WorstMedian: rec.Worst, Samples: rec.N, ArrivalLimit: rec.ArrivalLimit}
 		}

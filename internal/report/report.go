@@ -236,6 +236,55 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	render(w, page, http.StatusOK, data)
 }
 
+// targetOn is the arrive-by time on weekday d, or nil.
+func targetOn(cm store.Commute, d time.Weekday) *slots.Clock {
+	if t := cm.On(d); t.HasTarget {
+		return &t.Target
+	}
+	return nil
+}
+
+// byDays groups the commute's days (Monday first) by a per-day text: "07:00–08:00" when every day
+// has the same, else "07:00–08:00 Mon–Thu, 06:30–07:30 Fri". Days without a value are left out.
+func byDays(cm store.Commute, text func(store.DayTimes) string) string {
+	var order []string
+	group := map[string][]time.Weekday{}
+	for _, d := range []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday, time.Sunday} {
+		if !slots.HasDay(cm.Weekdays, d) {
+			continue
+		}
+		t := text(cm.On(d))
+		if t == "" {
+			continue
+		}
+		if _, ok := group[t]; !ok {
+			order = append(order, t)
+		}
+		group[t] = append(group[t], d)
+	}
+	if len(order) == 1 && len(group[order[0]]) == len(cm.Weekdays) {
+		return order[0]
+	}
+	var parts []string
+	for _, t := range order {
+		parts = append(parts, t+" "+daysText(group[t]))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func windowText(cm store.Commute) string {
+	return byDays(cm, func(t store.DayTimes) string { return t.Window.From.String() + "–" + t.Window.To.String() })
+}
+
+func targetText(cm store.Commute) string {
+	return byDays(cm, func(t store.DayTimes) string {
+		if !t.HasTarget {
+			return ""
+		}
+		return t.Target.String()
+	})
+}
+
 // daysText is a compact weekday list: "Mon–Fri", "Wed", "Mon, Wed, Fri".
 func daysText(days []time.Weekday) string {
 	list := store.WeekdayList(days)
@@ -331,7 +380,7 @@ func (s *Server) build(ctx context.Context, uid, commuteID int64, prov string, s
 		return nil, err
 	}
 	d.Samples = len(obs)
-	v := &commuteView{ID: cm.ID, Name: cm.Name, Window: cm.Window.From.String() + "–" + cm.Window.To.String(),
+	v := &commuteView{ID: cm.ID, Name: cm.Name, Window: windowText(cm), Target: targetText(cm),
 		Days: daysText(cm.Weekdays), Paused: pausedReason(cfg, cm)}
 	if signedIn {
 		v.Route = routeText(cm)
@@ -343,16 +392,12 @@ func (s *Server) build(ctx context.Context, uid, commuteID int64, prov string, s
 	for i, wd := range days {
 		d.Legend = append(d.Legend, legendItem{weekdayNames[wd], seriesClasses[i%len(seriesClasses)]})
 	}
-	var target *slots.Clock
-	if cm.HasTarget {
-		t := cm.Target
-		target = &t
-		v.Target = t.String()
-		d.TargetNote = "Only departures whose bad-day (p90) drive still arrives by " + t.String() + " count."
+	if v.Target != "" {
+		d.TargetNote = "Only departures whose bad-day (p90) drive still arrives by " + v.Target + " count."
 	}
 
 	var xs []string
-	for _, c := range cm.Window.Clocks(cfg.Step) {
+	for _, c := range cm.Span().Clocks(cfg.Step) {
 		xs = append(xs, c.String())
 	}
 	var series []Series
@@ -362,7 +407,7 @@ func (s *Server) build(ctx context.Context, uid, commuteID int64, prov string, s
 			vals[k] = st.Median
 		}
 		series = append(series, Series{Name: weekdayNames[c.Weekday], Class: seriesClasses[i%len(seriesClasses)], Values: vals})
-		if rec, ok := Recommend(c, target); ok {
+		if rec, ok := Recommend(c, targetOn(cm, c.Weekday)); ok {
 			v.Recs = append(v.Recs, rec)
 			if v.Best == nil || rec.Median < v.Best.Median {
 				r := rec

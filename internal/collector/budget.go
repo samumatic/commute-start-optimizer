@@ -15,7 +15,7 @@ func Calls(cfg *config.Config, cm store.Commute, wd time.Weekday) int {
 		return 0
 	}
 	n := 0
-	for _, s := range cm.Window.Clocks(cfg.Step) {
+	for _, s := range cm.On(wd).Window.Clocks(cfg.Step) {
 		n++
 		if s > cfg.PredictAt {
 			n++

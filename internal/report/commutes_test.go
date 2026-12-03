@@ -6,6 +6,9 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/samumatic/commute-start-optimizer/internal/collector"
 )
 
 func commuteValues() url.Values {
@@ -139,5 +142,58 @@ func TestCommuteTestNeedsAddresses(t *testing.T) {
 	}
 	if _, body := do(t, c, srv, "POST", "/commute-test", url.Values{"origin_q": {"a"}, "dest_q": {"b"}, "provider": {"google"}}); !strings.Contains(body, "no API key for google") {
 		t.Fatalf("pinned provider without key: %s", body)
+	}
+}
+
+// Different times per day: Friday leaves later and has its own arrival target.
+func TestCommutePerDayTimes(t *testing.T) {
+	srv, live, st := settingsServer(t)
+	ctx := context.Background()
+	c := client(t)
+	register(t, c, srv)
+	do(t, c, srv, "POST", "/settings", baseForm())
+	f := commuteValues()
+	f["weekday"] = []string{"Mon", "Fri"}
+	f.Set("per_day", "1")
+	for k, v := range map[string]string{"d_Mon_from": "06:00", "d_Mon_to": "08:00", "d_Mon_target": "08:30",
+		"d_Fri_from": "09:00", "d_Fri_to": "09:30", "d_Fri_target": "", "d_Tue_from": "bogus"} {
+		f.Set(k, v)
+	}
+	if code, _ := do(t, c, srv, "POST", "/commute", f); code != http.StatusSeeOther {
+		t.Fatalf("save: %d", code)
+	}
+	cm, err := st.CommuteOf(ctx, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fri, mon := cm.On(time.Friday), cm.On(time.Monday)
+	if fri.Window.String() != "09:00-09:30" || fri.HasTarget || mon.Window.String() != "06:00-08:00" || mon.Target.String() != "08:30" {
+		t.Fatalf("per day: %+v", cm.PerDay)
+	}
+	if cm.Span().String() != "06:00-09:30" {
+		t.Fatalf("span %s", cm.Span())
+	}
+	cfg := live.Get()
+	if n := collector.Calls(cfg, cm, time.Friday); n != 3+3 { // 09:00, 09:15, 09:30, live and forecast
+		t.Fatalf("friday calls %d", n)
+	}
+	_, body := do(t, c, srv, "GET", "/commutes", nil)
+	if !strings.Contains(body, "06:00–08:00 Mon, 09:00–09:30 Fri") || !strings.Contains(body, "08:30 Mon") {
+		t.Fatal("list doesn't show the per-day times")
+	}
+	if _, body := do(t, c, srv, "GET", "/commute?id=1", nil); !strings.Contains(body, `name="per_day" value="1" data-perday checked`) || !strings.Contains(body, `name="d_Fri_from" value="09:00"`) {
+		t.Fatal("form doesn't show the per-day times")
+	}
+	// a bad day time is refused with the day marked
+	f.Set("d_Fri_to", "08:00")
+	if code, body := do(t, c, srv, "POST", "/commute", f); code != http.StatusUnprocessableEntity || !strings.Contains(body, "Fix the times marked below") {
+		t.Fatalf("bad day: %d", code)
+	}
+	// switching it off goes back to one set of times
+	f.Del("per_day")
+	f.Set("id", "1")
+	do(t, c, srv, "POST", "/commute", f)
+	if cm, _ := st.CommuteOf(ctx, 1, 1); len(cm.PerDay) != 0 {
+		t.Fatalf("per day left: %+v", cm.PerDay)
 	}
 }
