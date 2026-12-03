@@ -1,7 +1,7 @@
 # Example stack for docker compose. No env vars: everything is set in the web UI.
 services:
   commute:
-    image: ghcr.io/samumatic/commute-start-optimizer:latest
+    image: ghcr.io/samumatic/commute-start-optimizer:latest@sha256:020b4195a252c697d8a8792f47f6e3c31917855cb369a706d9712b75deede725
     restart: unless-stopped
     ports:
       - "8080:8080"
