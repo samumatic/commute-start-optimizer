@@ -133,10 +133,18 @@ type Server struct {
 	Store     *store.Store
 	Searchers func(*config.Config) []provider.Searcher // address search; nil = from the configured keys
 	Providers func(*config.Config) []provider.Provider // routing; nil = from the configured keys
+	Now       func() time.Time                         // the clock for "next trip"; nil = time.Now
 
 	sm    *scs.SessionManager
 	oidc  oidcCache
 	picks pickCache
+}
+
+func (s *Server) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
 }
 
 func (s *Server) Handler() http.Handler {
@@ -193,9 +201,10 @@ type commuteView struct {
 	Predicted   template.HTML
 	PredictedOn string
 	Months      template.HTML
+	Trend       string           // the monthly chart's heading: how the last month compares
 	Recs        []Recommendation // each day's pick (with a target: by on-time chance)
 	Fast        []Recommendation // each day's fastest slot
-	Best        *Recommendation  // fastest pick of any day
+	Next        *nextView        // when to leave on the next trip
 	Seasons     []seasonRow
 	MonthRows   []MonthStat
 	Paused      string // why this commute is not sampled, if it is not
@@ -229,7 +238,6 @@ type pageData struct {
 	Provider   string
 	Providers  []string
 	Samples    int
-	Spark      template.HTML
 	Legend     []legendItem
 	provAsked  string
 	C          *commuteView   // the shown commute; nil on the Today page or without commutes
@@ -523,18 +531,32 @@ func targetText(cm store.Commute) string {
 	})
 }
 
-// daysText is a compact weekday list: "Mon–Fri", "Wed", "Mon, Wed, Fri".
+// daysText is a compact weekday list: "Mon–Fri", "Wed", "Mon, Wed, Fri", "Mon–Thu".
 func daysText(days []time.Weekday) string {
 	list := store.WeekdayList(days)
 	switch list {
-	case "Mon,Tue,Wed,Thu,Fri":
-		return "Mon–Fri"
 	case "Mon,Tue,Wed,Thu,Fri,Sat,Sun":
 		return "every day"
 	case "Sat,Sun":
 		return "weekends"
 	}
-	return strings.ReplaceAll(list, ",", ", ")
+	// runs of three or more days in a row (Monday first) become "Mon–Thu"
+	names := strings.Split(list, ",")
+	idx := func(n string) int { return strings.Index("MonTueWedThuFriSatSun", n) / 3 }
+	var parts []string
+	for i := 0; i < len(names); {
+		j := i
+		for j+1 < len(names) && idx(names[j+1]) == idx(names[j])+1 {
+			j++
+		}
+		if j-i >= 2 {
+			parts = append(parts, names[i]+"–"+names[j])
+		} else {
+			parts = append(parts, names[i:j+1]...)
+		}
+		i = j + 1
+	}
+	return strings.Join(parts, ", ")
 }
 
 func routeText(c store.Commute) string {
@@ -657,15 +679,10 @@ func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int
 		}
 		if rec, ok := Recommend(c, targetOn(cm, c.Weekday)); ok {
 			v.Recs = append(v.Recs, rec)
-			if v.Best == nil || rec.Median < v.Best.Median {
-				r := rec
-				v.Best = &r
-			}
 		}
 	}
 	v.Observed = LineChart(SizeMain, cm.Name+": median observed drive time by departure", xs, series)
 	v.Heat = newHeatmap(series, xs)
-	d.Spark = Sparkline(dailyMeans(obs, 30))
 
 	// most recent predicted curve
 	latest := ""
@@ -688,15 +705,16 @@ func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int
 	}
 
 	v.MonthRows = Months(obs)
-	var cats []string
-	var vals []float64
-	var tips []string
+	v.Next = newNext(cm, v.Recs, v.MonthRows, s.now().In(cfg.Location))
+	var months []string
+	avg, bad := map[string]float64{}, map[string]float64{}
 	for _, m := range v.MonthRows {
-		cats = append(cats, m.Month)
-		vals = append(vals, m.Mean)
-		tips = append(tips, fmt.Sprintf("%s · mean %s · median %s · %d samples", m.Month, fmtMin(m.Mean), fmtMin(m.Median), m.N))
+		months = append(months, m.MonthFmt())
+		avg[m.MonthFmt()], bad[m.MonthFmt()] = m.Mean, m.P90
 	}
-	v.Months = BarChart(SizeWide, cm.Name+": mean drive time per month", cats, vals, tips)
+	v.Months = LineChart(SizeWide, cm.Name+": average and bad-day drive per month", months,
+		[]Series{{Name: "Average", Class: "c1", Values: avg}, {Name: "Bad day", Class: "c2", Values: bad}})
+	v.Trend = trendText(v.MonthRows)
 	seas := Seasons(obs)
 	for _, name := range []string{"Winter", "Spring", "Summer", "Autumn"} {
 		if st, ok := seas[name]; ok {

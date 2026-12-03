@@ -1,0 +1,184 @@
+package report
+
+import (
+	"fmt"
+	"math"
+	"time"
+
+	"github.com/samumatic/commute-start-optimizer/internal/slots"
+	"github.com/samumatic/commute-start-optimizer/internal/store"
+)
+
+// nextView is the head of a commute's report: when to leave on the next trip.
+type nextView struct {
+	When   string         // "today, Thu 3 Dec", "tomorrow, Fri 4 Dec" or "Mon 7 Dec"
+	Rec    Recommendation // that day's pick
+	Arrive string         // typical arrival when leaving at the pick, with an arrival target
+	Others string         // how the commute's other days compare
+	Since  string         // month of the first observed drive: "Oct 2026"
+}
+
+// Safer is the latest start that is on time 99 of 100 trips, when it is earlier than the pick.
+func (n nextView) Safer() *OnTime {
+	if s := n.Rec.Sure; s != nil && s.Slot != n.Rec.Slot {
+		return s
+	}
+	return nil
+}
+
+// nextDay is the day of commute cm's next trip: today until today's window has ended, else the next
+// day it runs.
+func nextDay(cm store.Commute, now time.Time) (time.Time, bool) {
+	for i := 0; i < 8; i++ {
+		d := now.AddDate(0, 0, i)
+		if !slots.HasDay(cm.Weekdays, d.Weekday()) {
+			continue
+		}
+		if i == 0 && cm.On(d.Weekday()).Window.To < slots.ClockOf(now) {
+			continue
+		}
+		return d, true
+	}
+	return time.Time{}, false
+}
+
+// daysAhead is how many calendar days d is after now.
+func daysAhead(d, now time.Time) int {
+	y1, m1, d1 := d.Date()
+	y2, m2, d2 := now.Date()
+	return int(math.Round(time.Date(y1, m1, d1, 0, 0, 0, 0, time.UTC).Sub(time.Date(y2, m2, d2, 0, 0, 0, 0, time.UTC)).Hours() / 24))
+}
+
+// dayLabel names a trip day as seen from now: "today, Thu 3 Dec", "tomorrow, Fri 4 Dec", "Mon 7 Dec".
+func dayLabel(d, now time.Time) string {
+	date := d.Format("Mon 2 Jan")
+	switch daysAhead(d, now) {
+	case 0:
+		return "today, " + date
+	case 1:
+		return "tomorrow, " + date
+	}
+	return date
+}
+
+// shortDayLabel is dayLabel for small spaces: "Today", "Tomorrow" or "Mon".
+func shortDayLabel(d, now time.Time) string {
+	switch daysAhead(d, now) {
+	case 0:
+		return "Today"
+	case 1:
+		return "Tomorrow"
+	}
+	return d.Format("Mon")
+}
+
+// pickFor is the recommendation of weekday wd in recs.
+func pickFor(recs []Recommendation, wd time.Weekday) (Recommendation, bool) {
+	for _, r := range recs {
+		if r.Weekday == wd {
+			return r, true
+		}
+	}
+	return Recommendation{}, false
+}
+
+// othersText compares the pick's drive with the other days' picks: "Mon–Thu take 3–5 min longer".
+func othersText(pick Recommendation, recs []Recommendation) string {
+	var slower, faster []Recommendation
+	lo, hi := math.Inf(1), math.Inf(-1)
+	for _, r := range recs {
+		if r.Weekday == pick.Weekday {
+			continue
+		}
+		d := r.Median - pick.Median
+		if math.Abs(d) < 1 {
+			continue
+		}
+		if d > 0 {
+			slower = append(slower, r)
+		} else {
+			faster = append(faster, r)
+		}
+		lo, hi = math.Min(lo, math.Abs(d)), math.Max(hi, math.Abs(d))
+	}
+	span := func() string {
+		if math.Round(lo) == math.Round(hi) {
+			return fmt.Sprintf("%.0f min", lo)
+		}
+		return fmt.Sprintf("%.0f–%.0f min", lo, hi)
+	}
+	days := func(rs []Recommendation) string {
+		var ws []time.Weekday
+		for _, r := range rs {
+			ws = append(ws, r.Weekday)
+		}
+		return daysText(ws)
+	}
+	switch {
+	case len(slower) == 0 && len(faster) == 0:
+		return "Other days take about as long"
+	case len(faster) == 0:
+		return days(slower) + " take " + span() + " longer"
+	case len(slower) == 0:
+		return days(faster) + " are " + span() + " quicker"
+	}
+	return fmt.Sprintf("%s slower, %s quicker", days(slower), days(faster))
+}
+
+// newNext builds the report head for commute cm from its per-day picks; nil without data for its
+// next day.
+func newNext(cm store.Commute, recs []Recommendation, months []MonthStat, now time.Time) *nextView {
+	d, ok := nextDay(cm, now)
+	if !ok {
+		return nil
+	}
+	rec, ok := pickFor(recs, d.Weekday())
+	if !ok {
+		return nil
+	}
+	n := &nextView{When: dayLabel(d, now), Rec: rec, Others: othersText(rec, recs)}
+	for _, s := range rec.Slots {
+		if s.Slot == rec.Slot {
+			n.Arrive = s.Arrive
+		}
+	}
+	if len(months) > 0 {
+		n.Since = monthName(months[0].Month)
+	}
+	return n
+}
+
+// monthName turns "2026-10" into "Oct 2026".
+func monthName(ym string) string {
+	t, err := time.Parse("2006-01", ym)
+	if err != nil {
+		return ym
+	}
+	return t.Format("Jan 2006")
+}
+
+// MonthFmt is the month as shown: "Oct 2026".
+func (m MonthStat) MonthFmt() string { return monthName(m.Month) }
+
+// trendText states how the latest month compares with the one before.
+func trendText(ms []MonthStat) string {
+	if len(ms) < 2 {
+		return "Average drive per month"
+	}
+	a, b := ms[len(ms)-2], ms[len(ms)-1]
+	name := func(m MonthStat) string {
+		t, err := time.Parse("2006-01", m.Month)
+		if err != nil {
+			return m.Month
+		}
+		return t.Format("January")
+	}
+	d := b.Mean - a.Mean
+	switch {
+	case math.Abs(d) < 1:
+		return fmt.Sprintf("Steady: %s about as long as %s", name(b), name(a))
+	case d > 0:
+		return fmt.Sprintf("%s was %.0f min slower than %s", name(b), d, name(a))
+	}
+	return fmt.Sprintf("%s was %.0f min quicker than %s", name(b), -d, name(a))
+}

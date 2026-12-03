@@ -23,20 +23,16 @@ type overviewCard struct {
 	Today      *Recommendation // today's pick, when the commute runs today
 	Leave      string          // when to leave today (the pick, else the window's start); "" without a trip today
 	Spark      template.HTML
-	WeekMin    float64 // median minutes per week on the road, at the best times
 	WeekSavedM float64 // minutes a week saved against each day's worst slot
 }
 
 func (c overviewCard) TypicalFmt() string { return fmtMin(c.Typical) }
 
-// overviewTotals are the numbers above the cards.
+// overviewTotals sum all commutes for the line under the Today heading.
 type overviewTotals struct {
-	Active, Total int
-	Drives        int
-	Week, Saved   float64 // minutes per week
+	Saved float64 // minutes a week saved by leaving at each day's best time instead of its worst
 }
 
-func (t overviewTotals) WeekFmt() string  { return fmtHours(t.Week) }
 func (t overviewTotals) SavedFmt() string { return fmtHours(t.Saved) }
 
 // fmtHours is "6 h 20 min" for longer spans, else minutes.
@@ -87,18 +83,11 @@ func (s *Server) overview(ctx context.Context, d *pageData, commutes []store.Com
 			if cv.Weekday == today {
 				c.Today = &r
 			}
-			c.WeekMin += r.Median
 			c.WeekSavedM += r.Worst - r.Median
 		}
 		d.Samples += c.N
-		d.Totals.Total++
-		if c.Paused == "" {
-			d.Totals.Active++
-			d.Totals.Week += c.WeekMin
-			d.Totals.Saved += c.WeekSavedM
-		}
+		d.Totals.Saved += c.WeekSavedM // paused commutes count too: their data is still shown
 		d.All = append(d.All, c)
 	}
-	d.Totals.Drives = d.Samples
 	return nil
 }

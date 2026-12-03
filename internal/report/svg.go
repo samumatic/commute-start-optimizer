@@ -69,8 +69,8 @@ func fmtMin(m float64) string {
 	if mm == 60 {
 		h, mm = h+1, 0
 	}
-	if h == 0 {
-		return fmt.Sprintf("%d min", mm)
+	if h < 2 { // durations under two hours read better in minutes: "61 min", not "1:01 h"
+		return fmt.Sprintf("%d min", h*60+mm)
 	}
 	return fmt.Sprintf("%d:%02d h", h, mm)
 }
@@ -222,49 +222,6 @@ func LineChart(sz Size, label string, xs []string, series []Series) template.HTM
 		fmt.Fprintf(&b, `<g class="col" data-x="%s" data-rows="%s"><rect class="hit" x="%.1f" y="%d" width="%.1f" height="%.1f"/><line class="guide" x1="%.1f" x2="%.1f" y1="%d" y2="%.1f"/>%s<title>%s</title></g>`,
 			html.EscapeString(head), html.EscapeString(tipRows(rows)), x(i)-colW/2, padT, colW, ph, x(i), x(i), padT, padT+ph,
 			dots.String(), html.EscapeString(head+lines.String()))
-	}
-	b.WriteString(`</svg>`)
-	return template.HTML(b.String())
-}
-
-// BarChart draws one value per category (single series).
-func BarChart(sz Size, label string, cats []string, vals []float64, tips []string) template.HTML {
-	chartW, chartH := sz.W, sz.H
-	if len(cats) == 0 {
-		return emptyState("No months yet", "Monthly averages appear once drives are sampled.")
-	}
-	lo, hi := math.Inf(1), math.Inf(-1)
-	for _, v := range vals {
-		lo, hi = math.Min(lo, v), math.Max(hi, v)
-	}
-	// bars encode magnitude: baseline must be zero
-	_, ymax, ystep := niceRange(0, hi)
-	ymin := 0.0
-	pw, ph := float64(chartW-padL-padR), float64(chartH-padT-padB)
-	slot := pw / float64(len(cats))
-	bw := math.Min(56, slot*0.6)
-	y := func(v float64) float64 { return padT + ph*(1-(v-ymin)/(ymax-ymin)) }
-
-	var b strings.Builder
-	fmt.Fprintf(&b, `<svg class="chart" viewBox="0 0 %d %d" role="img" aria-label="%s">`, chartW, chartH, html.EscapeString(label))
-	for v := ymin; v <= ymax+1e-9; v += ystep {
-		fmt.Fprintf(&b, `<line class="grid" x1="%d" x2="%d" y1="%.1f" y2="%.1f"/>`, padL, chartW-padR, y(v), y(v))
-		fmt.Fprintf(&b, `<text class="tick" x="%d" y="%.1f" text-anchor="end" dy="0.32em">%s</text>`, padL-6, y(v), fmtMin(v))
-	}
-	every := int(math.Ceil(float64(len(cats)) / 12))
-	for i, c := range cats {
-		cx := padL + slot*(float64(i)+0.5)
-		top := y(vals[i])
-		h := y(ymin) - top
-		r := math.Min(4, h/2)
-		// rounded data-end, square baseline; the whole slot is the hover target
-		fmt.Fprintf(&b, `<g class="col" data-x="%s" data-rows="[]"><rect class="hit" x="%.1f" y="%d" width="%.1f" height="%.1f"/>`, html.EscapeString(tips[i]), cx-slot/2, padT, slot, ph)
-		fmt.Fprintf(&b, `<path class="bar" d="M%.1f %.1f V%.1f Q%.1f %.1f %.1f %.1f H%.1f Q%.1f %.1f %.1f %.1f V%.1f Z"/>`,
-			cx-bw/2, y(ymin), top+r, cx-bw/2, top, cx-bw/2+r, top, cx+bw/2-r, cx+bw/2, top, cx+bw/2, top+r, y(ymin))
-		fmt.Fprintf(&b, `<title>%s</title></g>`, html.EscapeString(tips[i]))
-		if i%every == 0 {
-			fmt.Fprintf(&b, `<text class="tick" x="%.1f" y="%d" text-anchor="middle">%s</text>`, cx, chartH-padB+18, html.EscapeString(c))
-		}
 	}
 	b.WriteString(`</svg>`)
 	return template.HTML(b.String())
