@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -52,9 +53,9 @@ func (s *Server) renderProfile(w http.ResponseWriter, r *http.Request, code int,
 	}
 	loc := s.Live.Get().Location
 	for _, t := range toks {
-		row := tokenRow{ID: t.ID, Name: t.Name, Hint: t.Hint, Created: t.CreatedAt.In(loc).Format("02 Jan 2006"), LastUsed: "never"}
+		row := tokenRow{ID: t.ID, Name: t.Name, Hint: t.Hint, Created: fmtDate(t.CreatedAt.In(loc), time.Now().In(loc), false), LastUsed: "never"}
 		if !t.LastUsed.IsZero() {
-			row.LastUsed = t.LastUsed.In(loc).Format("02 Jan 2006 15:04")
+			row.LastUsed = fmtDate(t.LastUsed.In(loc), time.Now().In(loc), true)
 		}
 		v.Tokens = append(v.Tokens, row)
 	}
@@ -235,7 +236,7 @@ func (s *Server) usersPost(w http.ResponseWriter, r *http.Request) {
 			fail("create", "Pick a user name (up to 64 characters).")
 			return
 		case len([]rune(v.NewUser.Name)) > 64:
-			fail("create", "Keep the name to 64 characters.")
+			fail("create", "Keep the display name to 64 characters.")
 			return
 		}
 		if msg := checkPassword(r.PostFormValue("password"), r.PostFormValue("password2")); msg != "" {

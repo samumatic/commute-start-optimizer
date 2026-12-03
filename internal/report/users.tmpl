@@ -11,11 +11,12 @@
       <h1>Users</h1>
       <p>Everyone with an account. Each person has their own commutes, report and API tokens; you don't see theirs. Admins manage keys, settings and accounts.</p>
     </div>
+    <a class="btn btn--primary" href="users#new" data-new-open>{{icon "user-plus"}} Add account</a>
   </div>
 
   {{with .Done}}<div class="toast" role="status" data-toast>{{icon "circle-check"}}<div><b>{{.}}</b></div><button type="button" class="btn btn--ghost btn--icon btn--sm" data-toast-close aria-label="Dismiss">{{icon "x"}}</button></div>{{end}}
 
-  <p class="help">Sign-up is <b>{{if .SignUp}}open{{else}}closed{{end}}</b>: {{if .SignUp}}anyone who can reach this app can create an account.{{else}}only you add accounts, below.{{end}}{{if .OIDC}} People on the single sign-on allow list get an account at their first sign-in.{{end}} <a href="settings#access">Change</a></p>
+  <p class="help">Sign-up is <b>{{if .SignUp}}open{{else}}closed{{end}}</b>: {{if .SignUp}}anyone who can reach this app can create an account.{{else}}only admins add accounts.{{end}}{{if .OIDC}} People on the single sign-on allow list get an account at their first sign-in.{{end}} <a href="settings#access">Change</a></p>
 
   <section class="card">
     <div class="table-wrap"><table class="users">
@@ -24,7 +25,7 @@
         <td><b>{{.Name}}</b>{{if ne .Name .Username}}<br><span class="help">{{.Username}}</span>{{end}}{{if eq .ID $.Me}} <span class="badge">you</span>{{end}}</td>
         <td>{{if .Admin}}<span class="badge badge--accent">Admin</span>{{else}}<span class="badge">User</span>{{end}}</td>
         <td>{{if .HasPassword}}password{{end}}{{if and .HasPassword .SSO}} + {{end}}{{if .SSO}}single sign-on{{end}}</td>
-        <td>{{.CreatedAt.Format "02 Jan 2006"}}</td>
+        <td>{{date .CreatedAt}}</td>
         <td class="num">
           <details class="menu">
             <summary class="btn btn--outline btn--sm">Manage {{icon "chevron-down"}}</summary>
@@ -53,9 +54,10 @@
     </table></div>
   </section>
 
-  <form method="post" action="users#new" class="card" id="new" style="margin-top:16px">
+  <form method="post" action="users#new" class="stack" id="new" style="margin-top:16px"{{if not (index .Errors "create")}} data-new{{end}}>
     <input type="hidden" name="action" value="create">
-    <div class="card__head"><div><h2>Add an account</h2><p>Give the person their user name and password; they can change the password on their profile.</p></div></div>
+    <section class="card">
+    <div class="card__head"><div><h2>Add an account</h2><p>Give the person their user name and password.</p></div></div>
     {{with index .Errors "create"}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div>{{.}}</div></div>{{end}}
     <div class="form-grid">
       <div class="field">
@@ -63,12 +65,13 @@
         <input type="text" id="new-username" name="username" value="{{.NewUser.Username}}" maxlength="64" autocomplete="off" required>
       </div>
       <div class="field">
-        <label for="new-name">Name <span class="badge">optional</span></label>
+        <label for="new-name">Display name <span class="badge">optional</span></label>
         <input type="text" id="new-name" name="name" value="{{.NewUser.Name}}" maxlength="64" autocomplete="off">
       </div>
       <div class="field">
         <label for="new-password">Password</label>
         <input type="password" id="new-password" name="password" minlength="{{.Min}}" autocomplete="new-password" required>
+        <p class="help">At least {{.Min}} characters.</p>
       </div>
       <div class="field">
         <label for="new-password2">Repeat password</label>
@@ -82,7 +85,8 @@
         </select>
       </div>
     </div>
-    <div class="savebar"><span class="help">At least {{.Min}} characters.</span><button type="submit" class="btn btn--primary">{{icon "user-plus"}} Add account</button></div>
+    </section>
+    <div class="savebar"><span class="help">They can change the password on their profile.</span><span class="row-actions"><a class="btn btn--ghost" href="users" data-new-close>Cancel</a><button type="submit" class="btn btn--primary">{{icon "user-plus"}} Add account</button></span></div>
   </form>
 {{template "bottom" .}}
 <script>
@@ -94,6 +98,16 @@ document.querySelectorAll('[data-confirm]').forEach(function (b) {
   const hide = function () { toast.classList.add('is-leaving'); setTimeout(function () { toast.remove(); }, 200); };
   toast.querySelector('[data-toast-close]').addEventListener('click', hide);
   setTimeout(hide, 5000);
+})();
+// the add-account form opens from the button (or users#new); without JavaScript it stays visible
+(function () {
+  const form = document.querySelector('[data-new]'); if (!form) return;
+  const open = document.querySelector('[data-new-open]');
+  function show() { form.hidden = false; open.hidden = true; document.getElementById('new-username').focus(); }
+  if (location.hash === '#new') { show(); return; }
+  form.hidden = true;
+  open.addEventListener('click', function (e) { e.preventDefault(); history.replaceState(null, '', '#new'); show(); });
+  form.querySelector('[data-new-close]').addEventListener('click', function (e) { e.preventDefault(); form.hidden = true; open.hidden = false; history.replaceState(null, '', location.pathname); });
 })();
 // keep the row whose action failed open
 document.querySelectorAll('.users .err').forEach(function (e) { const d = e.closest('td').querySelector('details'); if (d) d.open = true; });

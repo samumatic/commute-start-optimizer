@@ -370,7 +370,7 @@ input[type=time] { max-width: 9em; }
   .grid--half, .form-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
-  .topbar__title { display: none; }
+  .topbar__title--switchable { display: none; } /* the switch button carries the name */
   .grid--stats { grid-template-columns: minmax(0, 1fr); }
   .topbar .btn__label { display: none; }
   .topbar .btn--sm { width: 32px; padding: 0; }

@@ -32,7 +32,7 @@ var tmplFS embed.FS
 //go:embed static
 var staticFS embed.FS
 
-var funcs = template.FuncMap{"icon": icon, "asset": asset, "provider": providerName, "last": func(v any) int { return reflect.ValueOf(v).Len() - 1 },
+var funcs = template.FuncMap{"icon": icon, "asset": asset, "provider": providerName, "date": func(t time.Time) string { return fmtDate(t, time.Now(), false) }, "last": func(v any) int { return reflect.ValueOf(v).Len() - 1 },
 	"rowIn": func(r navRow, here string) rowCtx { return rowCtx{r, here} }}
 
 // rowCtx is a sidebar row with the link of the report page shown, for its section links.
@@ -234,7 +234,8 @@ type flash struct {
 
 type pageData struct {
 	shell
-	Generated  string
+	LastDrive  string // date of the newest observed drive: "today", "yesterday", "Mon 30 Nov"
+	lastDate   string // the same as YYYY-MM-DD
 	Provider   string
 	Providers  []string
 	Samples    int
@@ -615,8 +616,7 @@ func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int
 	}
 	prov = pickProvider(provs, prov)
 	d := &pageData{
-		Generated: time.Now().In(cfg.Location).Format("Mon 02 Jan 2006 15:04"),
-		Provider:  prov, Providers: provs, SignedIn: signedIn,
+		Provider: prov, Providers: provs, SignedIn: signedIn,
 	}
 	if n, err := s.Store.UserCount(ctx); err == nil && n == 0 {
 		d.Setup = "no account yet"
@@ -647,6 +647,7 @@ func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int
 		return nil, err
 	}
 	d.Samples = len(obs)
+	d.noteDrives(obs, s.now().In(cfg.Location))
 	v := &commuteView{ID: cm.ID, Name: cm.Name, Window: scheduleText(cm), Target: targetText(cm),
 		Paused: pausedReason(cfg, cm), Enabled: cm.Enabled}
 	if signedIn {
@@ -699,7 +700,7 @@ func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int
 			}
 		}
 		if t, err := time.Parse("2006-01-02", latest); err == nil {
-			v.PredictedOn = t.Format("Mon 02 Jan 2006")
+			v.PredictedOn = fmtDate(t, time.Now().In(cfg.Location), false)
 		}
 		v.Predicted = LineChart(SizeWide, cm.Name+": provider prediction", xs, []Series{{Name: "Predicted", Class: "c1", Values: vals, Area: true}})
 	}

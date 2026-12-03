@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -240,7 +241,7 @@ func (s *Server) registerPost(w http.ResponseWriter, r *http.Request) {
 	case user == "" || len(user) > 64:
 		v.Error = "Pick a user name (up to 64 characters)."
 	case len([]rune(pw)) < minPassword:
-		v.Error = "The password needs at least 8 characters."
+		v.Error = fmt.Sprintf("The password needs at least %d characters.", minPassword)
 	case pw != pw2:
 		v.Error = "The two passwords don't match."
 	}
@@ -317,6 +318,10 @@ func (s *Server) loginGet(w http.ResponseWriter, r *http.Request) {
 func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 	user := strings.TrimSpace(r.PostFormValue("username"))
 	pw := r.PostFormValue("password")
+	if user == "" || pw == "" {
+		s.renderAuth(w, http.StatusUnprocessableEntity, authView{Username: user, Error: "Enter your user name and password."})
+		return
+	}
 	u, hash, err := s.Store.UserByName(r.Context(), user)
 	if err != nil && !errors.Is(err, store.ErrNoUser) {
 		slog.Error("login", "err", err)

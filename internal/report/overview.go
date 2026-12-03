@@ -86,6 +86,7 @@ func (s *Server) overview(ctx context.Context, d *pageData, commutes []store.Com
 			c.WeekSavedM += r.Worst - r.Median
 		}
 		d.Samples += c.N
+		d.noteDrives(obs, time.Now().In(cfg.Location))
 		d.Totals.Saved += c.WeekSavedM // paused commutes count too: their data is still shown
 		d.All = append(d.All, c)
 	}
