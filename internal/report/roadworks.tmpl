@@ -20,16 +20,19 @@
   <div class="rw-split" id="rw-split">
     <section class="card rw-mapcard" aria-label="Map">
       <div class="rw-toolbar">
-        <div class="seg seg--sm" role="radiogroup" aria-label="Map style">
-          <label><input type="radio" name="rw-style" value="standard"><span>Standard</span></label>
-          <label><input type="radio" name="rw-style" value="muted"><span>Muted</span></label>
-          <label><input type="radio" name="rw-style" value="dark"><span>Dark</span></label>
-          <label><input type="radio" name="rw-style" value="satellite"><span>Satellite</span></label>
-        </div>
         <div class="rw-toolbar__acts">
           <button type="button" class="btn btn--outline btn--sm" id="rw-fit" title="Show all routes">{{icon "maximize"}} Fit</button>
           <select id="rw-route" class="select--sm" aria-label="Route to play" hidden></select>
           <button type="button" class="btn btn--outline btn--sm" id="rw-play" title="Drive the route, 20 times faster than real time"><i class="rw-play__on">{{icon "player-play"}}</i><i class="rw-play__off">{{icon "player-pause"}}</i> <span id="rw-play-text">Play</span></button>
+          <details class="menu more rw-style">
+            <summary class="btn btn--outline btn--sm btn--icon" aria-label="Map style" title="Map style">{{icon "stack-2"}}</summary>
+            <div class="menu__body menu__body--list" role="radiogroup" aria-label="Map style">
+              <label><input type="radio" name="rw-style" value="standard"> Standard</label>
+              <label><input type="radio" name="rw-style" value="muted"> Muted</label>
+              <label><input type="radio" name="rw-style" value="dark"> Dark</label>
+              <label><input type="radio" name="rw-style" value="satellite"> Satellite</label>
+            </div>
+          </details>
         </div>
       </div>
       <div class="rw-map" id="rw-map" data-tiles="{{.Tiles}}" role="region" aria-label="Map of routes and roadworks"></div>
@@ -38,7 +41,8 @@
           <li><i class="rw-key rw-key--route"></i>Route</li>
           <li><i class="rw-key rw-key--danger"></i>+3 min or more</li>
           <li><i class="rw-key rw-key--warning"></i>+½ to 3 min</li>
-          <li><i class="rw-key rw-key--ok"></i>less, or not measured</li>
+          <li><i class="rw-key rw-key--ok"></i>under ½ min</li>
+          <li><i class="rw-key rw-key--unknown"></i>not measured yet</li>
           <li><i class="rw-key rw-key--planned"></i>Planned</li>
         </ul>
         <span class="rw-clock" id="rw-clock" aria-live="polite"></span>
@@ -62,7 +66,7 @@
           <h3>On your routes <span class="help">by delay, last {{.DelayDays}} days</span></h3>
           <ul class="rw-list">{{range .OnRoute}}{{template "rw" .}}{{end}}</ul>
         </div>{{end}}
-        {{if .Planned}}<div class="rw-group" data-group>
+        {{if .Planned}}<div class="rw-group rw-group--planned" data-group>
           <h3>Planned <span class="help">announced, not started</span></h3>
           <ul class="rw-list">{{range .Planned}}{{template "rw" .}}{{end}}</ul>
         </div>{{end}}
@@ -128,12 +132,13 @@
     if (input) input.checked = true;
     try { localStorage.setItem('rw-style', name); } catch {}
   }
-  document.querySelectorAll('input[name="rw-style"]').forEach(i => i.addEventListener('change', () => setStyle(i.value)));
+  document.querySelectorAll('input[name="rw-style"]').forEach(i => i.addEventListener('change', () => { setStyle(i.value); i.closest('details').open = false; }));
 
   const color = w => w.status === 'planned' ? css('--color-fg-subtle')
     : w.sev === 'danger' ? css('--color-danger-solid') || '#e5484d'
     : w.sev === 'warning' ? css('--color-warning-solid') || '#f5a524'
-    : css('--color-success-solid') || '#30a46c';
+    : w.sev === 'success' ? css('--color-success-solid') || '#30a46c'
+    : css('--color-fg-muted');
   const styleOf = w => w.near ? { color: css('--color-fg-subtle'), weight: 3, opacity: .6 }
     : { color: color(w), weight: 8, opacity: .95, dashArray: w.status === 'planned' ? '6 6' : null, lineCap: 'butt' };
 

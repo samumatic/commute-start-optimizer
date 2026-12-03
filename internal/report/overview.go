@@ -15,8 +15,7 @@ type overviewCard struct {
 	ID         int64
 	Name       string
 	Route      string // only for signed-in users
-	Times      string
-	Days       string
+	Times      string // when and which days
 	Paused     string
 	N          int
 	Typical    float64 // median observed drive, minutes
@@ -58,7 +57,7 @@ func (s *Server) overview(ctx context.Context, d *pageData, commutes []store.Com
 		if err != nil {
 			return err
 		}
-		c := overviewCard{ID: cm.ID, Name: cm.Name, Times: windowText(cm), Days: daysText(cm.Weekdays),
+		c := overviewCard{ID: cm.ID, Name: cm.Name, Times: scheduleText(cm),
 			Paused: pausedReason(cfg, cm), N: len(obs), Spark: Sparkline(dailyMeans(obs, 30))}
 		if signedIn {
 			c.Route = routeText(cm)

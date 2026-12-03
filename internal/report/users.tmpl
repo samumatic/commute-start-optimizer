@@ -22,7 +22,7 @@
       <thead><tr><th>Account</th><th>Role</th><th>Sign-in</th><th>Since</th><th class="num">Actions</th></tr></thead>
       <tbody>{{range .Users}}{{$key := printf "%d" .ID}}<tr id="u{{.ID}}">
         <td><b>{{.Name}}</b>{{if ne .Name .Username}}<br><span class="help">{{.Username}}</span>{{end}}{{if eq .ID $.Me}} <span class="badge">you</span>{{end}}</td>
-        <td>{{if .Admin}}<span class="badge badge--accent">admin</span>{{else}}<span class="badge">user</span>{{end}}</td>
+        <td>{{if .Admin}}<span class="badge badge--accent">Admin</span>{{else}}<span class="badge">User</span>{{end}}</td>
         <td>{{if .HasPassword}}password{{end}}{{if and .HasPassword .SSO}} + {{end}}{{if .SSO}}single sign-on{{end}}</td>
         <td>{{.CreatedAt.Format "02 Jan 2006"}}</td>
         <td class="num">
