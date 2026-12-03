@@ -31,7 +31,7 @@ var tmplFS embed.FS
 //go:embed static
 var staticFS embed.FS
 
-var funcs = template.FuncMap{"icon": icon, "last": func(v any) int { return reflect.ValueOf(v).Len() - 1 }}
+var funcs = template.FuncMap{"icon": icon, "asset": asset, "last": func(v any) int { return reflect.ValueOf(v).Len() - 1 }}
 
 func parse(name string) *template.Template {
 	return template.Must(template.New(name).Funcs(funcs).ParseFS(tmplFS, name, "layout.tmpl", "parts.tmpl"))

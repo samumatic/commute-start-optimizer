@@ -355,7 +355,7 @@ input[type=time] { max-width: 9em; }
   .topbar__title { display: none; }
   .grid--stats { grid-template-columns: minmax(0, 1fr); }
   .topbar .btn__label { display: none; }
-  .topbar .btn--sm { width: 32px; padding: 0; }
+  .topbar .btn--sm:not(.picker > summary) { width: 32px; padding: 0; }
 }
 /* ---------- setup guide ---------- */
 .auth--wide .auth__box { max-width: 560px; }
@@ -583,8 +583,8 @@ input[type=time] { max-width: 9em; }
 }
 
 /* Commute picker in the top bar: one choice for the report and roadworks pages. */
-.picker { position: relative; min-width: 0; }
-.picker > summary { max-width: min(46vw, 320px); }
+.picker { position: relative; min-width: 0; flex: none; }
+.picker > summary { width: max-content; max-width: min(60vw, 320px); }
 .picker__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picker .menu__body { position: absolute; z-index: 30; left: 0; top: 100%; box-shadow: var(--shadow-md, 0 8px 24px rgb(0 0 0 / .15)); }
 .menu__body--list { gap: 2px; padding: var(--space-4, 4px); min-width: 220px; }

@@ -2,6 +2,8 @@ package report
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -12,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
@@ -164,4 +167,21 @@ func staticFiles() http.Handler {
 		w.Header().Set("Cache-Control", "public, max-age=86400")
 		files.ServeHTTP(w, r)
 	})
+}
+
+// assets maps a static file to its URL with a content hash, so a new release is never shown with
+// the stylesheet a browser cached from the last one.
+var assets sync.Map
+
+func asset(name string) string {
+	if u, ok := assets.Load(name); ok {
+		return u.(string)
+	}
+	u := "static/" + name
+	if b, err := staticFS.ReadFile("static/" + name); err == nil {
+		sum := sha256.Sum256(b)
+		u += "?v=" + hex.EncodeToString(sum[:4])
+	}
+	assets.Store(name, u)
+	return u
 }
