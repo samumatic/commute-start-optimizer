@@ -44,12 +44,30 @@ func (d rwDelay) Known() bool { return d.Trips > 0 }
 func (d rwDelay) Avg() string { return fmtDelay(d.AvgS) }
 func (d rwDelay) Max() string { return fmtDelay(d.MaxS) }
 
-// Severity is the badge colour for the average delay.
+// WhenSlowedS is the average delay of the trips it slowed: what a jam there costs, where Avg
+// spreads it over every trip, clear ones included.
+func (d rwDelay) WhenSlowedS() float64 {
+	if d.Slowed == 0 {
+		return 0
+	}
+	return d.AvgS * float64(d.Trips) / float64(d.Slowed)
+}
+func (d rwDelay) WhenSlowed() string { return fmtDelay(d.WhenSlowedS()) }
+
+// SlowedPct is the share of trips it slowed, in percent.
+func (d rwDelay) SlowedPct() int {
+	if d.Trips == 0 {
+		return 0
+	}
+	return int(math.Round(float64(d.Slowed) * 100 / float64(d.Trips)))
+}
+
+// Severity is the badge colour for the delay of a slowed trip.
 func (d rwDelay) Severity() string {
 	switch {
-	case d.AvgS >= 180:
+	case d.WhenSlowedS() >= 180:
 		return "danger"
-	case d.AvgS >= 30:
+	case d.WhenSlowedS() >= 30:
 		return "warning"
 	}
 	return "success"
@@ -323,6 +341,11 @@ func (s *Server) roadworksPage(w http.ResponseWriter, r *http.Request) {
 		fail(err)
 		return
 	}
+	durs, err := s.Store.RouteDurations(ctx, now.Add(-14*24*time.Hour))
+	if err != nil {
+		fail(err)
+		return
+	}
 	rws, routes = mine(rws, on, commutes, all, routes, cfg.RoadworksRadius)
 	sh := s.frame(r, "roadworks")
 	picker(&sh, mineAll, picked)
@@ -345,7 +368,7 @@ func (s *Server) roadworksPage(w http.ResponseWriter, r *http.Request) {
 			d.Ending = &d.OnRoute[i]
 		}
 	}
-	d.Map = mapData(d, commutes, routes)
+	d.Map = mapData(d, commutes, routes, durs)
 	render(w, roadworksTpl, http.StatusOK, d)
 }
 
@@ -459,14 +482,18 @@ func analyzeRoadworks(rws []store.Roadwork, on map[string][]int64, samples []sto
 		var trip float64
 		for _, sd := range smp.Slowdowns {
 			pts := geo.Decode(sd.Polyline)
-			hit := false
+			// A queue often runs past several adjacent roadworks. Its delay goes to one: the
+			// bottleneck, where the queue clears (nearest its end).
+			best, bestD := -1, math.Inf(1)
 			for k, i := range active {
 				if slowdownAt(pts, views[i].Line) {
-					got[k] += float64(sd.DelayS)
-					hit = true
+					if d := geo.DistanceToRoute(pts[len(pts)-1], views[i].Line); d < bestD {
+						best, bestD = k, d
+					}
 				}
 			}
-			if hit {
+			if best >= 0 {
+				got[best] += float64(sd.DelayS)
 				trip += float64(sd.DelayS)
 			}
 		}
@@ -558,7 +585,7 @@ func clash(v rwView, c store.Commute, now time.Time, loc *time.Location) string 
 }
 
 // mapData is the JSON the page's map script draws: routes, then roadworks with their state.
-func mapData(d roadworksData, commutes []store.Commute, routes map[int64]string) template.JS {
+func mapData(d roadworksData, commutes []store.Commute, routes map[int64]string, durs map[int64]float64) template.JS {
 	type line = [][2]float64
 	conv := func(pts []geo.Point) line {
 		out := make(line, len(pts))
@@ -568,8 +595,9 @@ func mapData(d roadworksData, commutes []store.Commute, routes map[int64]string)
 		return out
 	}
 	type route struct {
-		Name string `json:"name"`
-		Line line   `json:"line"`
+		Name      string  `json:"name"`
+		Line      line    `json:"line"`
+		DurationS float64 `json:"duration_s,omitempty"` // average drive, for the playback
 	}
 	type work struct {
 		ID     string `json:"id"`
@@ -587,7 +615,7 @@ func mapData(d roadworksData, commutes []store.Commute, routes map[int64]string)
 	}{Routes: []route{}, Works: []work{}}
 	for _, c := range commutes {
 		if p, ok := routes[c.ID]; ok {
-			out.Routes = append(out.Routes, route{Name: c.Name, Line: conv(geo.Decode(p))})
+			out.Routes = append(out.Routes, route{Name: c.Name, Line: conv(geo.Decode(p)), DurationS: math.Round(durs[c.ID])})
 		}
 	}
 	add := func(vs []rwView, near bool) {
@@ -598,7 +626,10 @@ func mapData(d roadworksData, commutes []store.Commute, routes map[int64]string)
 			}
 			wk := work{ID: v.Identifier, Title: v.Road + " · " + v.Section(), Status: v.Status, When: v.When(), Line: conv(pts), Near: near}
 			if v.Delay.Known() {
-				wk.Sev, wk.Delay = v.Delay.Severity(), v.Delay.Avg()
+				wk.Sev = v.Delay.Severity()
+				if v.Delay.Slowed > 0 {
+					wk.Delay = fmt.Sprintf("%s when slowed (%d of %d trips)", v.Delay.WhenSlowed(), v.Delay.Slowed, v.Delay.Trips)
+				}
 			}
 			out.Works = append(out.Works, wk)
 		}

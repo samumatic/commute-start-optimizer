@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"math"
+	"mime"
 	"net/http"
 	"sort"
 	"strconv"
@@ -149,6 +150,7 @@ func render(w http.ResponseWriter, t *template.Template, code int, data any) {
 // staticFiles serves static/ (stylesheet, tokens, font). Names don't change with content,
 // so browsers revalidate after a day instead of caching forever.
 func staticFiles() http.Handler {
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
 	sub, err := fs.Sub(staticFS, "static")
 	if err != nil {
 		panic(err)

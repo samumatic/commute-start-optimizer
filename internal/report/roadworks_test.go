@@ -1,6 +1,7 @@
 package report
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -58,3 +59,39 @@ func TestAnalyzeRoadworks(t *testing.T) {
 		t.Fatalf("summary %+v", sums)
 	}
 }
+
+// A queue running past two adjacent roadworks counts once, at the one where it clears.
+func TestRoadworkDelayBottleneck(t *testing.T) {
+	loc, _ := time.LoadLocation("Europe/Berlin")
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, loc)
+	raw := func(a, b float64) []byte {
+		return []byte(`{"description":["Beginn: 01.11.26 um 00:00 Uhr","Ende: 01.03.27 um 22:00 Uhr"],
+		"geometry":{"type":"LineString","coordinates":[[7.0,` + ftoa(a) + `],[7.0,` + ftoa(b) + `]]}}`)
+	}
+	first := store.Roadwork{Identifier: "1", Road: "A1", Title: "A1 | X - Y", FirstSeen: now, Raw: raw(51.00, 51.01)}
+	head := store.Roadwork{Identifier: "2", Road: "A1", Title: "A1 | Y - Z", FirstSeen: now, Raw: raw(51.01, 51.02)}
+	win, _ := slots.ParseWindow("06:30-08:00")
+	commutes := []store.Commute{{ID: 1, Name: "Out", Weekdays: []time.Weekday{time.Monday}, Window: win}}
+	on := map[string][]int64{"1": {1}, "2": {1}}
+	jam := geo.Encode([]geo.Point{{Lat: 51.002, Lon: 7.0}, {Lat: 51.018, Lon: 7.0}})
+	samples := []store.TrafficSample{
+		{ID: 1, CommuteID: 1, DepartureAt: now.Add(-time.Hour), Slowdowns: []store.Slowdown{{DelayS: 600, Polyline: jam}}},
+		{ID: 2, CommuteID: 1, DepartureAt: now.Add(-time.Hour)},
+	}
+	views, sums := analyzeRoadworks([]store.Roadwork{first, head}, on, samples, commutes, now, loc)
+	got := map[string]rwDelay{}
+	for _, v := range views {
+		got[v.Identifier] = v.Delay
+	}
+	if d := got["2"]; d.Slowed != 1 || d.AvgS != 300 || d.WhenSlowedS() != 600 || d.SlowedPct() != 50 || d.Severity() != "danger" {
+		t.Fatalf("bottleneck: %+v", d)
+	}
+	if d := got["1"]; d.Slowed != 0 || d.AvgS != 0 {
+		t.Fatalf("passed-through roadwork: %+v", d)
+	}
+	if len(sums) != 1 || sums[0].AvgS != 300 {
+		t.Fatalf("summary %+v", sums)
+	}
+}
+
+func ftoa(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }

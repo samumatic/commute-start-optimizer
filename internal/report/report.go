@@ -59,6 +59,8 @@ type shell struct {
 	Here     string // query of the report page being shown, so section links keep the commute
 	Picker   []tab  // the commute picker of the report and roadworks pages; empty with one commute
 	PickName string // what the picker shows: a commute's name or "All commutes"
+	Clock    string // auto | 24 | 12: how the page script shows times of day
+	Units    string // metric | imperial: how it shows distances and speeds
 }
 
 // Initials for the avatar: first letters of the first two words of the display name.
@@ -78,6 +80,7 @@ func (s *Server) frame(r *http.Request, active string) shell {
 	sh := shell{Active: active}
 	if u, ok := me(r); ok {
 		sh.User, sh.Who, sh.Admin = u.Username, u.Name(), u.Admin()
+		sh.Clock, sh.Units = u.TimeFormat, u.Units
 	}
 	if id, _ := s.subject(r); id != 0 {
 		if n, err := s.Store.NewRoadworks(r.Context(), id, time.Now().Add(-48*time.Hour), time.Now().Add(-7*24*time.Hour)); err == nil {

@@ -137,3 +137,26 @@ func (s *Store) MainRoutes(ctx context.Context, since time.Time) (map[int64]stri
 	}
 	return out, rows.Err()
 }
+
+// RouteDurations is each commute's average observed drive time in seconds since t, on its current
+// origin and destination.
+func (s *Store) RouteDurations(ctx context.Context, since time.Time) (map[int64]float64, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT c.id, AVG(s.duration_s) FROM samples s
+		JOIN commutes c ON c.id = s.commute_id AND s.origin = c.origin AND s.destination = c.destination
+		WHERE s.kind = 'observed' AND s.duration_s IS NOT NULL AND s.fetched_at >= ?
+		GROUP BY c.id`, since.UTC().Format(time.RFC3339))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]float64{}
+	for rows.Next() {
+		var id int64
+		var d float64
+		if err := rows.Scan(&id, &d); err != nil {
+			return nil, err
+		}
+		out[id] = d
+	}
+	return out, rows.Err()
+}

@@ -11,61 +11,70 @@
   <div class="page-head">
     <div>
       <h1>Roadworks</h1>
-      <p>Autobahn roadworks on your routes, in your driving direction: when they run, and how much they slow you down. Every Autobahn is checked once a day.</p>
+      <p>Autobahn roadworks on your routes, in your driving direction: when they run, and how much they slow you down. Checked once a day.</p>
     </div>
   </div>
 
   {{if or .OnRoute .Planned .Nearby}}
-  <div class="grid grid--stats">
-    <div class="card stat"><div class="stat__title"><span class="stat__icon">{{icon "barrier-block"}}</span>On your routes</div><div class="stat__value" data-count>{{len .OnRoute}}</div>
-      <div class="stat__desc">in place now or between shifts</div></div>
-    <div class="card stat"><div class="stat__title"><span class="stat__icon">{{icon "calendar-stats"}}</span>Planned</div><div class="stat__value" data-count>{{len .Planned}}</div>
-      <div class="stat__desc">announced, not started</div></div>
-    <div class="card stat"><div class="stat__title"><span class="stat__icon">{{icon "clock"}}</span>Added per trip</div>
-      {{if .Summaries}}<div class="stat__value">{{(index .Summaries 0).Avg}}</div>
-      <div class="stat__desc">{{range $i, $s := .Summaries}}{{if $i}} · {{end}}{{$s.Commute}} {{$s.Avg}}{{end}}</div>
-      {{else}}<div class="stat__value subtle">–</div><div class="stat__desc">{{if .Measured}}no trips past roadworks yet{{else}}measured from TomTom trips{{end}}</div>{{end}}</div>
-    <div class="card stat"><div class="stat__title"><span class="stat__icon">{{icon "flag"}}</span>Ends next</div>
-      {{with .Ending}}<div class="stat__value rw-stat-small">{{.EndFmt}}</div><div class="stat__desc">{{.Road}} · {{.Section}}</div>
-      {{else}}<div class="stat__value subtle">–</div><div class="stat__desc">no end date published</div>{{end}}</div>
+  <div class="rw-split" id="rw-split">
+    <section class="card rw-mapcard" aria-label="Map">
+      <div class="rw-toolbar">
+        <div class="seg seg--sm" role="radiogroup" aria-label="Map style">
+          <label><input type="radio" name="rw-style" value="standard"><span>Standard</span></label>
+          <label><input type="radio" name="rw-style" value="muted"><span>Muted</span></label>
+          <label><input type="radio" name="rw-style" value="dark"><span>Dark</span></label>
+          <label><input type="radio" name="rw-style" value="satellite"><span>Satellite</span></label>
+        </div>
+        <div class="rw-toolbar__acts">
+          <button type="button" class="btn btn--outline btn--sm" id="rw-fit" title="Show all routes">{{icon "maximize"}} Fit</button>
+          <select id="rw-route" class="select--sm" aria-label="Route to play" hidden></select>
+          <button type="button" class="btn btn--outline btn--sm" id="rw-play" title="Drive the route, 20 times faster than real time"><i class="rw-play__on">{{icon "player-play"}}</i><i class="rw-play__off">{{icon "player-pause"}}</i> <span id="rw-play-text">Play</span></button>
+        </div>
+      </div>
+      <div class="rw-map" id="rw-map" data-tiles="{{.Tiles}}" role="region" aria-label="Map of routes and roadworks"></div>
+      <div class="rw-mapfoot">
+        <ul class="rw-legend">
+          <li><i class="rw-key rw-key--route"></i>Route</li>
+          <li><i class="rw-key rw-key--danger"></i>+3 min or more</li>
+          <li><i class="rw-key rw-key--warning"></i>+½ to 3 min</li>
+          <li><i class="rw-key rw-key--ok"></i>less, or not measured</li>
+          <li><i class="rw-key rw-key--planned"></i>Planned</li>
+        </ul>
+        <span class="rw-clock" id="rw-clock" aria-live="polite"></span>
+      </div>
+      <script type="application/json" id="rw-data">{{.Map}}</script>
+    </section>
+
+    <section class="card rw-side" aria-label="Roadworks list">
+      <dl class="rw-kpis">
+        <div><dt>On your routes</dt><dd>{{len .OnRoute}}</dd></div>
+        <div><dt>Planned</dt><dd>{{len .Planned}}</dd></div>
+        <div title="{{range $i, $s := .Summaries}}{{if $i}} · {{end}}{{$s.Commute}} {{$s.Avg}}{{end}}"><dt>Added per trip</dt><dd>{{if .Summaries}}{{(index .Summaries 0).Avg}}{{else}}<span class="subtle">–</span>{{end}}</dd></div>
+        <div{{with .Ending}} title="{{.Road}} · {{.Section}}"{{end}}><dt>Ends next</dt><dd>{{with .Ending}}{{.EndFmt}}{{else}}<span class="subtle">–</span>{{end}}</dd></div>
+      </dl>
+      <div class="rw-side__head">
+        <span><b id="rw-count">{{len .OnRoute}}</b> <span class="help" id="rw-count-label">on the map</span></span>
+        <label class="switch switch--sm"><input type="checkbox" id="rw-inview" checked><span>Only what the map shows</span></label>
+      </div>
+      <div class="rw-scroll" id="rw-scroll">
+        {{if .OnRoute}}<div class="rw-group" data-group>
+          <h3>On your routes <span class="help">by delay, last {{.DelayDays}} days</span></h3>
+          <ul class="rw-list">{{range .OnRoute}}{{template "rw" .}}{{end}}</ul>
+        </div>{{end}}
+        {{if .Planned}}<div class="rw-group" data-group>
+          <h3>Planned <span class="help">announced, not started</span></h3>
+          <ul class="rw-list">{{range .Planned}}{{template "rw" .}}{{end}}</ul>
+        </div>{{end}}
+        {{if .Nearby}}<div class="rw-group" data-group>
+          <h3>Nearby, not on your route <span class="help">within {{.Radius}} m: other carriageway, ramps, crossing roads</span></h3>
+          <ul class="rw-list">{{range .Nearby}}{{template "rw" .}}{{end}}</ul>
+        </div>{{end}}
+        <div class="empty" id="rw-none" hidden><span class="empty__icon">{{icon "map-pin"}}</span><b>Nothing in this part of the map</b>
+          <button type="button" class="btn btn--outline btn--sm" data-fit>{{icon "maximize"}} Show all routes</button></div>
+        <p class="help rw-source">Source: Autobahn GmbH open data; delays from TomTom trips.</p>
+      </div>
+    </section>
   </div>
-
-  <section class="card">
-    <div class="card__head"><div><h3>Map</h3><p>Your routes and the roadworks on them. Click a roadwork for details.</p></div>
-      <ul class="rw-legend">
-        <li><i class="rw-key rw-key--route"></i>Route</li>
-        <li><i class="rw-key rw-key--danger"></i>+3 min or more</li>
-        <li><i class="rw-key rw-key--warning"></i>+½ to 3 min</li>
-        <li><i class="rw-key rw-key--ok"></i>less, or not measured</li>
-        <li><i class="rw-key rw-key--planned"></i>Planned</li>
-      </ul>
-    </div>
-    <div class="rw-map" id="rw-map" data-tiles="{{.Tiles}}" role="region" aria-label="Map of routes and roadworks"></div>
-    <script type="application/json" id="rw-data">{{.Map}}</script>
-  </section>
-
-  {{if .OnRoute}}
-  <section class="card">
-    <div class="card__head"><div><h3>On your routes</h3><p>Sorted by the delay they added over the last {{.DelayDays}} days. Source: Autobahn GmbH open data, delays from TomTom.</p></div></div>
-    <ul class="rw-list">{{range .OnRoute}}{{template "rw" .}}{{end}}</ul>
-  </section>
-  {{end}}
-
-  {{if .Planned}}
-  <section class="card">
-    <div class="card__head"><div><h3>Planned on your routes</h3><p>Announced roadworks that have not started yet.</p></div></div>
-    <ul class="rw-list">{{range .Planned}}{{template "rw" .}}{{end}}</ul>
-  </section>
-  {{end}}
-
-  {{if .Nearby}}
-  <section class="card">
-    <details class="rw-more">
-      <summary><span><b>Nearby, not on your route</b><span class="help">{{len .Nearby}} within {{.Radius}} m: the other carriageway, ramps or crossing roads</span></span><span class="rw__chev">{{icon "chevron-down"}}</span></summary>
-      <ul class="rw-list">{{range .Nearby}}{{template "rw" .}}{{end}}</ul>
-    </details>
-  </section>
-  {{end}}
 
   {{else}}
   <section class="card">
@@ -82,48 +91,204 @@
   if (!el) return;
   const data = JSON.parse(document.getElementById('rw-data').textContent);
   const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-  let map, layers = {};
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const split = document.getElementById('rw-split');
+  const items = {};
+  document.querySelectorAll('.rw-list > li[data-id]').forEach(li => { items[li.dataset.id] = li; });
+  let map, base, fitAll, layers = {};
+
+  // On wide screens the split fills the window below its top: map and list scroll on their own,
+  // the page does not.
+  const size = () => {
+    const wide = matchMedia('(min-width: 901px)').matches;
+    split.style.height = wide ? Math.max(420, innerHeight - split.getBoundingClientRect().top - window.scrollY - 24) + 'px' : '';
+    if (map) map.invalidateSize();
+  };
+
+  // Map styles, none needing a key. Muted and Dark are the standard tiles, filtered.
+  const osm = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+  const styles = {
+    standard: { url: el.dataset.tiles, attribution: osm },
+    muted: { url: el.dataset.tiles, attribution: osm },
+    dark: { url: el.dataset.tiles, attribution: osm },
+    satellite: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics' },
+  };
+  const stored = (() => { try { return localStorage.getItem('rw-style'); } catch { return null; } })();
+  let style = styles[stored] ? stored : (document.documentElement.classList.contains('dark') ? 'dark' : 'standard');
+  function setStyle(name) {
+    style = name;
+    el.dataset.style = name;
+    if (map) {
+      if (base) base.remove();
+      base = L.tileLayer(styles[name].url, { maxZoom: 19, attribution: styles[name].attribution }).addTo(map);
+    }
+    const input = document.querySelector('input[name="rw-style"][value="' + name + '"]');
+    if (input) input.checked = true;
+    try { localStorage.setItem('rw-style', name); } catch {}
+  }
+  document.querySelectorAll('input[name="rw-style"]').forEach(i => i.addEventListener('change', () => setStyle(i.value)));
+
   const color = w => w.status === 'planned' ? css('--color-fg-subtle')
     : w.sev === 'danger' ? css('--color-danger-solid') || '#e5484d'
     : w.sev === 'warning' ? css('--color-warning-solid') || '#f5a524'
     : css('--color-success-solid') || '#30a46c';
-  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const styleOf = w => w.near ? { color: css('--color-fg-subtle'), weight: 3, opacity: .6 }
+    : { color: color(w), weight: 8, opacity: .95, dashArray: w.status === 'planned' ? '6 6' : null, lineCap: 'butt' };
+
+  // Open a list entry and bring it into view inside the list.
+  function reveal(id) {
+    const li = items[id];
+    if (!li) return;
+    li.hidden = false;
+    li.closest('[data-group]').hidden = false;
+    const d = li.querySelector('details');
+    if (d) d.open = true;
+    li.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    li.classList.add('is-flash');
+    setTimeout(() => li.classList.remove('is-flash'), 1200);
+  }
+
+  // The list follows the map: only what the map shows, unless switched off.
+  const onlyInView = document.getElementById('rw-inview');
+  function sync() {
+    if (!map) return;
+    const b = map.getBounds();
+    let n = 0;
+    for (const [id, li] of Object.entries(items)) {
+      const layer = layers[id];
+      const inView = !layer || (layer.getBounds ? b.intersects(layer.getBounds()) : b.contains(layer.getLatLng()));
+      li.hidden = onlyInView.checked && !inView;
+      if (!li.hidden) n++;
+    }
+    document.querySelectorAll('[data-group]').forEach(g => { g.hidden = !g.querySelector('.rw-list > li:not([hidden])'); });
+    document.getElementById('rw-count').textContent = n;
+    document.getElementById('rw-count-label').textContent = (n === 1 ? 'roadwork' : 'roadworks') + (onlyInView.checked ? ' on the map' : '');
+    document.getElementById('rw-none').hidden = n > 0;
+  }
+  onlyInView.addEventListener('change', sync);
+
   function init() {
     if (map || !window.L) return;
-    map = L.map(el, { scrollWheelZoom: false, zoomSnap: 0.25 });
-    L.tileLayer(el.dataset.tiles, { maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
+    map = L.map(el, { zoomSnap: 0.25 });
+    setStyle(style);
     const bounds = L.latLngBounds([]);
     for (const r of data.routes) {
-      const pl = L.polyline(r.line, { color: css('--color-info-solid') || '#3e63dd', weight: 5, opacity: .45 }).addTo(map);
+      const pl = L.polyline(r.line, { color: css('--color-info-solid') || '#3e63dd', weight: 5, opacity: .5 }).addTo(map);
       pl.bindTooltip(esc(r.name), { sticky: true });
       bounds.extend(pl.getBounds());
     }
     for (const w of data.works) {
-      const style = w.near ? { color: css('--color-fg-subtle'), weight: 3, opacity: .5 }
-        : { color: color(w), weight: 8, opacity: .95, dashArray: w.status === 'planned' ? '6 6' : null, lineCap: 'butt' };
-      const layer = w.line.length > 1 ? L.polyline(w.line, style) : L.circleMarker(w.line[0], { ...style, radius: 6 });
-      layer.bindPopup('<b>' + esc(w.title) + '</b><br>' + esc(w.when) + (w.delay ? '<br>Average delay ' + esc(w.delay) : ''));
+      const s = styleOf(w);
+      const layer = w.line.length > 1 ? L.polyline(w.line, s) : L.circleMarker(w.line[0], { ...s, radius: 6 });
+      layer.bindPopup('<b>' + esc(w.title) + '</b><br>' + esc(w.when) + (w.delay ? '<br>' + esc(w.delay) : ''));
+      layer.on('click', () => reveal(w.id));
       layer.addTo(map);
       if (!w.near) bounds.extend(layer.getBounds ? layer.getBounds() : layer.getLatLng());
       layers[w.id] = layer;
+      const li = items[w.id];
+      if (li) {
+        li.addEventListener('mouseenter', () => { layer.setStyle({ weight: s.weight + 5 }); if (layer.bringToFront) layer.bringToFront(); });
+        li.addEventListener('mouseleave', () => layer.setStyle({ weight: s.weight }));
+      }
     }
-    if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24] });
-    else map.setView([51.2, 10.4], 6);
-    el.addEventListener('focusin', () => map.scrollWheelZoom.enable());
-    el.addEventListener('mouseenter', () => setTimeout(() => map.scrollWheelZoom.enable(), 400));
-    el.addEventListener('mouseleave', () => map.scrollWheelZoom.disable());
+    fitAll = () => bounds.isValid() ? map.fitBounds(bounds, { padding: [24, 24] }) : map.setView([51.2, 10.4], 6);
+    fitAll();
+    map.on('moveend', sync);
+    sync();
+    setupPlay();
   }
+  size();
+  addEventListener('resize', size);
   if (window.L) init(); else document.querySelector('script[src$="leaflet.js"]').addEventListener('load', init);
+
+  document.getElementById('rw-fit').addEventListener('click', () => fitAll && fitAll());
   document.addEventListener('click', e => {
+    if (e.target.closest('[data-fit]') && fitAll) { fitAll(); return; }
     const b = e.target.closest('[data-focus]');
     if (!b || !map) return;
     const layer = layers[b.dataset.focus];
     if (!layer) return;
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const r = el.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > innerHeight) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     if (layer.getBounds) map.fitBounds(layer.getBounds(), { maxZoom: 15, padding: [60, 60] });
     else map.setView(layer.getLatLng(), 15);
     layer.openPopup();
   });
+
+  // Playback: a car drives the route 20 times faster than real time, at the route's average drive time.
+  const SPEED = 20;
+  function setupPlay() {
+    const btn = document.getElementById('rw-play');
+    const text = document.getElementById('rw-play-text');
+    const pick = document.getElementById('rw-route');
+    const clock = document.getElementById('rw-clock');
+    const routes = data.routes.filter(r => r.line.length > 1);
+    if (!routes.length) { btn.hidden = true; return; }
+    if (routes.length > 1) {
+      pick.hidden = false;
+      routes.forEach((r, i) => pick.add(new Option(r.name, i)));
+    }
+    const rad = x => x * Math.PI / 180;
+    const dist = (a, b) => {
+      const h = Math.sin(rad(b[0] - a[0]) / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(rad(b[1] - a[1]) / 2) ** 2;
+      return 2 * 6371e3 * Math.asin(Math.sqrt(h));
+    };
+    const min = s => Math.floor(s / 60) + ' min';
+    let car, frame, run = null, playing = false;
+    function pause() {
+      playing = false;
+      cancelAnimationFrame(frame);
+      text.textContent = run ? 'Resume' : 'Replay';
+      btn.classList.remove('is-playing');
+    }
+    function reset() {
+      pause();
+      if (car) car.remove();
+      car = null; run = null;
+      text.textContent = 'Play';
+      clock.textContent = '';
+    }
+    function play() {
+      const r = routes[+pick.value || 0];
+      if (!run) {
+        const cum = [0];
+        for (let i = 1; i < r.line.length; i++) cum.push(cum[i - 1] + dist(r.line[i - 1], r.line[i]));
+        const total = cum[cum.length - 1];
+        run = { line: r.line, cum, total, secs: r.duration_s || total / (80 / 3.6), t: 0, seen: {} };
+        if (car) car.remove();
+        car = L.circleMarker(r.line[0], { radius: 8, weight: 3, color: '#fff', fillColor: css('--color-accent-default') || '#3e63dd', fillOpacity: 1 }).addTo(map);
+        map.setView(r.line[0], Math.max(map.getZoom(), 13));
+      }
+      playing = true;
+      text.textContent = 'Pause';
+      btn.classList.add('is-playing');
+      let last = performance.now();
+      const step = now => {
+        if (!playing) return;
+        run.t = Math.min(run.secs, run.t + (now - last) / 1000 * SPEED);
+        last = now;
+        const d = run.t / run.secs * run.total, c = run.cum, line = run.line;
+        let i = 1;
+        while (i < c.length - 1 && c[i] < d) i++;
+        const f = c[i] > c[i - 1] ? Math.min(1, (d - c[i - 1]) / (c[i] - c[i - 1])) : 0;
+        const p = [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * f, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * f];
+        car.setLatLng(p);
+        if (!map.getBounds().pad(-0.2).contains(p)) map.panTo(p, { animate: true, duration: .5 });
+        // Show each roadwork in the list as the car reaches it.
+        for (const w of data.works) {
+          if (w.near || run.seen[w.id]) continue;
+          if (w.line.some(q => dist(q, p) < 150)) { run.seen[w.id] = true; reveal(w.id); }
+        }
+        clock.textContent = min(run.t) + ' of ' + min(run.secs) + ' driven · ' + SPEED + '× speed';
+        if (run.t >= run.secs) { run = null; pause(); return; }
+        frame = requestAnimationFrame(step);
+      };
+      frame = requestAnimationFrame(step);
+    }
+    btn.addEventListener('click', () => playing ? pause() : play());
+    pick.addEventListener('change', reset);
+  }
 })();
 </script>
 </body>

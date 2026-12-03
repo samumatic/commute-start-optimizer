@@ -4,6 +4,7 @@
 //	commute sample     one live sample now, every active commute
 //	commute predict    fetch today's predicted curve now
 //	commute roadworks  run the roadworks sweep now
+//	commute demo       fill an empty database with made-up data to try the app
 package main
 
 import (
@@ -20,6 +21,7 @@ import (
 
 	"github.com/samumatic/commute-start-optimizer/internal/collector"
 	"github.com/samumatic/commute-start-optimizer/internal/config"
+	"github.com/samumatic/commute-start-optimizer/internal/demo"
 	"github.com/samumatic/commute-start-optimizer/internal/report"
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
@@ -98,8 +100,14 @@ func run() error {
 		col.Run(ctx, col.DayJobs(time.Now(), "predicted", cs))
 	case "roadworks":
 		col.SweepRoadworks(ctx)
+	case "demo":
+		loc, _ := time.LoadLocation("Europe/Berlin")
+		if err := demo.Fill(ctx, st, time.Now(), loc); err != nil {
+			return err
+		}
+		fmt.Printf("Demo data written to %s. Sign in as %q with password %q.\n", cfg.DBPath, demo.User, demo.Password)
 	default:
-		return fmt.Errorf("unknown command %q (serve|sample|predict|roadworks)", cmd)
+		return fmt.Errorf("unknown command %q (serve|sample|predict|roadworks|demo)", cmd)
 	}
 	return nil
 }

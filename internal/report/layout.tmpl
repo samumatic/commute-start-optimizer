@@ -2,8 +2,15 @@
 
 {{define "head"}}
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Commute">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="static/manifest.webmanifest">
 <link rel="expect" href="#page-end" blocking="render">
 <link rel="icon" href="static/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="static/icon-180.png">
@@ -76,6 +83,62 @@
     </main>
   </div>
 </div>
+<script>
+// Times of day and distances are written as 24-hour clock and metric. For an account set to
+// 12-hour clock (or "auto" in a browser whose language uses it) or to miles, the text on the page
+// is rewritten here, also what scripts add later (chart hovers, map popups). Form fields, code and
+// [data-raw] keep the stored values.
+(function () {
+  var clock = {{.Clock}} || 'auto', units = {{.Units}} || 'metric';
+  if (clock === 'auto') {
+    try { clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12 ? '12' : '24'; } catch (e) { clock = '24'; }
+  }
+  var h12 = clock === '12', imp = units === 'imperial';
+  if (!h12 && !imp) return;
+  var reTime = /\b([01]\d|2[0-3]):([0-5]\d)\b(?!\s?(?:[AP]M|h\b))/g; // not durations ("10:05 h")
+  var reDist = /(\d+(?:[.,]\d+)?)\s?(km\/h|km|m)\b(?![²³])/g;
+  function fmtTime(_, h, m) { h = +h; return ((h + 11) % 12 + 1) + ':' + m + '\u202f' + (h < 12 ? 'AM' : 'PM'); }
+  function round(x, step) { return Math.round(x / step) * step; }
+  function fmtDist(all, n, u) {
+    var v = parseFloat(n.replace(',', '.'));
+    if (u === 'km/h') return Math.round(v * 0.621371) + ' mph';
+    var mi = u === 'km' ? v * 0.621371 : v / 1609.344;
+    if (mi >= 0.25) return (mi >= 10 ? Math.round(mi) : mi.toFixed(1)) + ' mi';
+    return round(u === 'km' ? v * 3280.84 : v * 3.28084, 10).toLocaleString('en') + ' ft';
+  }
+  var skip = 'SCRIPT,STYLE,CODE,PRE,TEXTAREA,INPUT,SELECT,OPTION,FORM';
+  function fix(node) {
+    if (node.nodeType === 3) {
+      var p = node.parentElement;
+      if (!p || p.closest(skip.toLowerCase() + ',[data-raw]')) return;
+      var t = node.nodeValue, o = t;
+      if (h12) t = t.replace(reTime, fmtTime);
+      if (imp) t = t.replace(reDist, fmtDist);
+      if (t !== o) node.nodeValue = t;
+      return;
+    }
+    if (node.nodeType !== 1 || skip.indexOf(node.nodeName) >= 0) return;
+    var w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), n, list = [];
+    while ((n = w.nextNode())) list.push(n);
+    list.forEach(fix);
+    // SVG chart labels and tooltips set in title attributes
+    if (node.querySelectorAll) node.querySelectorAll('[title]').forEach(function (e) {
+      var t = e.getAttribute('title'), o = t;
+      if (h12) t = t.replace(reTime, fmtTime);
+      if (imp) t = t.replace(reDist, fmtDist);
+      if (t !== o) e.setAttribute('title', t);
+    });
+  }
+  var root = document.querySelector('.main') || document.body;
+  fix(root);
+  new MutationObserver(function (ms) {
+    ms.forEach(function (m) {
+      if (m.type === 'characterData') fix(m.target);
+      else m.addedNodes.forEach(fix);
+    });
+  }).observe(root, { childList: true, subtree: true, characterData: true });
+})();
+</script>
 <script>
 // Report sections: the sidebar follows the section in view, so a click always shows where you are.
 (function () {
@@ -213,14 +276,14 @@ document.querySelectorAll('.theme-toggle').forEach(function (b) {
 {{end}}
 
 {{define "rw"}}
-<li>
+<li data-id="{{.Identifier}}">
   <details class="rw">
     <summary>
       <span class="badge badge--accent">{{.Road}}</span>
       <span class="rw__title"><b>{{.Section}}</b><span>{{with .Direction}}{{.}} · {{end}}{{.When}}</span></span>
       {{if eq .Status "planned"}}<span class="badge badge--info">Planned</span>{{else if eq .Status "paused"}}<span class="badge">Between shifts</span>{{else if eq .Status "ended"}}<span class="badge">Ended</span>{{end}}
       {{if .New}}<span class="badge badge--warning">New</span>{{end}}
-      {{if .OnRoute}}{{if .Delay.Known}}<span class="badge badge--{{.Delay.Severity}}" title="Average added delay, {{.Delay.Trips}} trips">{{.Delay.Avg}}</span>{{end}}{{else}}<span class="rw__meta">{{.DistanceM}} m from route</span>{{end}}
+      {{if .OnRoute}}{{if .Delay.Slowed}}<span class="badge badge--{{.Delay.Severity}}" title="Added when it slowed a trip: {{.Delay.Slowed}} of {{.Delay.Trips}} trips">{{.Delay.WhenSlowed}} · {{.Delay.SlowedPct}} %</span>{{end}}{{else}}<span class="rw__meta">{{.DistanceM}} m from route</span>{{end}}
       <span class="rw__chev">{{icon "chevron-down"}}</span>
     </summary>
     <div class="rw__body">
@@ -238,7 +301,7 @@ document.querySelectorAll('.theme-toggle').forEach(function (b) {
         {{if .SpeedKmh}}<div><dt>Speed limit</dt><dd>{{.SpeedKmh}} km/h</dd></div>{{end}}
         {{if not .Daily}}{{with .StartFmt}}<div><dt>Started</dt><dd>{{.}}</dd></div>{{end}}{{with .EndFmt}}<div><dt>Phase ends</dt><dd>{{.}}</dd></div>{{end}}{{end}}
         {{if .TotalLater}}<div><dt>Project ends</dt><dd>{{.TotalEndFmt}}</dd></div>{{end}}
-        {{if .OnRoute}}<div><dt>Delay</dt><dd>{{if .Delay.Known}}{{.Delay.Avg}} avg, {{.Delay.Max}} max<span class="help"> · slowed {{.Delay.Slowed}} of {{.Delay.Trips}} trips</span>{{else}}<span class="subtle">no trips past it yet</span>{{end}}</dd></div>
+        {{if .OnRoute}}<div><dt>Delay</dt><dd>{{if .Delay.Known}}{{if .Delay.Slowed}}{{.Delay.WhenSlowed}} when slowed, up to {{.Delay.Max}}<span class="help"> · slowed {{.Delay.Slowed}} of {{.Delay.Trips}} trips, {{.Delay.Avg}} per trip on average</span>{{else}}none<span class="help"> · {{.Delay.Trips}} trips passed without a jam here</span>{{end}}{{else}}<span class="subtle">no trips past it yet</span>{{end}}</dd></div>
         <div><dt>On</dt><dd>{{range $i, $c := .Commutes}}{{if $i}}, {{end}}{{$c}}{{end}}</dd></div>{{end}}
       </dl>
       {{if .Daily}}{{with .Next}}<div class="rw__windows"><span class="help">Coming windows</span><ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{with $.MoreWindows}}<span class="help">and {{.}} more</span>{{end}}</div>{{end}}{{end}}
