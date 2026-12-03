@@ -311,7 +311,6 @@ type commuteRow struct {
 
 type budgetView struct {
 	collector.Budget
-	Pct  int // of the cap, for the meter (capped at 100)
 	Days []budgetDay
 }
 
@@ -319,6 +318,8 @@ type budgetDay struct {
 	Name  string
 	Calls int
 	Over  bool
+	Pct   int    // of the cap, capped at 100, for the day's bar
+	Level string // ok | warn | over
 }
 
 type commutesView struct {
@@ -369,14 +370,20 @@ func (s *Server) commutesGet(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, b := range collector.Budgets(cfg, cs) {
 		bv := budgetView{Budget: b}
-		if b.Cap > 0 {
-			bv.Pct = min(100, int(math.Round(float64(b.Peak)*100/float64(b.Cap))))
-		} else if b.Peak > 0 {
-			bv.Pct = 100
-		}
 		for wd := time.Monday; wd <= time.Saturday+1; wd++ {
 			d := wd % 7
-			bv.Days = append(bv.Days, budgetDay{dayOrder[(d+6)%7], b.PerDay[d], b.PerDay[d] > b.Cap})
+			bd := budgetDay{Name: dayOrder[(d+6)%7], Calls: b.PerDay[d], Over: b.PerDay[d] > b.Cap, Level: "ok"}
+			if b.Cap > 0 {
+				bd.Pct = min(100, b.PerDay[d]*100/b.Cap)
+			} else if b.PerDay[d] > 0 {
+				bd.Pct = 100
+			}
+			if bd.Over {
+				bd.Level = "over"
+			} else if bd.Pct >= 80 {
+				bd.Level = "warn"
+			}
+			bv.Days = append(bv.Days, bd)
 		}
 		v.Budgets = append(v.Budgets, bv)
 	}

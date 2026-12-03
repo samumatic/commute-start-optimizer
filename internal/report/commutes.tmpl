@@ -56,8 +56,10 @@
     {{range .Budgets}}
     <div class="budget">
       <div class="budget__head"><b>{{.Provider}}</b><span class="{{if .Over}}err{{else}}help{{end}}">{{.Peak}} of {{.Cap}} on the busiest day</span></div>
-      <div class="meter{{if .Over}} meter--over{{else if ge .Pct 80}} meter--warn{{end}}" role="meter" aria-valuemin="0" aria-valuemax="{{.Cap}}" aria-valuenow="{{.Peak}}" aria-label="{{.Provider}} requests on the busiest day"><i style="width: {{.Pct}}%"></i></div>
-      <div class="budget__days">{{range .Days}}<span{{if .Over}} class="over"{{end}}><b>{{.Calls}}</b>{{.Name}}</span>{{end}}</div>
+      <div class="budget__days">{{$cap := .Cap}}{{range .Days}}<span class="budget__day budget__day--{{.Level}}">
+        <span class="budget__bar" role="meter" aria-valuemin="0" aria-valuemax="{{$cap}}" aria-valuenow="{{.Calls}}" aria-label="{{.Name}}: {{.Calls}} of {{$cap}} requests"><i style="height: {{.Pct}}%"></i></span>
+        <b>{{.Calls}}</b>{{.Name}}</span>{{end}}</div>
+      <p class="help">Each bar is one day's requests against the daily cap (the full height).</p>
       {{if .Over}}<p class="err">Over the cap: once it is used up, the rest of that day's slots are skipped. Raise the cap, sample less often, narrow a window or ask only one provider for some commutes.</p>{{end}}
     </div>
     {{else}}

@@ -3,6 +3,7 @@ package report
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/samumatic/commute-start-optimizer/internal/slots"
 	"html"
 	"html/template"
 	"math"
@@ -75,6 +76,51 @@ func fmtMin(m float64) string {
 }
 
 // LineChart draws duration (y, minutes) over departure slots (x).
+// maxGap is how many positions apart two values may be and still be joined by a line.
+const maxGap = 3
+
+// neighbour reports whether the value at i has another value within maxGap positions, so a line reaches it.
+func neighbour(s Series, xs []string, i int) bool {
+	for d := 1; d <= maxGap; d++ {
+		if (i-d >= 0 && has(s, xs[i-d])) || (i+d < len(xs) && has(s, xs[i+d])) {
+			return true
+		}
+	}
+	return false
+}
+
+// tickLabels picks which x labels to print: for clock times, round times at an even interval
+// (every 15, 30 or 60 min …) with at most 12 labels; otherwise every n-th label.
+func tickLabels(xs []string) []bool {
+	show := make([]bool, len(xs))
+	mins := make([]int, len(xs))
+	clock := len(xs) > 1
+	for i, l := range xs {
+		c, err := slots.ParseClock(l)
+		if err != nil {
+			clock = false
+			break
+		}
+		mins[i] = int(c)
+	}
+	if clock {
+		span := mins[len(mins)-1] - mins[0]
+		for _, iv := range []int{5, 10, 15, 20, 30, 60, 120, 180} {
+			if span/iv+1 <= 12 || iv == 180 {
+				for i, m := range mins {
+					show[i] = m%iv == 0
+				}
+				return show
+			}
+		}
+	}
+	every := int(math.Ceil(float64(len(xs)) / 12))
+	for i := range xs {
+		show[i] = i%every == 0
+	}
+	return show
+}
+
 func LineChart(sz Size, label string, xs []string, series []Series) template.HTML {
 	chartW, chartH := sz.W, sz.H
 	lo, hi := math.Inf(1), math.Inf(-1)
@@ -102,27 +148,28 @@ func LineChart(sz Size, label string, xs []string, series []Series) template.HTM
 		fmt.Fprintf(&b, `<line class="grid" x1="%d" x2="%d" y1="%.1f" y2="%.1f"/>`, padL, chartW-padR, y(v), y(v))
 		fmt.Fprintf(&b, `<text class="tick" x="%d" y="%.1f" text-anchor="end" dy="0.32em">%s</text>`, padL-6, y(v), fmtMin(v))
 	}
-	every := int(math.Ceil(float64(len(xs)) / 12))
+	show := tickLabels(xs)
 	for i, lbl := range xs {
-		if i%every == 0 {
+		if show[i] {
 			fmt.Fprintf(&b, `<text class="tick" x="%.1f" y="%d" text-anchor="middle">%s</text>`, x(i), chartH-padB+18, html.EscapeString(lbl))
 		}
 	}
 	for _, s := range series {
 		var path strings.Builder
-		pen := false
+		last := -maxGap - 1 // index of the previous value drawn
 		for i, lbl := range xs {
 			v, ok := s.Values[lbl]
 			if !ok {
-				pen = false
 				continue
 			}
+			// Bridge short gaps: after the sampling step shrinks (10 → 5 min), the new in-between
+			// times have no history yet and would cut every line into dots.
 			cmd := "L"
-			if !pen {
+			if i-last > maxGap {
 				cmd = "M"
 			}
 			fmt.Fprintf(&path, "%s%.1f %.1f ", cmd, x(i), y(v))
-			pen = true
+			last = i
 		}
 		d := strings.TrimSpace(path.String())
 		if s.Area {
@@ -145,7 +192,7 @@ func LineChart(sz Size, label string, xs []string, series []Series) template.HTM
 		// a value with no neighbour has no line segment: draw it as a small dot so it stays visible
 		for i, lbl := range xs {
 			v, ok := s.Values[lbl]
-			if !ok || (i > 0 && has(s, xs[i-1])) || (i < len(xs)-1 && has(s, xs[i+1])) {
+			if !ok || neighbour(s, xs, i) {
 				continue
 			}
 			fmt.Fprintf(&b, `<circle class="lone %s" cx="%.1f" cy="%.1f" r="2.5" style="fill:var(--c)"/>`, s.Class, x(i), y(v))

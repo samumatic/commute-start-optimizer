@@ -80,7 +80,7 @@
       <span class="help">{{if .CallsPerDay}}≈ {{.CallsPerDay}} requests per provider on a sampled day.{{else}}Saved commutes start sampling at the next slot.{{end}}</span>
       <span class="row-actions">
         <a class="btn btn--ghost" href="commutes">Cancel</a>
-        <button type="submit" class="btn btn--primary">{{icon "circle-check"}} {{if .IsNew}}Add commute{{else}}Save{{end}}</button>
+        <button type="submit" class="btn btn--primary">{{if .IsNew}}{{icon "plus"}} Add commute{{else}}{{icon "check"}} Save commute{{end}}</button>
       </span>
     </div>
   </form>
