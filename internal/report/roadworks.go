@@ -1,56 +1,553 @@
 package report
 
 import (
+	"encoding/json"
+	"fmt"
+	"html/template"
 	"log/slog"
+	"math"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
+
+	"github.com/samumatic/commute-start-optimizer/internal/geo"
+	"github.com/samumatic/commute-start-optimizer/internal/roadworks"
+	"github.com/samumatic/commute-start-optimizer/internal/slots"
+	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
 
-type roadworksData struct {
-	shell
-	Items  []rwView
-	Roads  []string // Autobahns with active roadworks near the route
-	Radius int
-	Swept  bool // a route is known, so the daily sweep has something to match against
+// delayDays is how far back slowdowns are averaged.
+const delayDays = 28
+
+type rwView struct {
+	store.Roadwork
+	roadworks.Details
+	New       bool
+	FirstSeen string
+	DistanceM int
+	Commutes  []string // names of the commutes it lies on, in their driving direction
+	Status    string   // active | planned | paused | ended
+	Delay     rwDelay
+	Clash     string // a coming window that falls into a commute's departure window, as text
+	loc       *time.Location
+	now       time.Time
 }
 
-// Description splits the API's multi-line text into lines for display.
-func (r rwView) Lines() []string {
+// rwDelay is what TomTom's slowdowns at a roadwork added to the trips that passed it while it was in place.
+type rwDelay struct {
+	Trips, Slowed int
+	AvgS, MaxS    float64
+}
+
+func (d rwDelay) Known() bool { return d.Trips > 0 }
+func (d rwDelay) Avg() string { return fmtDelay(d.AvgS) }
+func (d rwDelay) Max() string { return fmtDelay(d.MaxS) }
+
+// Severity is the badge colour for the average delay.
+func (d rwDelay) Severity() string {
+	switch {
+	case d.AvgS >= 180:
+		return "danger"
+	case d.AvgS >= 30:
+		return "warning"
+	}
+	return "success"
+}
+
+func fmtDelay(s float64) string {
+	if s < 30 {
+		return "< 1 min"
+	}
+	return "+" + fmtMin(s/60)
+}
+
+func (r rwView) OnRoute() bool { return len(r.Commutes) > 0 }
+
+// MapURL opens the roadwork's spot on OpenStreetMap.
+func (r rwView) MapURL() string {
+	return fmt.Sprintf("https://www.openstreetmap.org/?mlat=%.5f&mlon=%.5f#map=15/%.5f/%.5f", r.Lat, r.Lon, r.Lat, r.Lon)
+}
+
+func (r rwView) date(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.In(r.loc).Format("2 Jan 2006")
+}
+
+func (r rwView) StartFmt() string    { return r.date(r.Start()) }
+func (r rwView) EndFmt() string      { return r.date(r.End()) }
+func (r rwView) TotalEndFmt() string { return r.date(r.TotalEnd) }
+
+// TotalLater reports whether the whole project runs past the current phase.
+func (r rwView) TotalLater() bool {
+	return !r.TotalEnd.IsZero() && r.TotalEnd.Sub(r.End()) > 24*time.Hour
+}
+
+// Daily reports a roadwork made of separate short windows (nights, single days) rather than one phase.
+func (r rwView) Daily() bool {
+	return len(r.Windows) > 1 || (len(r.Windows) == 1 && r.End().Sub(r.Start()) < 48*time.Hour)
+}
+
+// Next lists the windows still to come (at most 6), for roadworks made of separate windows.
+func (r rwView) Next() []string {
 	var out []string
-	for _, l := range strings.Split(r.Description, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			out = append(out, l)
+	for _, w := range r.Windows {
+		if w.To.After(r.now) && len(out) < 6 {
+			out = append(out, r.window(w))
 		}
 	}
 	return out
 }
 
-// roadworksPage lists roadworks near the route on a page of its own.
+// MoreWindows is how many coming windows Next leaves out.
+func (r rwView) MoreWindows() int {
+	n := 0
+	for _, w := range r.Windows {
+		if w.To.After(r.now) {
+			n++
+		}
+	}
+	return max(0, n-6)
+}
+
+func (r rwView) window(w roadworks.Window) string {
+	from, to := w.From.In(r.loc), w.To.In(r.loc)
+	if to.Sub(from) < 24*time.Hour {
+		return from.Format("Mon 2 Jan, 15:04") + "–" + to.Format("15:04")
+	}
+	return from.Format("Mon 2 Jan, 15:04") + " – " + to.Format("Mon 2 Jan, 15:04")
+}
+
+// When is the one-line time summary shown in the list.
+func (r rwView) When() string {
+	switch r.Status {
+	case "planned":
+		if next := r.nextWindow(); next != nil {
+			return "Starts " + next.From.In(r.loc).Format("Mon 2 Jan 2006, 15:04")
+		}
+		return "Planned, start not published"
+	case "paused":
+		if next := r.nextWindow(); next != nil {
+			return "Next: " + r.window(*next)
+		}
+	case "ended":
+		return "Ended " + r.date(r.End())
+	}
+	if end := r.End(); !end.IsZero() {
+		if r.Daily() {
+			return "Until " + end.In(r.loc).Format("Mon 2 Jan, 15:04")
+		}
+		return "Until " + r.date(end) + " · " + left(end.Sub(r.now))
+	}
+	return "End not published"
+}
+
+func (r rwView) nextWindow() *roadworks.Window {
+	for i, w := range r.Windows {
+		if w.To.After(r.now) {
+			return &r.Windows[i]
+		}
+	}
+	return nil
+}
+
+// left phrases a remaining duration roughly: "3 days left", "5 months left", "2.4 years left".
+func left(d time.Duration) string {
+	days := int(d.Hours() / 24)
+	switch {
+	case days < 1:
+		return "ends today"
+	case days < 14:
+		return plural(days, "day") + " left"
+	case days < 61:
+		return plural(days/7, "week") + " left"
+	case days < 730:
+		return plural(int(math.Round(float64(days)/30.4)), "month") + " left"
+	}
+	return fmt.Sprintf("%.1f years left", float64(days)/365)
+}
+
+func plural(n int, unit string) string {
+	if n == 1 {
+		return "1 " + unit
+	}
+	return fmt.Sprintf("%d %ss", n, unit)
+}
+
+// Progress is how far through its current phase the roadwork is, in percent; -1 when unknown.
+func (r rwView) Progress() int {
+	s, e := r.Start(), r.End()
+	if s.IsZero() || !e.After(s) || r.Daily() || r.Status == "planned" {
+		return -1
+	}
+	p := float64(r.now.Sub(s)) / float64(e.Sub(s)) * 100
+	return int(math.Max(0, math.Min(100, p)))
+}
+
+func (r rwView) LengthFmt() string {
+	if r.LengthM == 0 {
+		return ""
+	}
+	if r.LengthM >= 1000 {
+		return fmt.Sprintf("%.1f km", r.LengthM/1000)
+	}
+	return fmt.Sprintf("%.0f m", r.LengthM)
+}
+
+func (r rwView) WidthFmt() string {
+	if r.WidthM == 0 {
+		return ""
+	}
+	return strings.TrimSuffix(strings.TrimSuffix(fmt.Sprintf("%.2f", r.WidthM), "0"), ".0") + " m"
+}
+
+// LaneFmt summarises the lane symbols: lanes per direction and closures.
+func (r rwView) LaneFmt() string {
+	if r.Blocked {
+		return "Road closed"
+	}
+	var a, b, closed int
+	side := 0
+	for _, s := range r.Lanes {
+		switch s {
+		case "SEPARATE":
+			side = 1
+		case "CLOSED":
+			closed++
+		case "ARROW_DOWN", "ARROW_UP", "ARROW_LEFT", "ARROW_RIGHT":
+			if side == 0 {
+				a++
+			} else {
+				b++
+			}
+		}
+	}
+	if a+b == 0 {
+		return ""
+	}
+	out := fmt.Sprintf("%d + %d lanes", a, b)
+	if side == 0 {
+		out = plural(a, "lane")
+	}
+	if closed > 0 {
+		out += ", " + plural(closed, "lane") + " closed"
+	}
+	return out
+}
+
+// Direction is the API's "From -> To" subtitle with a proper arrow.
+func (r rwView) Direction() string {
+	return strings.ReplaceAll(strings.TrimSpace(r.Subtitle), "->", "→")
+}
+
+// Section is the title without the road prefix ("A1 | A - B" → "A - B").
+func (r rwView) Section() string {
+	if _, rest, ok := strings.Cut(r.Title, "|"); ok {
+		return strings.TrimSpace(rest)
+	}
+	return r.Title
+}
+
+// rwSummary is what roadworks added to one commute's trips on average.
+type rwSummary struct {
+	Commute string
+	Trips   int
+	AvgS    float64
+}
+
+func (s rwSummary) Avg() string { return fmtDelay(s.AvgS) }
+
+type roadworksData struct {
+	shell
+	OnRoute, Planned, Nearby []rwView
+	Summaries                []rwSummary
+	Radius                   int
+	Swept                    bool // a route is known, so the daily sweep has something to match against
+	Measured                 bool // some trips carry slowdown data
+	DelayDays                int
+	Map                      template.JS
+	Tiles                    string
+	Ending                   *rwView // the active on-route roadwork that ends next
+}
+
+// roadworksPage shows the roadworks on the commutes' routes: when they run, how much they slow
+// the trips that pass them, and a map.
 func (s *Server) roadworksPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	cfg := s.Live.Get()
-	rws, err := s.Store.Roadworks(ctx, time.Now().Add(-48*time.Hour))
-	if err != nil {
+	now := time.Now()
+	fail := func(err error) {
 		slog.Error("roadworks", "err", err)
 		http.Error(w, "roadworks failed", http.StatusInternalServerError)
+	}
+	rws, err := s.Store.Roadworks(ctx, now.Add(-48*time.Hour))
+	if err != nil {
+		fail(err)
 		return
 	}
-	d := roadworksData{shell: s.frame(r, "roadworks"), Radius: int(cfg.RoadworksRadius)}
-	seen := map[string]bool{}
-	for _, rw := range rws {
-		d.Items = append(d.Items, rwView{
-			Roadwork:  rw,
-			New:       time.Since(rw.FirstSeen) < 7*24*time.Hour,
-			FirstSeen: rw.FirstSeen.In(cfg.Location).Format("02 Jan 2006"),
-			DistanceM: int(rw.DistanceM),
-		})
-		if !seen[rw.Road] {
-			seen[rw.Road] = true
-			d.Roads = append(d.Roads, rw.Road)
+	on, err := s.Store.RoadworkRoutes(ctx)
+	if err != nil {
+		fail(err)
+		return
+	}
+	commutes, err := s.Store.Commutes(ctx)
+	if err != nil {
+		fail(err)
+		return
+	}
+	samples, err := s.Store.TrafficSamples(ctx, now.Add(-delayDays*24*time.Hour))
+	if err != nil {
+		fail(err)
+		return
+	}
+	routes, err := s.Store.MainRoutes(ctx, now.Add(-14*24*time.Hour))
+	if err != nil {
+		fail(err)
+		return
+	}
+	d := roadworksData{shell: s.frame(r, "roadworks"), Radius: int(cfg.RoadworksRadius), Swept: len(routes) > 0,
+		Measured: len(samples) > 0, DelayDays: delayDays, Tiles: cfg.MapTiles}
+	views, sums := analyzeRoadworks(rws, on, samples, commutes, now, cfg.Location)
+	d.Summaries = sums
+	for _, v := range views {
+		switch {
+		case !v.OnRoute():
+			d.Nearby = append(d.Nearby, v)
+		case v.Status == "planned":
+			d.Planned = append(d.Planned, v)
+		default:
+			d.OnRoute = append(d.OnRoute, v)
 		}
 	}
-	polys, err := s.Store.RecentPolylines(ctx, time.Now().Add(-14*24*time.Hour))
-	d.Swept = err == nil && len(polys) > 0
+	for i, v := range d.OnRoute {
+		if v.Status == "active" && !v.End().IsZero() && (d.Ending == nil || v.End().Before(d.Ending.End())) {
+			d.Ending = &d.OnRoute[i]
+		}
+	}
+	d.Map = mapData(d, commutes, routes)
 	render(w, roadworksTpl, http.StatusOK, d)
+}
+
+// analyzeRoadworks builds the views, sorted by status and delay, and one delay summary per commute.
+func analyzeRoadworks(rws []store.Roadwork, on map[string][]int64, samples []store.TrafficSample,
+	commutes []store.Commute, now time.Time, loc *time.Location) ([]rwView, []rwSummary) {
+	names := map[int64]string{}
+	for _, c := range commutes {
+		names[c.ID] = c.Name
+	}
+	// Everything the first sweep found was there before the app looked, so it isn't new.
+	var first time.Time
+	for _, rw := range rws {
+		if first.IsZero() || rw.FirstSeen.Before(first) {
+			first = rw.FirstSeen
+		}
+	}
+	views := make([]rwView, 0, len(rws))
+	onCommute := map[int64][]int{} // commute id -> indexes into views
+	for _, rw := range rws {
+		v := rwView{Roadwork: rw, Details: roadworks.ParseDetails(rw.Raw), loc: loc, now: now,
+			New: now.Sub(rw.FirstSeen) < 7*24*time.Hour && rw.FirstSeen.Sub(first) >= 24*time.Hour, FirstSeen: rw.FirstSeen.In(loc).Format("2 Jan 2006"),
+			DistanceM: int(rw.DistanceM)}
+		v.Status = status(v.Details, now)
+		for _, id := range on[rw.Identifier] {
+			if n, ok := names[id]; ok {
+				v.Commutes = append(v.Commutes, n)
+				onCommute[id] = append(onCommute[id], len(views))
+			}
+		}
+		views = append(views, v)
+	}
+	for _, c := range commutes {
+		for _, i := range onCommute[c.ID] {
+			if views[i].Clash == "" {
+				views[i].Clash = clash(views[i], c, now, loc)
+			}
+		}
+	}
+
+	// Slowdowns are matched to the roadworks in place at the time of each trip. A trip's total counts
+	// each slowdown once, even where it touches several adjacent roadworks.
+	type acc struct {
+		trips, slowed int
+		sum, max      float64
+	}
+	per := make([]acc, len(views))
+	tot := map[int64]*rwSummary{}
+	for _, smp := range samples {
+		idx := onCommute[smp.CommuteID]
+		if len(idx) == 0 {
+			continue
+		}
+		var active []int
+		for _, i := range idx {
+			if views[i].ActiveAt(smp.DepartureAt) && len(views[i].Line) > 1 {
+				active = append(active, i)
+			}
+		}
+		sum := tot[smp.CommuteID]
+		if sum == nil {
+			sum = &rwSummary{Commute: names[smp.CommuteID]}
+			tot[smp.CommuteID] = sum
+		}
+		sum.Trips++
+		if len(active) == 0 {
+			continue
+		}
+		got := make([]float64, len(active))
+		var trip float64
+		for _, sd := range smp.Slowdowns {
+			pts := geo.Decode(sd.Polyline)
+			hit := false
+			for k, i := range active {
+				if slowdownAt(pts, views[i].Line) {
+					got[k] += float64(sd.DelayS)
+					hit = true
+				}
+			}
+			if hit {
+				trip += float64(sd.DelayS)
+			}
+		}
+		sum.AvgS += trip
+		for k, i := range active {
+			a := &per[i]
+			a.trips++
+			a.sum += got[k]
+			a.max = math.Max(a.max, got[k])
+			if got[k] > 0 {
+				a.slowed++
+			}
+		}
+	}
+	for i, a := range per {
+		if a.trips > 0 {
+			views[i].Delay = rwDelay{Trips: a.trips, Slowed: a.slowed, AvgS: a.sum / float64(a.trips), MaxS: a.max}
+		}
+	}
+	var sums []rwSummary
+	for _, c := range commutes {
+		if s := tot[c.ID]; s != nil && s.Trips > 0 {
+			s.AvgS /= float64(s.Trips)
+			sums = append(sums, *s)
+		}
+	}
+	rank := map[string]int{"active": 0, "paused": 1, "planned": 2, "ended": 3}
+	sort.SliceStable(views, func(i, j int) bool {
+		a, b := views[i], views[j]
+		if rank[a.Status] != rank[b.Status] {
+			return rank[a.Status] < rank[b.Status]
+		}
+		if a.Delay.AvgS != b.Delay.AvgS {
+			return a.Delay.AvgS > b.Delay.AvgS
+		}
+		return a.Start().Before(b.Start())
+	})
+	return views, sums
+}
+
+func status(d roadworks.Details, now time.Time) string {
+	switch {
+	case d.ActiveAt(now):
+		return "active"
+	case len(d.Windows) > 0 && !d.End().After(now):
+		return "ended"
+	case len(d.Windows) > 0 && d.Start().Before(now):
+		return "paused" // between two windows
+	}
+	return "planned"
+}
+
+// slowdownAt reports whether a slowdown belongs to a roadwork: it runs along it, or its queue
+// ends within a kilometre before the roadwork starts, heading the same way.
+func slowdownAt(sd, work []geo.Point) bool {
+	if len(sd) < 2 || len(work) < 2 {
+		return false
+	}
+	if geo.Overlap(sd, work, 50) > 0 {
+		return true
+	}
+	end := sd[len(sd)-1]
+	return geo.DistanceToRoute(end, work[:1]) <= 1000 && geo.Overlap(sd[len(sd)-2:], work[:2], 1000) > 0
+}
+
+// clash describes the first coming window of a roadwork that overlaps the commute's departure window
+// on one of its days, for roadworks made of short windows (nights, single days) or not started yet.
+func clash(v rwView, c store.Commute, now time.Time, loc *time.Location) string {
+	if !v.Daily() && v.Status != "planned" {
+		return ""
+	}
+	for _, w := range v.Windows {
+		if !w.To.After(now) {
+			continue
+		}
+		start := w.From.In(loc)
+		for d := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, loc); d.Before(w.To); d = d.AddDate(0, 0, 1) {
+			if !slots.HasDay(c.Weekdays, d.Weekday()) {
+				continue
+			}
+			from, to := c.Window.From.On(d, loc), c.Window.To.On(d, loc)
+			if w.From.Before(to) && w.To.After(from) && to.After(now) {
+				return fmt.Sprintf("In place during your %s window on %s", c.Name, d.Format("Mon 2 Jan"))
+			}
+		}
+	}
+	return ""
+}
+
+// mapData is the JSON the page's map script draws: routes, then roadworks with their state.
+func mapData(d roadworksData, commutes []store.Commute, routes map[int64]string) template.JS {
+	type line = [][2]float64
+	conv := func(pts []geo.Point) line {
+		out := make(line, len(pts))
+		for i, p := range pts {
+			out[i] = [2]float64{math.Round(p.Lat*1e5) / 1e5, math.Round(p.Lon*1e5) / 1e5}
+		}
+		return out
+	}
+	type route struct {
+		Name string `json:"name"`
+		Line line   `json:"line"`
+	}
+	type work struct {
+		ID     string `json:"id"`
+		Title  string `json:"title"`
+		Status string `json:"status"`
+		Sev    string `json:"sev,omitempty"`
+		Delay  string `json:"delay,omitempty"`
+		When   string `json:"when"`
+		Line   line   `json:"line"`
+		Near   bool   `json:"near,omitempty"`
+	}
+	out := struct {
+		Routes []route `json:"routes"`
+		Works  []work  `json:"works"`
+	}{Routes: []route{}, Works: []work{}}
+	for _, c := range commutes {
+		if p, ok := routes[c.ID]; ok {
+			out.Routes = append(out.Routes, route{Name: c.Name, Line: conv(geo.Decode(p))})
+		}
+	}
+	add := func(vs []rwView, near bool) {
+		for _, v := range vs {
+			pts := v.Line
+			if len(pts) == 0 {
+				pts = []geo.Point{{Lat: v.Lat, Lon: v.Lon}}
+			}
+			wk := work{ID: v.Identifier, Title: v.Road + " · " + v.Section(), Status: v.Status, When: v.When(), Line: conv(pts), Near: near}
+			if v.Delay.Known() {
+				wk.Sev, wk.Delay = v.Delay.Severity(), v.Delay.Avg()
+			}
+			out.Works = append(out.Works, wk)
+		}
+	}
+	add(d.Nearby, true)
+	add(d.Planned, false)
+	add(d.OnRoute, false)
+	b, err := json.Marshal(out)
+	if err != nil {
+		return "{}"
+	}
+	return template.JS(b)
 }

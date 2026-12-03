@@ -91,6 +91,7 @@ func (t *TomTom) Route(ctx context.Context, r Request) (*Result, error) {
 	q.Set("travelMode", "car")
 	q.Set("routeType", "fastest")
 	q.Set("computeTravelTimeFor", "all")
+	q.Set("sectionType", "traffic") // slowdowns along the route, for the roadworks page
 	if !r.Departure.IsZero() {
 		q.Set("departAt", r.Departure.Format(time.RFC3339))
 	}
@@ -121,6 +122,14 @@ func parseTomTom(raw []byte) (*Result, error) {
 					Longitude float64 `json:"longitude"`
 				} `json:"points"`
 			} `json:"legs"`
+			Sections []struct {
+				SectionType      string `json:"sectionType"`
+				StartPointIndex  int    `json:"startPointIndex"`
+				EndPointIndex    int    `json:"endPointIndex"`
+				SimpleCategory   string `json:"simpleCategory"`
+				DelayInSeconds   int    `json:"delayInSeconds"`
+				EffectiveSpeedKm int    `json:"effectiveSpeedInKmh"`
+			} `json:"sections"`
 		} `json:"routes"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
@@ -136,11 +145,20 @@ func parseTomTom(raw []byte) (*Result, error) {
 			pts = append(pts, geo.Point{Lat: p.Latitude, Lon: p.Longitude})
 		}
 	}
-	return &Result{
+	res := &Result{
 		DurationS:       rt.Summary.TravelTimeInSeconds,
 		StaticDurationS: rt.Summary.NoTrafficTravelTimeInSeconds,
 		DistanceM:       rt.Summary.LengthInMeters,
 		Polyline:        geo.Encode(pts),
 		Raw:             raw,
-	}, nil
+		TrafficKnown:    true,
+	}
+	for _, s := range rt.Sections {
+		if s.SectionType != "TRAFFIC" || s.StartPointIndex < 0 || s.EndPointIndex >= len(pts) || s.EndPointIndex <= s.StartPointIndex {
+			continue
+		}
+		res.Traffic = append(res.Traffic, Slowdown{Category: s.SimpleCategory, DelayS: s.DelayInSeconds,
+			SpeedKmh: s.EffectiveSpeedKm, Polyline: geo.Encode(pts[s.StartPointIndex : s.EndPointIndex+1])})
+	}
+	return res, nil
 }

@@ -79,6 +79,9 @@ func TestMigrateLegacyRoute(t *testing.T) {
 		if n[w.ID] != 1 || n[h.ID] != 2 {
 			t.Fatalf("counts %v", n)
 		}
+		if _, err := st.Query(ctx, "SELECT traffic_known FROM samples", 1); err != nil { // v3
+			t.Fatalf("traffic_known: %v", err)
+		}
 		saved, _ := st.Settings(ctx)
 		// an install with data keeps the time zone it ran with (v2)
 		if len(saved) != 2 || saved["COMMUTE_STEP"] != "15m" || saved["COMMUTE_TZ"] != "Europe/Berlin" {

@@ -94,6 +94,12 @@
             <div class="inline"><input type="number" id="radius" name="radius" min="1" value="{{.Radius}}" required> metres of the route</div>
             {{with index .Errors "radius"}}<p class="err">{{.}}</p>{{end}}
           </div>
+          <div class="field{{if index .Errors "tiles"}} field--error{{end}}">
+            <label for="tiles">Map tiles <span class="src">{{index .Src "MAP_TILES"}}</span></label>
+            <input type="url" id="tiles" name="tiles" value="{{.Tiles}}" spellcheck="false">
+            <p class="help">Background of the roadworks map, loaded by your browser. Empty resets to OpenStreetMap.</p>
+            {{with index .Errors "tiles"}}<p class="err">{{.}}</p>{{end}}
+          </div>
         </div>
       </section>
 

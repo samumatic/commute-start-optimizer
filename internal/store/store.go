@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS samples (
 	error             TEXT,
 	commute_id        INTEGER,          -- commutes.id the sample was taken for
 	origin            TEXT,             -- route the sample was taken for, so an address change
-	destination       TEXT              -- starts a fresh curve instead of mixing two routes
+	destination       TEXT,             -- starts a fresh curve instead of mixing two routes
+	traffic_known     INTEGER           -- 1: the provider reported slowdowns (rows in slowdowns, none = clear road)
 );
 CREATE INDEX IF NOT EXISTS samples_lookup ON samples(provider, kind, direction, local_date);
 
@@ -70,6 +71,24 @@ CREATE TABLE IF NOT EXISTS roadworks (
 	first_seen  TEXT NOT NULL,  -- UTC RFC3339
 	last_seen   TEXT NOT NULL,
 	raw         TEXT
+);
+
+-- stretches of a sampled route where traffic was slower than free flow (TomTom)
+CREATE TABLE IF NOT EXISTS slowdowns (
+	sample_id INTEGER NOT NULL,
+	category  TEXT    NOT NULL, -- JAM | ROAD_WORK | ROAD_CLOSURE | OTHER
+	delay_s   INTEGER NOT NULL,
+	speed_kmh INTEGER,
+	polyline  TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS slowdowns_sample ON slowdowns(sample_id);
+
+-- roadworks lying on a commute's route in its driving direction, refreshed by each sweep
+CREATE TABLE IF NOT EXISTS roadwork_routes (
+	identifier TEXT    NOT NULL,
+	commute_id INTEGER NOT NULL,
+	overlap_m  REAL    NOT NULL,
+	PRIMARY KEY(identifier, commute_id)
 );
 
 -- values saved from the settings page; override the built-in defaults
@@ -160,6 +179,16 @@ type Sample struct {
 	Polyline               string
 	Raw                    []byte
 	Error                  string
+	Traffic                []Slowdown
+	TrafficKnown           bool
+}
+
+// Slowdown is one slow stretch of a sampled route.
+type Slowdown struct {
+	Category string
+	DelayS   int
+	SpeedKmh int
+	Polyline string
 }
 
 func nullInt(v int) any {
@@ -177,15 +206,37 @@ func nullInt64(v int64) any {
 }
 
 func (s *Store) InsertSample(ctx context.Context, x Sample) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO samples
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var known any
+	if x.TrafficKnown {
+		known = 1
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO samples
 		(fetched_at, departure_at, local_date, weekday, slot, kind, direction, provider,
-		 duration_s, static_duration_s, distance_m, polyline, raw, error, commute_id, origin, destination)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 duration_s, static_duration_s, distance_m, polyline, raw, error, commute_id, origin, destination, traffic_known)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		x.FetchedAt.UTC().Format(time.RFC3339), x.DepartureAt.UTC().Format(time.RFC3339),
 		x.LocalDate, int(x.Weekday), x.Slot, x.Kind, "", x.Provider,
 		nullInt(x.DurationS), nullInt(x.StaticDurationS), nullInt(x.DistanceM),
-		x.Polyline, string(x.Raw), x.Error, nullInt64(x.CommuteID), x.Origin, x.Destination)
-	return err
+		x.Polyline, string(x.Raw), x.Error, nullInt64(x.CommuteID), x.Origin, x.Destination, known)
+	if err != nil {
+		return err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return err
+	}
+	for _, sd := range x.Traffic {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO slowdowns(sample_id, category, delay_s, speed_kmh, polyline) VALUES (?,?,?,?,?)`,
+			id, sd.Category, sd.DelayS, nullInt(sd.SpeedKmh), sd.Polyline); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 var ErrCapReached = errors.New("daily request cap reached")
@@ -306,7 +357,7 @@ func (s *Store) UpsertRoadwork(ctx context.Context, r Roadwork) error {
 // Roadworks returns entries last seen at or after since, newest first-seen first.
 func (s *Store) Roadworks(ctx context.Context, since time.Time) ([]Roadwork, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT identifier, road, title, subtitle, description,
-		lat, lon, start_ts, distance_m, first_seen, last_seen
+		lat, lon, start_ts, distance_m, first_seen, last_seen, COALESCE(raw, '')
 		FROM roadworks WHERE last_seen >= ? ORDER BY first_seen DESC`, since.UTC().Format(time.RFC3339))
 	if err != nil {
 		return nil, err
@@ -317,10 +368,12 @@ func (s *Store) Roadworks(ctx context.Context, since time.Time) ([]Roadwork, err
 		var r Roadwork
 		var fs, ls string
 		var start, title, sub, desc sql.NullString
+		var raw string
 		if err := rows.Scan(&r.Identifier, &r.Road, &title, &sub, &desc, &r.Lat, &r.Lon,
-			&start, &r.DistanceM, &fs, &ls); err != nil {
+			&start, &r.DistanceM, &fs, &ls, &raw); err != nil {
 			return nil, err
 		}
+		r.Raw = []byte(raw)
 		r.Title, r.Subtitle, r.Description, r.StartTS = title.String, sub.String, desc.String, start.String
 		r.FirstSeen, _ = time.Parse(time.RFC3339, fs)
 		r.LastSeen, _ = time.Parse(time.RFC3339, ls)
@@ -459,10 +512,13 @@ func (s *Store) SetDisplayName(ctx context.Context, user, name string) error {
 	return err
 }
 
-// NewRoadworks counts entries still active (last seen at or after since) that first appeared at or after newSince.
+// NewRoadworks counts roadworks on a commute's route, still listed (last seen at or after since), that first appeared at or after newSince.
+// The first day's sweep finds everything there already, so nothing from it counts as new.
 func (s *Store) NewRoadworks(ctx context.Context, since, newSince time.Time) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM roadworks WHERE last_seen >= ? AND first_seen >= ?`,
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM roadworks WHERE last_seen >= ? AND first_seen >= ?
+		AND identifier IN (SELECT identifier FROM roadwork_routes)
+		AND first_seen >= strftime('%Y-%m-%dT%H:%M:%SZ', (SELECT MIN(first_seen) FROM roadworks), '+1 day')`,
 		since.UTC().Format(time.RFC3339), newSince.UTC().Format(time.RFC3339)).Scan(&n)
 	return n, err
 }

@@ -27,7 +27,7 @@ curl -H "Authorization: Bearer $TOKEN" --data 'SELECT provider, COUNT(*) FROM sa
   https://commute.example.com/api/v1/query
 ```
 
-- Readable tables: `samples`, `commutes`, `roadworks`, `api_calls` (also listed as `query_tables` in `/status`).
+- Readable tables: `samples`, `commutes`, `roadworks`, `roadwork_routes` (which roadwork lies on which commute), `slowdowns` (slow stretches TomTom reported per sample), `api_calls` (also listed as `query_tables` in `/status`).
 - Limits: query up to 64 KiB, result up to 10 000 rows, 15 s run time (`504` when exceeded).
 - Guard: queries run on a separate read-only SQLite connection (`mode=ro`, `query_only`) with an authorizer that allows only `SELECT` (functions and CTEs included). Writes, `PRAGMA`, `ATTACH` and other tables are refused with `400`.
 

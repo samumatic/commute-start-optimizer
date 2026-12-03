@@ -29,6 +29,7 @@ type Config struct {
 	RoadworksAt slots.Clock
 
 	RoadworksRadius float64 // metres
+	MapTiles        string  // tile URL template for the roadworks map
 
 	// Optional single sign-on next to the local account.
 	OIDCIssuer, OIDCClientID, OIDCClientSecret string
@@ -53,6 +54,7 @@ var Editable = []struct{ Key, Default string }{
 	{"GOOGLE_DAILY_CAP", "150"},
 	{"TOMTOM_DAILY_CAP", "600"},
 	{"ROADWORKS_RADIUS_M", "500"},
+	{"MAP_TILES", "https://tile.openstreetmap.org/{z}/{x}/{y}.png"},
 	{"OIDC_ISSUER", ""},
 	{"OIDC_CLIENT_ID", ""},
 	{"OIDC_CLIENT_SECRET", ""},
@@ -140,7 +142,24 @@ func LoadWith(saved map[string]string) (*Config, error) {
 	if c.RoadworksRadius, err = strconv.ParseFloat(get("ROADWORKS_RADIUS_M"), 64); err != nil || c.RoadworksRadius <= 0 {
 		return nil, &KeyError{"ROADWORKS_RADIUS_M", fmt.Errorf("must be a positive number")}
 	}
+	c.MapTiles = get("MAP_TILES")
+	if err := CheckTiles(c.MapTiles); err != nil {
+		return nil, &KeyError{"MAP_TILES", err}
+	}
 	return c, nil
+}
+
+// CheckTiles accepts a map tile URL template: http(s) with {z}, {x} and {y}.
+func CheckTiles(u string) error {
+	if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+		return fmt.Errorf("must start with https://")
+	}
+	for _, p := range []string{"{z}", "{x}", "{y}"} {
+		if !strings.Contains(u, p) {
+			return fmt.Errorf("must contain {z}, {x} and {y}")
+		}
+	}
+	return nil
 }
 
 func envOr(key, def string) string {

@@ -23,6 +23,18 @@ type Result struct {
 	DistanceM       int
 	Polyline        string // Google encoded polyline (precision 5)
 	Raw             []byte
+	// Traffic lists the slowdowns on the route; TrafficKnown is set when the provider reports them
+	// (TomTom), so an empty list means a clear road rather than no information.
+	Traffic      []Slowdown
+	TrafficKnown bool
+}
+
+// Slowdown is one stretch of the route where traffic is slower than free flow.
+type Slowdown struct {
+	Category string // JAM | ROAD_WORK | ROAD_CLOSURE | OTHER
+	DelayS   int
+	SpeedKmh int
+	Polyline string // the stretch, encoded like Result.Polyline
 }
 
 type Provider interface {

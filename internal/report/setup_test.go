@@ -177,12 +177,34 @@ func TestDisplayNameAndRoadworksPage(t *testing.T) {
 		t.Fatal("empty roadworks state")
 	}
 	now := time.Now()
-	if err := st.UpsertRoadwork(context.Background(), store.Roadwork{Identifier: "rw1", Road: "A43", Title: "A43 | Northtown - Southtown",
-		Subtitle: "Northtown Richtung Southtown", Description: "Beginn: 01.12.2026\nLane closed", Lat: 52.4, Lon: 13.4, DistanceM: 120, LastSeen: now}); err != nil {
+	ctx := context.Background()
+	raw := `{"future":false,"isBlocked":"false","impact":{"symbols":["ARROW_DOWN","ARROW_DOWN","SEPARATE","CLOSED","ARROW_UP"]},
+	 "description":["Beginn: 01.11.26 um 08:00 Uhr","Ende: 30.06.29 um 18:00 Uhr","","A43: Northtown -> Southtown, zwischen X und Y","",
+	 "Länge: 2.5 km | Max. 60 km/h | Maximale Durchfahrtsbreite: 3.25 m","","Lane closed"],
+	 "geometry":{"type":"LineString","coordinates":[[13.4,52.4],[13.4,52.42]]}}`
+	// The first sweep ran days ago: what it found is not new, rw1 and rw2 are.
+	if err := st.UpsertRoadwork(ctx, store.Roadwork{Identifier: "rw0", Road: "A1", Title: "old", LastSeen: now.Add(-72 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertRoadwork(ctx, store.Roadwork{Identifier: "rw1", Road: "A43", Title: "A43 | Northtown - Southtown",
+		Subtitle: "Northtown -> Southtown", Lat: 52.4, Lon: 13.4, DistanceM: 0, LastSeen: now, Raw: []byte(raw)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertRoadwork(ctx, store.Roadwork{Identifier: "rw2", Road: "A43", Title: "A43 | Southtown - Northtown",
+		Subtitle: "Southtown -> Northtown", Lat: 52.4, Lon: 13.4, DistanceM: 120, LastSeen: now}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := st.SaveCommute(ctx, store.Commute{Name: "Morning run", Origin: "52.39,13.4", Destination: "52.5,13.4",
+		Weekdays: []time.Weekday{time.Monday}, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetRoadworkRoutes(ctx, "rw1", map[int64]float64{id: 2200}); err != nil {
 		t.Fatal(err)
 	}
 	code, body := do(t, c, srv, "GET", "/roadworks", nil)
-	for _, want := range []string{"A43 | Northtown - Southtown", "<li>Lane closed</li>", "120 m from route", `aria-current="page">`, "1 new"} {
+	for _, want := range []string{"Northtown - Southtown", "Northtown → Southtown", "<li>Lane closed</li>", "2.5 km", "2 &#43; 1 lanes, 1 lane closed",
+		"3.25 m", "60 km/h", "30 Jun 2029", "Morning run", "Nearby, not on your route", "120 m from route", `aria-current="page">`, "1 new", `id="rw-data"`} {
 		if code != 200 || !strings.Contains(body, want) {
 			t.Fatalf("roadworks page lacks %q (%d)", want, code)
 		}

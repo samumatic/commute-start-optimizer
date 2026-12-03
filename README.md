@@ -6,7 +6,7 @@ Find the best time to leave for the drives you make every week.
 
 **Why it exists.** Map apps show how long a drive takes right now, or a vague range for one chosen time. They don't show how the drive time changes across the morning, which weekday is quickest, or whether your route got slower this month.
 
-**What it does.** Every few minutes inside your departure windows, it asks a traffic service (TomTom or Google) how long your drive takes, and keeps the history. The report shows the best departure per weekday, drive time by departure time, monthly and seasonal trends, and Autobahn roadworks near your route.
+**What it does.** Every few minutes inside your departure windows, it asks a traffic service (TomTom or Google) how long your drive takes, and keeps the history. The report shows the best departure per weekday, drive time by departure time, monthly and seasonal trends, and the Autobahn roadworks on your route: when they start and end, how much they slow you down (from TomTom), on a map.
 
 ## Set up
 

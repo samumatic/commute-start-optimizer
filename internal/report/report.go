@@ -51,7 +51,7 @@ type shell struct {
 	User     string // sign-in name
 	Who      string // display name, falls back to the sign-in name (not "Name": pages embed shell and have their own)
 	Active   string // report | roadworks | commutes | settings | setup
-	NewWorks int    // roadworks first seen this week, for the nav badge
+	NewWorks int    // roadworks on a route first seen this week, for the nav badge
 	Here     string // query of the report page being shown, so section links keep the commute
 }
 
@@ -202,18 +202,6 @@ func (d *pageData) CommuteID() int64 {
 		return 0
 	}
 	return d.C.ID
-}
-
-type rwView struct {
-	store.Roadwork
-	New       bool
-	FirstSeen string
-	DistanceM int
-}
-
-// MapURL opens the roadwork's spot on OpenStreetMap.
-func (r rwView) MapURL() string {
-	return fmt.Sprintf("https://www.openstreetmap.org/?mlat=%.5f&mlon=%.5f#map=14/%.5f/%.5f", r.Lat, r.Lon, r.Lat, r.Lon)
 }
 
 var weekdayNames = map[time.Weekday]string{

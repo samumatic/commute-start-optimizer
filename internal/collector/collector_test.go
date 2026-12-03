@@ -251,8 +251,13 @@ func TestSweepChecksAllAutobahns(t *testing.T) {
 	now := time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC)
 	c, _, st := setup(t, now)
 	ctx := context.Background()
+	id, err := st.SaveCommute(ctx, store.Commute{Name: "Out", Origin: "o", Destination: "d", Weekdays: []time.Weekday{time.Monday}, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The route runs from 38.5,-120.2 north-west to 40.7,-120.95.
 	if err := st.InsertSample(ctx, store.Sample{FetchedAt: now, DepartureAt: now, LocalDate: "2026-12-02", Slot: "07:00", Kind: "observed",
-		CommuteID: 1, Provider: "google", DurationS: 60, Polyline: "_p~iF~ps|U_ulLnnqC"}); err != nil {
+		CommuteID: id, Origin: "o", Destination: "d", Provider: "google", DurationS: 60, Polyline: "_p~iF~ps|U_ulLnnqC"}); err != nil {
 		t.Fatal(err)
 	}
 	asked := map[string]bool{}
@@ -264,8 +269,12 @@ func TestSweepChecksAllAutobahns(t *testing.T) {
 		switch r.URL.Path {
 		case "/":
 			fmt.Fprint(w, `{"roads":["A1","A2 ","A99"]}`)
-		case "/A1/services/roadworks": // on the route (its first point)
-			fmt.Fprint(w, `{"roadworks":[{"identifier":"near","title":"near","coordinate":{"lat":"38.5","long":"-120.2"}}]}`)
+		case "/A1/services/roadworks": // on the route in its direction, and the same stretch driven the other way
+			fmt.Fprint(w, `{"roadworks":[
+				{"identifier":"near","title":"near","coordinate":{"lat":"38.5","long":"-120.2"},
+				 "geometry":{"type":"LineString","coordinates":[[-120.2,38.5],[-120.20341,38.51]]}},
+				{"identifier":"back","title":"back","coordinate":{"lat":"38.51","long":"-120.20341"},
+				 "geometry":{"type":"LineString","coordinates":[[-120.20341,38.51],[-120.2,38.5]]}}]}`)
 		case "/A2/services/roadworks": // far away
 			fmt.Fprint(w, `{"roadworks":[{"identifier":"far","title":"far","coordinate":{"lat":"51.0","long":"7.0"}}]}`)
 		default:
@@ -279,8 +288,12 @@ func TestSweepChecksAllAutobahns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].Identifier != "near" || got[0].Road != "A1" {
+	if len(got) != 2 || got[0].Road != "A1" {
 		t.Fatalf("got %+v", got)
+	}
+	on, err := st.RoadworkRoutes(ctx)
+	if err != nil || len(on) != 1 || len(on["near"]) != 1 || on["near"][0] != id {
+		t.Fatalf("on route: %v %v", on, err)
 	}
 	for _, p := range []string{"/", "/A1/services/roadworks", "/A2/services/roadworks", "/A99/services/roadworks"} {
 		if !asked[p] {

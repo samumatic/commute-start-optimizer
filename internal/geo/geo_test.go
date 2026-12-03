@@ -40,3 +40,25 @@ func TestDistanceToRoute(t *testing.T) {
 		t.Fatalf("got %.0f m", d)
 	}
 }
+
+func TestOverlap(t *testing.T) {
+	// A route heading north, and a 1 km roadwork on it.
+	route := []Point{{51.00, 7.0}, {51.05, 7.0}}
+	work := []Point{{51.01, 7.0}, {51.019, 7.0}}
+	if got := Overlap(work, route, 30); got < 950 || got > 1050 {
+		t.Fatalf("same direction: got %.0f m", got)
+	}
+	// The other carriageway: same line, driven south.
+	back := []Point{work[1], work[0]}
+	if got := Overlap(back, route, 30); got != 0 {
+		t.Fatalf("opposite direction: got %.0f m", got)
+	}
+	// A parallel road 200 m east.
+	east := []Point{{51.01, 7.00286}, {51.019, 7.00286}}
+	if got := Overlap(east, route, 30); got != 0 {
+		t.Fatalf("parallel road: got %.0f m", got)
+	}
+	if l := Length(work); l < 990 || l > 1010 {
+		t.Fatalf("length: got %.0f m", l)
+	}
+}

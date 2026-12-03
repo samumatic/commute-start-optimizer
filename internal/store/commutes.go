@@ -155,7 +155,7 @@ func (s *Store) SampleCounts(ctx context.Context) (map[int64]int, error) {
 }
 
 // schemaVersion is bumped with each migration in migrate.
-const schemaVersion = 2
+const schemaVersion = 3
 
 // legacyRoute holds the settings keys of the single home <-> work route used before commutes,
 // with the defaults they had, so a database that never saved them migrates like the app behaved.
@@ -188,10 +188,42 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
+	if v < 3 {
+		if err := migrateV3(ctx, tx); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// v3: samples record whether the provider reported slowdowns (a fresh database has the column already).
+func migrateV3(ctx context.Context, tx *sql.Tx) error {
+	cols, err := columns(ctx, tx, "samples")
+	if err != nil || cols["traffic_known"] {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `ALTER TABLE samples ADD COLUMN traffic_known INTEGER`)
+	return err
+}
+
+func columns(ctx context.Context, tx *sql.Tx, table string) (map[string]bool, error) {
+	have := map[string]bool{}
+	rows, err := tx.QueryContext(ctx, `SELECT name FROM pragma_table_info(?)`, table)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		have[n] = true
+	}
+	return have, rows.Err()
 }
 
 // legacyTZ was the built-in time zone before it was taken from the browser at sign-up.
@@ -213,20 +245,10 @@ func migrateV2(ctx context.Context, tx *sql.Tx) error {
 
 // v1: samples are tagged with their commute and route; the home <-> work settings become two commutes.
 func migrateV1(ctx context.Context, tx *sql.Tx) error {
-	have := map[string]bool{}
-	rows, err := tx.QueryContext(ctx, `SELECT name FROM pragma_table_info('samples')`)
+	have, err := columns(ctx, tx, "samples")
 	if err != nil {
 		return err
 	}
-	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
-			rows.Close()
-			return err
-		}
-		have[n] = true
-	}
-	rows.Close()
 	for _, col := range []string{"commute_id INTEGER", "origin TEXT", "destination TEXT"} {
 		if name, _, _ := strings.Cut(col, " "); !have[name] {
 			if _, err := tx.ExecContext(ctx, `ALTER TABLE samples ADD COLUMN `+col); err != nil {

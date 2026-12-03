@@ -200,3 +200,46 @@ document.querySelectorAll('.theme-toggle').forEach(function (b) {
 </script>
 <div id="page-end" hidden></div>
 {{end}}
+
+{{define "rw"}}
+<li>
+  <details class="rw">
+    <summary>
+      <span class="badge badge--accent">{{.Road}}</span>
+      <span class="rw__title"><b>{{.Section}}</b><span>{{with .Direction}}{{.}} · {{end}}{{.When}}</span></span>
+      {{if eq .Status "planned"}}<span class="badge badge--info">Planned</span>{{else if eq .Status "paused"}}<span class="badge">Between shifts</span>{{else if eq .Status "ended"}}<span class="badge">Ended</span>{{end}}
+      {{if .New}}<span class="badge badge--warning">New</span>{{end}}
+      {{if .OnRoute}}{{if .Delay.Known}}<span class="badge badge--{{.Delay.Severity}}" title="Average added delay, {{.Delay.Trips}} trips">{{.Delay.Avg}}</span>{{end}}{{else}}<span class="rw__meta">{{.DistanceM}} m from route</span>{{end}}
+      <span class="rw__chev">{{icon "chevron-down"}}</span>
+    </summary>
+    <div class="rw__body">
+      {{with .Clash}}<p class="rw__clash">{{icon "alert-triangle"}} {{.}}</p>{{end}}
+      {{if ge .Progress 0}}
+      <div class="rw__time">
+        <div class="rw__bar" role="progressbar" aria-valuenow="{{.Progress}}" aria-valuemin="0" aria-valuemax="100" aria-label="Time elapsed in this phase"><span style="width: {{.Progress}}%"></span></div>
+        <div class="rw__ends"><span>{{.StartFmt}}</span><span>{{.Progress}}% done</span><span>{{.EndFmt}}</span></div>
+      </div>
+      {{end}}
+      <dl class="rw__facts">
+        {{with .LengthFmt}}<div><dt>Length</dt><dd>{{.}}</dd></div>{{end}}
+        {{with .LaneFmt}}<div><dt>Lanes</dt><dd>{{.}}</dd></div>{{end}}
+        {{with .WidthFmt}}<div><dt>Narrowest</dt><dd>{{.}}</dd></div>{{end}}
+        {{if .SpeedKmh}}<div><dt>Speed limit</dt><dd>{{.SpeedKmh}} km/h</dd></div>{{end}}
+        {{if not .Daily}}{{with .StartFmt}}<div><dt>Started</dt><dd>{{.}}</dd></div>{{end}}{{with .EndFmt}}<div><dt>Phase ends</dt><dd>{{.}}</dd></div>{{end}}{{end}}
+        {{if .TotalLater}}<div><dt>Project ends</dt><dd>{{.TotalEndFmt}}</dd></div>{{end}}
+        {{if .OnRoute}}<div><dt>Delay</dt><dd>{{if .Delay.Known}}{{.Delay.Avg}} avg, {{.Delay.Max}} max<span class="help"> · slowed {{.Delay.Slowed}} of {{.Delay.Trips}} trips</span>{{else}}<span class="subtle">no trips past it yet</span>{{end}}</dd></div>
+        <div><dt>On</dt><dd>{{range $i, $c := .Commutes}}{{if $i}}, {{end}}{{$c}}{{end}}</dd></div>{{end}}
+      </dl>
+      {{if .Daily}}{{with .Next}}<div class="rw__windows"><span class="help">Coming windows</span><ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{with $.MoreWindows}}<span class="help">and {{.}} more</span>{{end}}</div>{{end}}{{end}}
+      {{if or .Where .Notes}}<ul class="rw__lines">{{with .Where}}<li>{{.}}</li>{{end}}{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}
+      <div class="rw__foot">
+        <span class="help">First seen {{.FirstSeen}}</span>
+        <span class="rw__acts">
+          <button type="button" class="btn btn--outline btn--sm" data-focus="{{.Identifier}}">{{icon "map-pin"}} Show on map</button>
+          <a class="btn btn--ghost btn--sm" href="{{.MapURL}}" target="_blank" rel="noopener">OpenStreetMap {{icon "external-link"}}</a>
+        </span>
+      </div>
+    </div>
+  </details>
+</li>
+{{end}}

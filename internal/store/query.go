@@ -13,7 +13,7 @@ import (
 
 // QueryTables are the tables API queries may read. Accounts, sessions, tokens and
 // settings (which hold the provider keys and the OIDC secret) stay out of reach.
-var QueryTables = []string{"samples", "commutes", "roadworks", "api_calls"}
+var QueryTables = []string{"samples", "commutes", "roadworks", "roadwork_routes", "slowdowns", "api_calls"}
 
 // readable also lets queries look up the schema.
 var readable = map[string]bool{"sqlite_schema": true, "sqlite_master": true}

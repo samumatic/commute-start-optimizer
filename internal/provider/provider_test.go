@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/samumatic/commute-start-optimizer/internal/geo"
 )
 
 func TestGoogleRoute(t *testing.T) {
@@ -86,12 +88,14 @@ func TestTomTomRoute(t *testing.T) {
 			io.WriteString(w, `{"results":[{"position":{"lat":52.5,"lon":13.4}}]}`)
 		case strings.HasPrefix(r.URL.Path, "/routing/1/calculateRoute/52.500000,13.400000:48.150000,11.600000/json"):
 			q := r.URL.Query()
-			if q.Get("traffic") != "true" || q.Get("departAt") == "" || q.Get("key") != "k" {
+			if q.Get("traffic") != "true" || q.Get("departAt") == "" || q.Get("key") != "k" || q.Get("sectionType") != "traffic" {
 				http.Error(w, "bad query "+r.URL.RawQuery, 400)
 				return
 			}
 			io.WriteString(w, `{"routes":[{"summary":{"lengthInMeters":99000,"travelTimeInSeconds":4000,"noTrafficTravelTimeInSeconds":3600},
-				"legs":[{"points":[{"latitude":52.5,"longitude":13.4},{"latitude":48.15,"longitude":11.6}]}]}]}`)
+				"legs":[{"points":[{"latitude":52.5,"longitude":13.4},{"latitude":50,"longitude":12},{"latitude":48.15,"longitude":11.6}]}],
+				"sections":[{"startPointIndex":0,"endPointIndex":2,"sectionType":"TRAVEL_MODE","travelMode":"car"},
+				 {"startPointIndex":1,"endPointIndex":2,"sectionType":"TRAFFIC","simpleCategory":"ROAD_WORK","effectiveSpeedInKmh":40,"delayInSeconds":250}]}]}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -107,6 +111,10 @@ func TestTomTomRoute(t *testing.T) {
 		}
 		if res.DurationS != 4000 || res.StaticDurationS != 3600 || res.DistanceM != 99000 || res.Polyline == "" {
 			t.Fatalf("got %+v", res)
+		}
+		if !res.TrafficKnown || len(res.Traffic) != 1 || res.Traffic[0].Category != "ROAD_WORK" || res.Traffic[0].DelayS != 250 ||
+			res.Traffic[0].SpeedKmh != 40 || len(geo.Decode(res.Traffic[0].Polyline)) != 2 {
+			t.Fatalf("traffic: %+v", res.Traffic)
 		}
 	}
 	if geocodes != 1 {

@@ -268,6 +268,10 @@ func (c *Collector) runOne(ctx context.Context, p provider.Provider, j Job, req 
 	} else {
 		s.DurationS, s.StaticDurationS, s.DistanceM = res.DurationS, res.StaticDurationS, res.DistanceM
 		s.Polyline, s.Raw = res.Polyline, res.Raw
+		s.TrafficKnown = res.TrafficKnown
+		for _, sd := range res.Traffic {
+			s.Traffic = append(s.Traffic, store.Slowdown{Category: sd.Category, DelayS: sd.DelayS, SpeedKmh: sd.SpeedKmh, Polyline: sd.Polyline})
+		}
 		c.Log.Info("sample", "provider", p.Name(), "kind", j.Kind, "commute", j.Commute.Name, "slot", s.Slot,
 			"min", math.Round(float64(res.DurationS)/6)/10)
 	}
@@ -276,8 +280,28 @@ func (c *Collector) runOne(ctx context.Context, p provider.Provider, j Job, req 
 	}
 }
 
-// SweepRoadworks fetches roadworks and stores those within the radius of any route seen in the last 14 days.
+// onRoute reports whether a roadwork of the given length runs along a route for overlap metres:
+// most of it, or a long stretch of a long one.
+func onRoute(overlap, length float64) bool {
+	return overlap > 0 && (overlap >= 0.8*length || overlap >= 500)
+}
+
+// SweepRoadworks fetches roadworks and stores those within the radius of any route seen in the last 14 days,
+// and which commutes each one lies on in their driving direction.
 func (c *Collector) SweepRoadworks(ctx context.Context) {
+	byCommute, err := c.Store.CommuteRoutes(ctx, c.Now().Add(-14*24*time.Hour))
+	if err != nil {
+		c.Log.Error("roadworks: load commute routes", "err", err)
+		return
+	}
+	commuteRoutes := map[int64][][]geo.Point{}
+	for id, ps := range byCommute {
+		for _, p := range ps {
+			if pts := geo.Decode(p); len(pts) > 1 {
+				commuteRoutes[id] = append(commuteRoutes[id], pts)
+			}
+		}
+	}
 	polys, err := c.Store.RecentPolylines(ctx, c.Now().Add(-14*24*time.Hour))
 	if err != nil {
 		c.Log.Error("roadworks: load routes", "err", err)
@@ -317,7 +341,7 @@ func (c *Collector) SweepRoadworks(ctx context.Context) {
 		}()
 	}
 	wg.Wait()
-	kept, onRoads := 0, map[string]bool{}
+	kept, matched, onRoads := 0, 0, map[string]bool{}
 	for _, items := range fetched {
 		for _, it := range items {
 			d := math.Inf(1)
@@ -335,17 +359,39 @@ func (c *Collector) SweepRoadworks(ctx context.Context) {
 				DistanceM: d, LastSeen: c.Now(), Raw: it.Raw,
 			}); err != nil {
 				c.Log.Error("roadworks store", "err", err)
+				continue
+			}
+			line := roadworks.ParseDetails(it.Raw).Line
+			length := geo.Length(line)
+			overlap := map[int64]float64{}
+			for id, rs := range commuteRoutes {
+				for _, r := range rs {
+					if o := geo.Overlap(line, r, 30); onRoute(o, length) && o > overlap[id] {
+						overlap[id] = o
+					}
+				}
+			}
+			if len(overlap) > 0 {
+				matched++
+			}
+			if err := c.Store.SetRoadworkRoutes(ctx, it.Identifier, overlap); err != nil {
+				c.Log.Error("roadworks store", "err", err)
 			}
 		}
 	}
-	c.Log.Info("roadworks sweep done", "roads_checked", len(roads), "near_route", kept, "on_roads", len(onRoads))
+	c.Log.Info("roadworks sweep done", "roads_checked", len(roads), "near_route", kept, "on_route", matched, "on_roads", len(onRoads))
 }
 
 var errNoCommute = errors.New("no active commute set up")
 
 // Loop ticks once per minute until ctx is done. Route queries are skipped while
-// no API key is set or no commute is ready; the roadworks sweep still runs.
+// no API key is set or no commute is ready; the roadworks sweep still runs, daily
+// and once at start when the last one is missing.
 func (c *Collector) Loop(ctx context.Context) {
+	// Catch up on a missed sweep (the app was down at sweep time, or was just upgraded).
+	if stale, err := c.Store.RoadworksStale(ctx, c.Now()); err == nil && stale {
+		go c.SweepRoadworks(ctx)
+	}
 	last := time.Time{}
 	lastWarn := ""
 	for {

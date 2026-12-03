@@ -44,6 +44,7 @@ type settingsView struct {
 	GoogleCap   string
 	TomTomCap   string
 	Radius      string
+	Tiles       string
 
 	OIDCIssuer   string
 	OIDCClientID string
@@ -89,6 +90,7 @@ func view(saved map[string]string) *settingsView {
 	v.PredictAt, v.RoadworksAt, v.TZ = get("COMMUTE_PREDICT_AT"), get("COMMUTE_ROADWORKS_AT"), get("COMMUTE_TZ")
 	v.GoogleCap, v.TomTomCap = get("GOOGLE_DAILY_CAP"), get("TOMTOM_DAILY_CAP")
 	v.Radius = get("ROADWORKS_RADIUS_M")
+	v.Tiles = get("MAP_TILES")
 	v.OIDCIssuer, v.OIDCClientID, v.OIDCAllowed, v.OIDCName = get("OIDC_ISSUER"), get("OIDC_CLIENT_ID"), get("OIDC_ALLOWED"), get("OIDC_NAME")
 	v.PublicReport = get("PUBLIC_REPORT") == "on"
 	v.OIDCSecret = key("oidc_secret", "Client secret", "OIDC_CLIENT_SECRET", "Leave empty for a public client.")
@@ -133,6 +135,7 @@ var fieldOf = map[string]string{
 	"COMMUTE_STEP": "step", "COMMUTE_PREDICT_AT": "predict_at",
 	"COMMUTE_ROADWORKS_AT": "roadworks_at", "COMMUTE_TZ": "tz", "GOOGLE_DAILY_CAP": "google_cap",
 	"TOMTOM_DAILY_CAP": "tomtom_cap", "ROADWORKS_RADIUS_M": "radius",
+	"MAP_TILES": "tiles",
 }
 
 func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
@@ -162,6 +165,11 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 	set("GOOGLE_DAILY_CAP", f("google_cap"))
 	set("TOMTOM_DAILY_CAP", f("tomtom_cap"))
 	set("ROADWORKS_RADIUS_M", f("radius"))
+	if v := f("tiles"); v != "" {
+		set("MAP_TILES", v)
+	} else {
+		set("MAP_TILES", config.Fallback("MAP_TILES"))
+	}
 	set("OIDC_ISSUER", strings.TrimRight(f("oidc_issuer"), "/"))
 	set("OIDC_CLIENT_ID", f("oidc_client_id"))
 	set("OIDC_ALLOWED", f("oidc_allowed"))

@@ -3,56 +3,128 @@
 <head>
 <title>Roadworks · Commute</title>
 {{template "head"}}
+<link rel="stylesheet" href="static/leaflet/leaflet.css">
+<script src="static/leaflet/leaflet.js" defer></script>
 </head>
 <body>
 {{template "top" .}}
   <div class="page-head">
     <div>
       <h1>Roadworks</h1>
-      <p>Active Autobahn roadworks within {{.Radius}} m of your route. Every Autobahn is checked once a day, so there is nothing to configure.</p>
+      <p>Autobahn roadworks on your routes, in your driving direction: when they run, and how much they slow you down. Every Autobahn is checked once a day.</p>
     </div>
   </div>
 
-  {{if .Items}}
-  <div class="grid grid--stats grid--3">
-    <div class="card stat"><div class="stat__title"><span class="stat__icon">{{icon "barrier-block"}}</span>Active near the route</div><div class="stat__value" data-count>{{len .Items}}</div></div>
-    <div class="card stat"><div class="stat__title"><span class="stat__icon">{{icon "alert-triangle"}}</span>New this week</div><div class="stat__value" data-count>{{.NewWorks}}</div></div>
-    <div class="card stat"><div class="stat__title"><span class="stat__icon">{{icon "route"}}</span>Autobahns affected</div><div class="stat__value">{{range $i, $r := .Roads}}{{if $i}}, {{end}}{{$r}}{{end}}</div></div>
+  {{if or .OnRoute .Planned .Nearby}}
+  <div class="grid grid--stats">
+    <div class="card stat"><div class="stat__title"><span class="stat__icon">{{icon "barrier-block"}}</span>On your routes</div><div class="stat__value" data-count>{{len .OnRoute}}</div>
+      <div class="stat__desc">in place now or between shifts</div></div>
+    <div class="card stat"><div class="stat__title"><span class="stat__icon">{{icon "calendar-stats"}}</span>Planned</div><div class="stat__value" data-count>{{len .Planned}}</div>
+      <div class="stat__desc">announced, not started</div></div>
+    <div class="card stat"><div class="stat__title"><span class="stat__icon">{{icon "clock"}}</span>Added per trip</div>
+      {{if .Summaries}}<div class="stat__value">{{(index .Summaries 0).Avg}}</div>
+      <div class="stat__desc">{{range $i, $s := .Summaries}}{{if $i}} · {{end}}{{$s.Commute}} {{$s.Avg}}{{end}}</div>
+      {{else}}<div class="stat__value subtle">–</div><div class="stat__desc">{{if .Measured}}no trips past roadworks yet{{else}}measured from TomTom trips{{end}}</div>{{end}}</div>
+    <div class="card stat"><div class="stat__title"><span class="stat__icon">{{icon "flag"}}</span>Ends next</div>
+      {{with .Ending}}<div class="stat__value rw-stat-small">{{.EndFmt}}</div><div class="stat__desc">{{.Road}} · {{.Section}}</div>
+      {{else}}<div class="stat__value subtle">–</div><div class="stat__desc">no end date published</div>{{end}}</div>
   </div>
 
   <section class="card">
-    <div class="card__head"><div><h3>Active in the last 48 hours</h3><p>Open an entry for details. Source: Autobahn GmbH open data.</p></div></div>
-    <ul class="rw-list">
-      {{range .Items}}
-      <li>
-        <details class="rw">
-          <summary>
-            <span class="badge badge--accent">{{.Road}}</span>
-            <span class="rw__title"><b>{{.Title}}</b>{{if .Subtitle}}<span>{{.Subtitle}}</span>{{end}}</span>
-            {{if .New}}<span class="badge badge--warning">New</span>{{end}}
-            <span class="rw__meta">{{.DistanceM}} m from route</span>
-            <span class="rw__chev">{{icon "chevron-down"}}</span>
-          </summary>
-          <div class="rw__body">
-            {{with .Lines}}<ul class="rw__lines">{{range .}}<li>{{.}}</li>{{end}}</ul>{{else}}<p class="subtle">No further details published.</p>{{end}}
-            <div class="rw__foot">
-              <span class="help">First seen {{.FirstSeen}}</span>
-              <a class="btn btn--outline btn--sm" href="{{.MapURL}}" target="_blank" rel="noopener">{{icon "map-pin"}} Show on map</a>
-            </div>
-          </div>
-        </details>
-      </li>
-      {{end}}
-    </ul>
+    <div class="card__head"><div><h3>Map</h3><p>Your routes and the roadworks on them. Click a roadwork for details.</p></div>
+      <ul class="rw-legend">
+        <li><i class="rw-key rw-key--route"></i>Route</li>
+        <li><i class="rw-key rw-key--danger"></i>+3 min or more</li>
+        <li><i class="rw-key rw-key--warning"></i>+½ to 3 min</li>
+        <li><i class="rw-key rw-key--ok"></i>less, or not measured</li>
+        <li><i class="rw-key rw-key--planned"></i>Planned</li>
+      </ul>
+    </div>
+    <div class="rw-map" id="rw-map" data-tiles="{{.Tiles}}" role="region" aria-label="Map of routes and roadworks"></div>
+    <script type="application/json" id="rw-data">{{.Map}}</script>
   </section>
+
+  {{if .OnRoute}}
+  <section class="card">
+    <div class="card__head"><div><h3>On your routes</h3><p>Sorted by the delay they added over the last {{.DelayDays}} days. Source: Autobahn GmbH open data, delays from TomTom.</p></div></div>
+    <ul class="rw-list">{{range .OnRoute}}{{template "rw" .}}{{end}}</ul>
+  </section>
+  {{end}}
+
+  {{if .Planned}}
+  <section class="card">
+    <div class="card__head"><div><h3>Planned on your routes</h3><p>Announced roadworks that have not started yet.</p></div></div>
+    <ul class="rw-list">{{range .Planned}}{{template "rw" .}}{{end}}</ul>
+  </section>
+  {{end}}
+
+  {{if .Nearby}}
+  <section class="card">
+    <details class="rw-more">
+      <summary><span><b>Nearby, not on your route</b><span class="help">{{len .Nearby}} within {{.Radius}} m: the other carriageway, ramps or crossing roads</span></span><span class="rw__chev">{{icon "chevron-down"}}</span></summary>
+      <ul class="rw-list">{{range .Nearby}}{{template "rw" .}}{{end}}</ul>
+    </details>
+  </section>
+  {{end}}
+
   {{else}}
   <section class="card">
     <div class="empty"><span class="empty__icon">{{icon "barrier-block"}}</span>
-      {{if .Swept}}<b>No roadworks near your route</b><span>Nothing active within {{.Radius}} m right now. The next check runs tonight.</span>
+      {{if .Swept}}<b>No roadworks near your route</b><span>Nothing within {{.Radius}} m right now. The next check runs tonight.</span>
       {{else}}<b>No route known yet</b><span>Roadworks are matched against the routes the app has queried. They show up here after the first commute window has been sampled.</span>{{end}}
     </div>
   </section>
   {{end}}
 {{template "bottom" .}}
+<script>
+(() => {
+  const el = document.getElementById('rw-map');
+  if (!el) return;
+  const data = JSON.parse(document.getElementById('rw-data').textContent);
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  let map, layers = {};
+  const color = w => w.status === 'planned' ? css('--color-fg-subtle')
+    : w.sev === 'danger' ? css('--color-danger-solid') || '#e5484d'
+    : w.sev === 'warning' ? css('--color-warning-solid') || '#f5a524'
+    : css('--color-success-solid') || '#30a46c';
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  function init() {
+    if (map || !window.L) return;
+    map = L.map(el, { scrollWheelZoom: false, zoomSnap: 0.25 });
+    L.tileLayer(el.dataset.tiles, { maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
+    const bounds = L.latLngBounds([]);
+    for (const r of data.routes) {
+      const pl = L.polyline(r.line, { color: css('--color-info-solid') || '#3e63dd', weight: 5, opacity: .45 }).addTo(map);
+      pl.bindTooltip(esc(r.name), { sticky: true });
+      bounds.extend(pl.getBounds());
+    }
+    for (const w of data.works) {
+      const style = w.near ? { color: css('--color-fg-subtle'), weight: 3, opacity: .5 }
+        : { color: color(w), weight: 8, opacity: .95, dashArray: w.status === 'planned' ? '6 6' : null, lineCap: 'butt' };
+      const layer = w.line.length > 1 ? L.polyline(w.line, style) : L.circleMarker(w.line[0], { ...style, radius: 6 });
+      layer.bindPopup('<b>' + esc(w.title) + '</b><br>' + esc(w.when) + (w.delay ? '<br>Average delay ' + esc(w.delay) : ''));
+      layer.addTo(map);
+      if (!w.near) bounds.extend(layer.getBounds ? layer.getBounds() : layer.getLatLng());
+      layers[w.id] = layer;
+    }
+    if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24] });
+    else map.setView([51.2, 10.4], 6);
+    el.addEventListener('focusin', () => map.scrollWheelZoom.enable());
+    el.addEventListener('mouseenter', () => setTimeout(() => map.scrollWheelZoom.enable(), 400));
+    el.addEventListener('mouseleave', () => map.scrollWheelZoom.disable());
+  }
+  if (window.L) init(); else document.querySelector('script[src$="leaflet.js"]').addEventListener('load', init);
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-focus]');
+    if (!b || !map) return;
+    const layer = layers[b.dataset.focus];
+    if (!layer) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (layer.getBounds) map.fitBounds(layer.getBounds(), { maxZoom: 15, padding: [60, 60] });
+    else map.setView(layer.getLatLng(), 15);
+    layer.openPopup();
+  });
+})();
+</script>
 </body>
 </html>
