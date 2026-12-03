@@ -132,7 +132,7 @@ func (s *Server) commuteGet(w http.ResponseWriter, r *http.Request) {
 	ctx, cfg := r.Context(), s.Live.Get()
 	q := r.URL.Query()
 	if id, err := strconv.ParseInt(q.Get("id"), 10, 64); err == nil {
-		c, err := s.Store.Commute(ctx, id)
+		c, err := s.Store.CommuteOf(ctx, uid(r), id)
 		if errors.Is(err, store.ErrNoCommute) {
 			http.Redirect(w, r, "commutes", http.StatusSeeOther)
 			return
@@ -148,7 +148,7 @@ func (s *Server) commuteGet(w http.ResponseWriter, r *http.Request) {
 	c := newCommute()
 	from := ""
 	if id, err := strconv.ParseInt(q.Get("reverse"), 10, 64); err == nil {
-		if o, err := s.Store.Commute(ctx, id); err == nil {
+		if o, err := s.Store.CommuteOf(ctx, uid(r), id); err == nil {
 			c = o
 			c.ID, c.HasTarget, c.Name = 0, false, ""
 			c.Origin, c.Destination = o.Destination, o.Origin
@@ -175,9 +175,9 @@ func (s *Server) commutePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
-	cur := store.Commute{}
+	cur := store.Commute{UserID: uid(r)}
 	if id, err := strconv.ParseInt(f("id"), 10, 64); err == nil && id != 0 {
-		c, err := s.Store.Commute(ctx, id)
+		c, err := s.Store.CommuteOf(ctx, uid(r), id)
 		if err != nil {
 			http.Redirect(w, r, "commutes", http.StatusSeeOther)
 			return
@@ -275,7 +275,7 @@ func (s *Server) commutePost(w http.ResponseWriter, r *http.Request) {
 	for _, n := range notes {
 		q.Add("note", n)
 	}
-	if r.PostFormValue("guide") == "1" && s.setupStep(r.Context()) == stepDone {
+	if u, _ := me(r); r.PostFormValue("guide") == "1" && s.setupStep(r.Context(), u) == stepDone {
 		http.Redirect(w, r, "setup#done", http.StatusSeeOther) // back to the guide's last step
 		return
 	}
@@ -288,9 +288,9 @@ func (s *Server) commuteDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad id", http.StatusBadRequest)
 		return
 	}
-	c, err := s.Store.Commute(r.Context(), id)
+	c, err := s.Store.CommuteOf(r.Context(), uid(r), id)
 	if err == nil {
-		err = s.Store.DeleteCommute(r.Context(), id)
+		err = s.Store.DeleteCommute(r.Context(), uid(r), id)
 	}
 	if err != nil && !errors.Is(err, store.ErrNoCommute) {
 		slog.Error("delete commute", "err", err)
@@ -333,11 +333,18 @@ type commutesView struct {
 	HasReverse bool // the saved commute already has a return trip
 	Notes      []string
 	Deleted    string
+	Shared     bool // other accounts' commutes count against the same caps
 }
 
 func (s *Server) commutesGet(w http.ResponseWriter, r *http.Request) {
 	ctx, cfg := r.Context(), s.Live.Get()
-	cs, err := s.Store.Commutes(ctx)
+	cs, err := s.Store.CommutesOf(ctx, uid(r))
+	if err != nil {
+		slog.Error("commutes", "err", err)
+		http.Error(w, "loading commutes failed", http.StatusInternalServerError)
+		return
+	}
+	all, err := s.Store.Commutes(ctx) // the request caps are shared by everyone's commutes
 	if err != nil {
 		slog.Error("commutes", "err", err)
 		http.Error(w, "loading commutes failed", http.StatusInternalServerError)
@@ -368,7 +375,8 @@ func (s *Server) commutesGet(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	for _, b := range collector.Budgets(cfg, cs) {
+	v.Shared = len(all) > len(cs)
+	for _, b := range collector.Budgets(cfg, all) {
 		bv := budgetView{Budget: b}
 		for wd := time.Monday; wd <= time.Saturday+1; wd++ {
 			d := wd % 7

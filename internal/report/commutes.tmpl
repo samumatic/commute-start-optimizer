@@ -18,9 +18,9 @@
   <div class="alert alert--success" role="status">{{icon "circle-check"}}<div><b>{{if $.SavedNew}}Added {{.Name}}.{{else}}Saved {{.Name}}.{{end}}</b>{{range $.Notes}}{{.}}<br>{{end}}
     {{if and $.SavedNew (not $.HasReverse)}}<p style="margin:8px 0 0"><a class="btn btn--outline btn--sm" href="commute?reverse={{.ID}}">{{icon "arrows-up-down"}} Add the return trip</a></p>{{end}}</div></div>
   {{end}}
-  {{with .Deleted}}<div class="alert alert--success" role="status">{{icon "circle-check"}}<div><b>Deleted {{.}}.</b>Its samples stay in the database and the CSV export.</div></div>{{end}}
+  {{with .Deleted}}<div class="alert alert--success" role="status">{{icon "circle-check"}}<div><b>Deleted {{.}}</b> and its samples.</div></div>{{end}}
   {{if .NoKey}}
-  <div class="alert alert--warning" role="status">{{icon "key"}}<div><b>Nothing is sampled until an API key is set</b><a href="settings#keys">Add a Google or TomTom key in settings</a>. It also turns on the address search.</div></div>
+  <div class="alert alert--warning" role="status">{{icon "key"}}<div><b>Nothing is sampled until an API key is set</b>{{if .Admin}}<a href="settings#keys">Add a Google or TomTom key in settings</a>. It also turns on the address search.{{else}}An admin of this app needs to add a Google or TomTom key.{{end}}</div></div>
   {{end}}
 
   {{if .Rows}}
@@ -52,7 +52,7 @@
 
   <h2 class="section-title" id="budget">Request budget</h2>
   <section class="card">
-    <div class="card__head"><div><h3>Projected requests per day</h3><p>All active commutes together, sampled every {{.Step}} minutes: a live request per departure slot plus the daily forecast. <a href="settings#keys">Change the caps</a></p></div></div>
+    <div class="card__head"><div><h3>Projected requests per day</h3><p>All active commutes{{if .Shared}} of everyone on this app{{end}} together, sampled every {{.Step}} minutes: a live request per departure slot plus the daily forecast.{{if .Admin}} <a href="settings#keys">Change the caps</a>{{end}}</p></div></div>
     {{range .Budgets}}
     <div class="budget">
       <div class="budget__head"><b>{{.Provider}}</b><span class="{{if .Over}}err{{else}}help{{end}}">{{.Peak}} of {{.Cap}} on the busiest day</span></div>
@@ -63,7 +63,7 @@
       {{if .Over}}<p class="err">Over the cap: once it is used up, the rest of that day's slots are skipped. Raise the cap, sample less often, narrow a window or ask only one provider for some commutes.</p>{{end}}
     </div>
     {{else}}
-    <div class="empty"><span class="empty__icon">{{icon "key"}}</span><b>No provider yet</b><span>Add an API key in <a href="settings#keys">settings</a> to see the budget.</span></div>
+    <div class="empty"><span class="empty__icon">{{icon "key"}}</span><b>No provider yet</b><span>{{if .Admin}}Add an API key in <a href="settings#keys">settings</a> to see the budget.{{else}}An admin needs to add an API key first.{{end}}</span></div>
     {{end}}
   </section>
 {{template "bottom" .}}

@@ -32,13 +32,18 @@
       <a class="side__subitem" href="./{{.Here}}#trends" data-spy="trends">Trends</a>
     </nav>
     <a class="side__item" href="roadworks"{{if eq .Active "roadworks"}} aria-current="page"{{end}}>{{icon "barrier-block"}} Roadworks{{with .NewWorks}} <span class="badge badge--warning">{{.}} new</span>{{end}}</a>
-    <div class="side__label side__label--divided">Admin</div>
+    {{if .User}}
     <a class="side__item" href="commutes"{{if eq .Active "commutes"}} aria-current="page"{{end}}>{{icon "route"}} Commutes</a>
+    {{end}}
+    {{if .Admin}}
+    <div class="side__label side__label--divided">Admin</div>
+    <a class="side__item" href="users"{{if eq .Active "users"}} aria-current="page"{{end}}>{{icon "users"}} Users</a>
     <a class="side__item" href="settings"{{if eq .Active "settings"}} aria-current="page"{{end}}>{{icon "settings"}} Settings</a>
+    {{end}}
     <div class="side__spacer"></div>
     {{if .User}}
     <form method="post" action="logout" class="side__user">
-      <a class="side__me" href="settings#profile" title="Change your display name">
+      <a class="side__me" href="profile"{{if eq .Active "profile"}} aria-current="page"{{end}} title="Your profile">
         <span class="avatar" aria-hidden="true">{{.Initials}}</span>
         <span class="side__who"><b>{{.Who}}</b><span>{{.User}}</span></span>
       </a>
@@ -52,7 +57,7 @@
   <div class="main">
     <header class="topbar">
       <label for="nav" class="btn btn--ghost btn--icon nav-toggle" aria-label="Open navigation">{{icon "layout-dashboard"}}</label>
-      <div class="topbar__title">{{icon "route"}} {{if eq .Active "settings"}}Settings{{else if eq .Active "commutes"}}Commutes{{else if eq .Active "roadworks"}}Roadworks{{else if eq .Active "setup"}}Getting started{{else}}Commute report{{end}}</div>
+      <div class="topbar__title">{{icon "route"}} {{if eq .Active "settings"}}Settings{{else if eq .Active "profile"}}Profile{{else if eq .Active "users"}}Users{{else if eq .Active "commutes"}}Commutes{{else if eq .Active "roadworks"}}Roadworks{{else if eq .Active "setup"}}Getting started{{else}}Commute report{{end}}</div>
       <div class="topbar__right">
         {{block "actions" .}}{{end}}
         <button type="button" class="btn btn--ghost btn--icon theme-toggle" aria-label="Toggle dark mode" title="Toggle dark mode"><span class="when-light">{{icon "moon"}}</span><span class="when-dark">{{icon "sun"}}</span></button>
@@ -242,4 +247,34 @@ document.querySelectorAll('.theme-toggle').forEach(function (b) {
     </div>
   </details>
 </li>
+{{end}}
+
+{{define "tabs-script"}}
+<script>
+// Section tabs for pages whose sections each have their own form (profile): one section at a time,
+// chosen from the list on the left. Without JavaScript all sections show, one below the other.
+(function () {
+  const root = document.querySelector('.settings'); if (!root) return;
+  const panes = [].slice.call(root.querySelectorAll('.settings__pane'));
+  const links = [].slice.call(root.querySelectorAll('.settings__nav a'));
+  root.classList.add('is-tabbed');
+  function paneFor(id) { const el = id && document.getElementById(id); return el ? el.closest('.settings__pane') : null; }
+  function show(p, animate) {
+    panes.forEach(function (x) { x.hidden = x !== p; });
+    links.forEach(function (a) { if (a.hash === '#' + p.id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    if (animate) { p.classList.remove('pane-in'); void p.offsetWidth; p.classList.add('pane-in'); }
+  }
+  const err = root.querySelector('.field--error, .err, .alert--danger');
+  show((err && err.closest('.settings__pane')) || paneFor(location.hash.slice(1)) || panes[0], false);
+  links.forEach(function (a) {
+    a.addEventListener('click', function (e) { e.preventDefault(); history.replaceState(null, '', a.hash); show(paneFor(a.hash.slice(1)), true); });
+  });
+  const toast = document.querySelector('[data-toast]');
+  if (toast) {
+    const hide = function () { toast.classList.add('is-leaving'); setTimeout(function () { toast.remove(); }, 200); };
+    toast.querySelector('[data-toast-close]').addEventListener('click', hide);
+    setTimeout(hide, 4000);
+  }
+})();
+</script>
 {{end}}

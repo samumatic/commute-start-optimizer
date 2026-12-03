@@ -30,7 +30,6 @@ type keyView struct {
 
 type settingsView struct {
 	shell
-	DisplayName string
 	Saved       bool
 	Notes       []string
 	Errors      map[string]string
@@ -53,10 +52,7 @@ type settingsView struct {
 	OIDCName     string
 	CallbackURL  string
 	PublicReport bool
-
-	Tokens   []tokenRow
-	NewToken string // shown once, right after creation
-	APIBase  string // where the API is reached, for the curl example
+	SignUp       bool
 }
 
 type tokenRow struct {
@@ -93,6 +89,7 @@ func view(saved map[string]string) *settingsView {
 	v.Tiles = get("MAP_TILES")
 	v.OIDCIssuer, v.OIDCClientID, v.OIDCAllowed, v.OIDCName = get("OIDC_ISSUER"), get("OIDC_CLIENT_ID"), get("OIDC_ALLOWED"), get("OIDC_NAME")
 	v.PublicReport = get("PUBLIC_REPORT") == "on"
+	v.SignUp = get("SIGNUP") == "on"
 	v.OIDCSecret = key("oidc_secret", "Client secret", "OIDC_CLIENT_SECRET", "Leave empty for a public client.")
 	return v
 }
@@ -109,24 +106,7 @@ func (s *Server) settingsGet(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, code int, v *settingsView) {
 	v.shell = s.frame(r, "settings")
-	if v.DisplayName == "" && v.Errors["display_name"] == "" {
-		v.DisplayName, _ = s.Store.DisplayName(r.Context(), v.User)
-	}
 	v.CallbackURL = CallbackURL(r)
-	v.APIBase = strings.TrimSuffix(v.CallbackURL, "/auth/oidc/callback") + "/api/v1"
-	v.NewToken = s.sm.PopString(r.Context(), "new_token")
-	toks, err := s.Store.Tokens(r.Context())
-	if err != nil {
-		slog.Error("tokens", "err", err)
-	}
-	loc := s.Live.Get().Location
-	for _, t := range toks {
-		row := tokenRow{ID: t.ID, Name: t.Name, Hint: t.Hint, Created: t.CreatedAt.In(loc).Format("02 Jan 2006"), LastUsed: "never"}
-		if !t.LastUsed.IsZero() {
-			row.LastUsed = t.LastUsed.In(loc).Format("02 Jan 2006 15:04")
-		}
-		v.Tokens = append(v.Tokens, row)
-	}
 	render(w, settingsPage, code, v)
 }
 
@@ -174,10 +154,12 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 	set("OIDC_CLIENT_ID", f("oidc_client_id"))
 	set("OIDC_ALLOWED", f("oidc_allowed"))
 	set("OIDC_NAME", f("oidc_name"))
-	if r.PostFormValue("public_report") != "" {
-		set("PUBLIC_REPORT", "on")
-	} else {
-		set("PUBLIC_REPORT", "off")
+	for field, key := range map[string]string{"public_report": "PUBLIC_REPORT", "signup": "SIGNUP"} {
+		if r.PostFormValue(field) != "" {
+			set(key, "on")
+		} else {
+			set(key, "off")
+		}
 	}
 	// Keys: blank keeps the current one; the remove box drops the saved one.
 	for _, k := range []struct{ field, key string }{{"google_key", "GOOGLE_MAPS_API_KEY"}, {"tomtom_key", "TOMTOM_API_KEY"}, {"oidc_secret", "OIDC_CLIENT_SECRET"}} {
@@ -189,10 +171,6 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	errs := map[string]string{}
-	displayName := f("display_name")
-	if len([]rune(displayName)) > 64 {
-		errs["display_name"] = "Keep it to 64 characters."
-	}
 	var notes []string
 
 	cfg, err := config.LoadWith(next)
@@ -221,7 +199,6 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 	if len(errs) > 0 {
 		v := view(next)
 		v.Errors = errs
-		v.DisplayName = displayName
 		s.renderSettings(w, r, http.StatusUnprocessableEntity, v)
 		return
 	}
@@ -241,16 +218,13 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Live.Set(cfg)
-	if err := s.Store.SetDisplayName(ctx, s.userOf(r), displayName); err != nil {
-		slog.Error("save display name", "err", err)
-	}
 	slog.Info("settings saved via web UI")
 	stored, _ := s.Store.Settings(ctx)
 	v := view(stored)
 	v.Saved, v.Notes = true, notes
 	if err := cfg.Validate(); err != nil {
 		v.Notes = append(v.Notes, "Route sampling stays paused: "+err.Error()+".")
-	} else if cs, _ := s.Store.Commutes(ctx); len(collector.Active(cs)) == 0 {
+	} else if cs, _ := s.Store.CommutesOf(ctx, uid(r)); len(collector.Active(cs)) == 0 {
 		v.Notes = append(v.Notes, "Next: add a commute, so there is something to sample.")
 	}
 	s.renderSettings(w, r, http.StatusOK, v)

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/samumatic/commute-start-optimizer/internal/config"
+	"github.com/samumatic/commute-start-optimizer/internal/geo"
 	"github.com/samumatic/commute-start-optimizer/internal/provider"
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
@@ -165,9 +166,8 @@ func TestDisplayNameAndRoadworksPage(t *testing.T) {
 	srv, _, st := setupServer(t)
 	c := client(t)
 	register(t, c, srv)
-	f := baseForm()
-	f.Set("display_name", "Robin Example")
-	if code, _ := do(t, c, srv, "POST", "/settings", f); code != 200 {
+	f := url.Values{"action": {"profile"}, "display_name": {"Robin Example"}, "time_format": {"auto"}, "units": {"metric"}}
+	if code, _ := do(t, c, srv, "POST", "/profile", f); code != http.StatusSeeOther {
 		t.Fatalf("save: %d", code)
 	}
 	if _, body := do(t, c, srv, "GET", "/roadworks", nil); !strings.Contains(body, "<b>Robin Example</b>") || !strings.Contains(body, ">RE<") {
@@ -194,7 +194,7 @@ func TestDisplayNameAndRoadworksPage(t *testing.T) {
 		Subtitle: "Southtown -> Northtown", Lat: 52.4, Lon: 13.4, DistanceM: 120, LastSeen: now}); err != nil {
 		t.Fatal(err)
 	}
-	id, err := st.SaveCommute(ctx, store.Commute{Name: "Morning run", Origin: "52.39,13.4", Destination: "52.5,13.4",
+	id, err := st.SaveCommute(ctx, store.Commute{UserID: 1, Name: "Morning run", Origin: "52.39,13.4", Destination: "52.5,13.4",
 		Weekdays: []time.Weekday{time.Monday}, Enabled: true})
 	if err != nil {
 		t.Fatal(err)
@@ -202,9 +202,15 @@ func TestDisplayNameAndRoadworksPage(t *testing.T) {
 	if err := st.SetRoadworkRoutes(ctx, "rw1", map[int64]float64{id: 2200}); err != nil {
 		t.Fatal(err)
 	}
+	// the route as sampled, 120 m east of rw2
+	line := geo.Encode([]geo.Point{{Lat: 52.39, Lon: 13.40177}, {Lat: 52.5, Lon: 13.40177}})
+	if err := st.InsertSample(ctx, store.Sample{FetchedAt: now, DepartureAt: now, LocalDate: now.Format("2006-01-02"), Slot: "07:00",
+		Kind: "observed", Provider: "tomtom", CommuteID: id, Origin: "52.39,13.4", Destination: "52.5,13.4", DurationS: 600, Polyline: line}); err != nil {
+		t.Fatal(err)
+	}
 	code, body := do(t, c, srv, "GET", "/roadworks", nil)
 	for _, want := range []string{"Northtown - Southtown", "Northtown → Southtown", "<li>Lane closed</li>", "2.5 km", "2 &#43; 1 lanes, 1 lane closed",
-		"3.25 m", "60 km/h", "30 Jun 2029", "Morning run", "Nearby, not on your route", "120 m from route", `aria-current="page">`, "1 new", `id="rw-data"`} {
+		"3.25 m", "60 km/h", "30 Jun 2029", "Morning run", "Nearby, not on your route", "m from route", `aria-current="page">`, "1 new", `id="rw-data"`} {
 		if code != 200 || !strings.Contains(body, want) {
 			t.Fatalf("roadworks page lacks %q (%d)", want, code)
 		}

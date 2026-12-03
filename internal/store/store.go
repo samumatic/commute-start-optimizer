@@ -48,7 +48,17 @@ CREATE TABLE IF NOT EXISTS commutes (
 	target_arrival    TEXT    NOT NULL DEFAULT '', -- HH:MM or empty
 	provider          TEXT    NOT NULL DEFAULT '', -- google | tomtom | empty = every configured one
 	enabled           INTEGER NOT NULL DEFAULT 1,
-	position          INTEGER NOT NULL DEFAULT 0
+	position          INTEGER NOT NULL DEFAULT 0,
+	user_id           INTEGER           -- owner
+);
+
+-- per-weekday departure window and arrival target of a commute with "different times per day"
+CREATE TABLE IF NOT EXISTS commute_days (
+	commute_id       INTEGER NOT NULL,
+	weekday          INTEGER NOT NULL, -- 0=Sun .. 6=Sat
+	departure_window TEXT    NOT NULL,
+	target_arrival   TEXT    NOT NULL DEFAULT '',
+	PRIMARY KEY(commute_id, weekday)
 );
 
 CREATE TABLE IF NOT EXISTS api_calls (
@@ -100,14 +110,13 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS users (
 	id            INTEGER PRIMARY KEY,
 	username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
-	password_hash TEXT NOT NULL, -- bcrypt
-	created_at    TEXT NOT NULL
-);
-
--- how a signed-in user (local or single sign-on) is shown in the app
-CREATE TABLE IF NOT EXISTS profiles (
-	user         TEXT PRIMARY KEY,
-	display_name TEXT NOT NULL
+	password_hash TEXT NOT NULL, -- bcrypt; empty for a single sign-on account without password
+	created_at    TEXT NOT NULL,
+	role          TEXT NOT NULL DEFAULT 'user', -- admin | user
+	display_name  TEXT NOT NULL DEFAULT '',
+	sso           TEXT UNIQUE,                  -- single sign-on identity linked to the account
+	time_format   TEXT NOT NULL DEFAULT 'auto', -- auto | 24 | 12
+	units         TEXT NOT NULL DEFAULT 'metric' -- metric | imperial
 );
 
 -- web sessions, managed by alexedwards/scs (sqlite3store layout)
@@ -125,7 +134,8 @@ CREATE TABLE IF NOT EXISTS api_tokens (
 	hash       TEXT NOT NULL UNIQUE, -- hex SHA-256 of the token
 	hint       TEXT NOT NULL,        -- last characters, to tell tokens apart
 	created_at TEXT NOT NULL,        -- UTC RFC3339
-	last_used  TEXT                  -- UTC RFC3339
+	last_used  TEXT,                 -- UTC RFC3339
+	user_id    INTEGER               -- owner; the token reads only their data
 );
 `
 
@@ -383,11 +393,11 @@ func (s *Store) Roadworks(ctx context.Context, since time.Time) ([]Roadwork, err
 }
 
 // ExportRows streams all samples without raw bodies or addresses.
-func (s *Store) ExportRows(ctx context.Context, fn func(rec []string) error) error {
+func (s *Store) ExportRows(ctx context.Context, uid int64, fn func(rec []string) error) error {
 	rows, err := s.db.QueryContext(ctx, `SELECT s.fetched_at, s.departure_at, s.local_date, s.weekday, s.slot, s.kind,
 		COALESCE(s.commute_id,''), COALESCE(c.name,''), s.provider, COALESCE(s.duration_s,''),
 		COALESCE(s.static_duration_s,''), COALESCE(s.distance_m,''), COALESCE(s.error,'')
-		FROM samples s LEFT JOIN commutes c ON c.id = s.commute_id ORDER BY s.id`)
+		FROM samples s JOIN commutes c ON c.id = s.commute_id WHERE c.user_id = ? ORDER BY s.id`, uid)
 	if err != nil {
 		return err
 	}
@@ -451,74 +461,13 @@ func (s *Store) SaveSettings(ctx context.Context, kv map[string]string) error {
 	return tx.Commit()
 }
 
-var ErrUserExists = errors.New("an account already exists")
-
-// UserCount is the number of accounts; zero means first start.
-func (s *Store) UserCount(ctx context.Context) (int, error) {
-	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&n)
-	return n, err
-}
-
-// CreateFirstUser adds the admin account, but only while no account exists.
-func (s *Store) CreateFirstUser(ctx context.Context, username, hash string) (int64, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
-	var n int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&n); err != nil {
-		return 0, err
-	}
-	if n > 0 {
-		return 0, ErrUserExists
-	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO users(username, password_hash, created_at) VALUES (?,?,?)`,
-		username, hash, time.Now().UTC().Format(time.RFC3339))
-	if err != nil {
-		return 0, err
-	}
-	id, _ := res.LastInsertId()
-	return id, tx.Commit()
-}
-
-// UserByName returns the id and password hash; sql.ErrNoRows if unknown.
-func (s *Store) UserByName(ctx context.Context, username string) (int64, string, error) {
-	var id int64
-	var hash string
-	err := s.db.QueryRowContext(ctx, `SELECT id, password_hash FROM users WHERE username=?`, username).Scan(&id, &hash)
-	return id, hash, err
-}
-
-// DisplayName is the name the user picked to be shown in the app; "" if none yet.
-func (s *Store) DisplayName(ctx context.Context, user string) (string, error) {
-	var name string
-	err := s.db.QueryRowContext(ctx, `SELECT display_name FROM profiles WHERE user=?`, user).Scan(&name)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return name, err
-}
-
-// SetDisplayName stores the name shown for user; an empty name removes it.
-func (s *Store) SetDisplayName(ctx context.Context, user, name string) error {
-	if name == "" {
-		_, err := s.db.ExecContext(ctx, `DELETE FROM profiles WHERE user=?`, user)
-		return err
-	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO profiles(user, display_name) VALUES (?,?)
-		ON CONFLICT(user) DO UPDATE SET display_name=excluded.display_name`, user, name)
-	return err
-}
-
 // NewRoadworks counts roadworks on a commute's route, still listed (last seen at or after since), that first appeared at or after newSince.
 // The first day's sweep finds everything there already, so nothing from it counts as new.
-func (s *Store) NewRoadworks(ctx context.Context, since, newSince time.Time) (int, error) {
+func (s *Store) NewRoadworks(ctx context.Context, uid int64, since, newSince time.Time) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM roadworks WHERE last_seen >= ? AND first_seen >= ?
-		AND identifier IN (SELECT identifier FROM roadwork_routes)
+		AND identifier IN (SELECT r.identifier FROM roadwork_routes r JOIN commutes c ON c.id = r.commute_id WHERE c.user_id = ?)
 		AND first_seen >= strftime('%Y-%m-%dT%H:%M:%SZ', (SELECT MIN(first_seen) FROM roadworks), '+1 day')`,
-		since.UTC().Format(time.RFC3339), newSince.UTC().Format(time.RFC3339)).Scan(&n)
+		since.UTC().Format(time.RFC3339), newSince.UTC().Format(time.RFC3339), uid).Scan(&n)
 	return n, err
 }

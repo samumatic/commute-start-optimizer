@@ -88,9 +88,9 @@ func TestRateLimitRetry(t *testing.T) {
 	if len(f.calls) != 3 {
 		t.Fatalf("calls: %d", len(f.calls))
 	}
-	res, err := st.Query(ctx, "SELECT COUNT(*), SUM(error != '') FROM samples", 10)
-	if err != nil || len(res.Rows) != 1 || res.Rows[0][0] != int64(1) || res.Rows[0][1] != int64(0) {
-		t.Fatalf("samples: %+v %v", res, err)
+	var n, errs int
+	if err := st.DB().QueryRow("SELECT COUNT(*), SUM(error != '') FROM samples").Scan(&n, &errs); err != nil || n != 1 || errs != 0 {
+		t.Fatalf("samples: %d %d %v", n, errs, err)
 	}
 	f.calls, f.limited = nil, 10 // retries run out: one stored error, no endless loop
 	c.Run(ctx, c.DayJobs(now, "predicted", cm)[1:2])

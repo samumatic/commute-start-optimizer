@@ -79,7 +79,7 @@ func TestMigrateLegacyRoute(t *testing.T) {
 		if n[w.ID] != 1 || n[h.ID] != 2 {
 			t.Fatalf("counts %v", n)
 		}
-		if _, err := st.Query(ctx, "SELECT traffic_known FROM samples", 1); err != nil { // v3
+		if _, err := st.Query(ctx, 1, "SELECT traffic_known FROM samples", 1); err != nil { // v3
 			t.Fatalf("traffic_known: %v", err)
 		}
 		saved, _ := st.Settings(ctx)
@@ -112,18 +112,95 @@ func TestFreshDatabaseHasNoCommutes(t *testing.T) {
 	if cs, _ := st.Commutes(ctx); len(cs) != 0 {
 		t.Fatalf("got %+v", cs)
 	}
-	id, err := st.SaveCommute(ctx, Commute{Name: "Football", Origin: "a", Destination: "b", Enabled: true})
+	a, b := newUser(t, st, "alice"), newUser(t, st, "bob")
+	id, err := st.SaveCommute(ctx, Commute{UserID: a, Name: "Football", Origin: "a", Destination: "b", Enabled: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := st.Commute(ctx, id)
+	c, err := st.CommuteOf(ctx, a, id)
 	if err != nil || c.Name != "Football" || c.Position != 1 {
 		t.Fatalf("%+v %v", c, err)
 	}
-	if err := st.DeleteCommute(ctx, id); err != nil {
+	if _, err := st.CommuteOf(ctx, b, id); err != ErrNoCommute {
+		t.Fatalf("bob reads alice's commute: %v", err)
+	}
+	if _, err := st.SaveCommute(ctx, Commute{ID: id, UserID: b, Name: "Taken", Origin: "a", Destination: "b"}); err == nil {
+		t.Fatal("bob saved over alice's commute")
+	}
+	if err := st.DeleteCommute(ctx, b, id); err != ErrNoCommute {
+		t.Fatalf("bob deletes alice's commute: %v", err)
+	}
+	if _, err := st.CommuteOf(ctx, a, id); err != nil {
+		t.Fatalf("bob deleted alice's commute: %v", err)
+	}
+	if err := st.DeleteCommute(ctx, a, id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Commute(ctx, id); err != ErrNoCommute {
+	if _, err := st.CommuteOf(ctx, a, id); err != ErrNoCommute {
 		t.Fatalf("after delete: %v", err)
+	}
+}
+
+// A v3 database as it ran in production: one local account, the same person signed in by single
+// sign-on (a profile row), commutes and a token owned by nobody.
+func TestMigrateV4Users(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v3.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		// back to the v3 shape
+		`DROP INDEX IF EXISTS users_sso`,
+		`DROP TABLE users`,
+		`CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+			password_hash TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`ALTER TABLE commutes DROP COLUMN user_id`, `ALTER TABLE api_tokens DROP COLUMN user_id`,
+		`DROP TABLE commute_days`,
+		`CREATE TABLE profiles (user TEXT PRIMARY KEY, display_name TEXT NOT NULL)`,
+		`PRAGMA user_version = 3`,
+		`INSERT INTO users(username, password_hash, created_at) VALUES ('admin', 'h', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO profiles VALUES ('admin', 'Pat Example'), ('pat@example.com (SSO)', 'Pat Example')`,
+		`INSERT INTO commutes(name, origin, destination, weekdays, departure_window, enabled, position)
+			VALUES ('To work', '1,1', '2,2', 'Mon', '07:00-08:00', 1, 1), ('Back', '2,2', '1,1', 'Mon', '16:00-17:00', 1, 2)`,
+		`INSERT INTO api_tokens(name, hash, hint, created_at) VALUES ('Car', 'abc', '…abcd', '2026-01-01T00:00:00Z')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	db.Close()
+
+	st, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	us, err := st.Users(ctx)
+	if err != nil || len(us) != 1 {
+		t.Fatalf("users %+v %v", us, err)
+	}
+	u := us[0]
+	if !u.Admin() || u.DisplayName != "Pat Example" || u.SSO != "pat@example.com (SSO)" || !u.HasPassword {
+		t.Fatalf("admin %+v", u)
+	}
+	var orphans int
+	if err := st.db.QueryRow(`SELECT (SELECT COUNT(*) FROM commutes WHERE COALESCE(user_id,0) != ?) +
+		(SELECT COUNT(*) FROM api_tokens WHERE COALESCE(user_id,0) != ?)`, u.ID, u.ID).Scan(&orphans); err != nil || orphans != 0 {
+		t.Fatalf("rows not owned by the admin: %d %v", orphans, err)
+	}
+	if cs, _ := st.CommutesOf(ctx, u.ID); len(cs) != 2 {
+		t.Fatalf("commutes %+v", cs)
+	}
+	var profiles int
+	st.db.QueryRow(`SELECT COUNT(*) FROM sqlite_schema WHERE name='profiles'`).Scan(&profiles)
+	if profiles != 0 {
+		t.Fatal("profiles table left")
 	}
 }

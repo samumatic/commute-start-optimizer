@@ -3,12 +3,12 @@ package report
 import (
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,8 +23,10 @@ import (
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
 
-// Auth: one local admin account (bcrypt), created on first start via /register, plus optional
-// OIDC sign-in configured on the settings page. Sessions: alexedwards/scs in SQLite.
+// Auth: accounts with a role (admin or user). The first account, created at /register on a fresh
+// install, is the admin; later accounts come from the admin's user page, from /register while
+// sign-up is on, or from single sign-on (OIDC, set up on the settings page) for people on its
+// allow list. Passwords: bcrypt. Sessions: alexedwards/scs in SQLite, holding the account id.
 // OIDC: coreos/go-oidc + golang.org/x/oauth2 (state, nonce, PKCE). CSRF: http.CrossOriginProtection.
 
 const minPassword = 8
@@ -45,22 +47,79 @@ func newSessions(st *store.Store) *scs.SessionManager {
 	return sm
 }
 
-func (s *Server) userOf(r *http.Request) string { return s.sm.GetString(r.Context(), "user") }
+type userKey struct{}
 
-// signIn renews the session token (no fixation) and records the user.
-func (s *Server) signIn(r *http.Request, user string) error {
+// me is the signed-in user (by session or API token), if any.
+func me(r *http.Request) (store.User, bool) {
+	u, ok := r.Context().Value(userKey{}).(store.User)
+	return u, ok
+}
+
+func withUser(r *http.Request, u store.User) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), userKey{}, u))
+}
+
+// identify loads the session's account on every request, so a role change or a deleted account
+// takes effect at once. Sessions from before accounts had ids carry the sign-in name instead.
+func (s *Server) identify(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		uid := s.sm.GetInt64(ctx, "uid")
+		if uid == 0 {
+			if old := s.sm.GetString(ctx, "user"); old != "" {
+				uid = s.legacyUser(r, old)
+			}
+		}
+		if uid != 0 {
+			u, err := s.Store.User(ctx, uid)
+			switch {
+			case err == nil:
+				r = withUser(r, u)
+			case errors.Is(err, store.ErrNoUser):
+				s.sm.Remove(ctx, "uid")
+			default:
+				slog.Error("load user", "err", err)
+			}
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+// legacyUser maps a pre-v4 session's sign-in name ("name" or "name (SSO)") to its account.
+func (s *Server) legacyUser(r *http.Request, old string) int64 {
+	ctx := r.Context()
+	s.sm.Remove(ctx, "user")
+	var u store.User
+	var err error
+	if strings.HasSuffix(old, " (SSO)") {
+		u, err = s.Store.UserBySSO(ctx, old)
+	} else {
+		u, _, err = s.Store.UserByName(ctx, old)
+	}
+	if err != nil {
+		return 0
+	}
+	s.sm.Put(ctx, "uid", u.ID)
+	return u.ID
+}
+
+// signIn renews the session token (no fixation) and records the account.
+func (s *Server) signIn(r *http.Request, uid int64) error {
 	if err := s.sm.RenewToken(r.Context()); err != nil {
 		return err
 	}
-	s.sm.Put(r.Context(), "user", user)
+	s.sm.Remove(r.Context(), "user")
+	s.sm.Put(r.Context(), "uid", uid)
 	return nil
 }
 
-// viewer guards the report: open when the public-report setting is on, otherwise like admin.
+// viewer guards the report and roadworks: open to anyone when the public-report setting is on
+// (they see the owner's commutes), otherwise like member.
 func (s *Server) viewer(h http.Handler) http.Handler {
-	gated := s.admin(h)
+	gated := s.member(h)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.Live.Get().PublicReport {
+		if _, ok := me(r); !ok && s.Live.Get().PublicReport {
+			w.Header().Set("Cache-Control", "no-store")
 			h.ServeHTTP(w, r)
 			return
 		}
@@ -68,11 +127,29 @@ func (s *Server) viewer(h http.Handler) http.Handler {
 	})
 }
 
-// admin requires a signed-in user. Before the first account exists, it sends people to /register.
-func (s *Server) admin(h http.Handler) http.Handler {
+// subject is whose data a page shows: the signed-in user's, else (public report) the owner's.
+func (s *Server) subject(r *http.Request) (int64, bool) {
+	if u, ok := me(r); ok {
+		return u.ID, true
+	}
+	o, err := s.Store.Owner(r.Context())
+	if err != nil {
+		return 0, false
+	}
+	return o.ID, false
+}
+
+// uid is the signed-in user's id; only for handlers behind member or admin.
+func uid(r *http.Request) int64 {
+	u, _ := me(r)
+	return u.ID
+}
+
+// member requires a signed-in user. Before the first account exists, it sends people to /register.
+func (s *Server) member(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if s.userOf(r) != "" {
+		if _, ok := me(r); ok {
 			h.ServeHTTP(w, r)
 			return
 		}
@@ -92,8 +169,21 @@ func (s *Server) admin(h http.Handler) http.Handler {
 	})
 }
 
+// admin requires a signed-in admin.
+func (s *Server) admin(h http.Handler) http.Handler {
+	return s.member(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, _ := me(r); !u.Admin() {
+			http.Error(w, "only an admin can open this page", http.StatusForbidden)
+			return
+		}
+		h.ServeHTTP(w, r)
+	}))
+}
+
 type authView struct {
 	Register bool
+	First    bool // the first account: the admin of a fresh install
+	SignUp   bool // the sign-in page offers "create an account"
 	Username string
 	Name     string
 	Error    string
@@ -103,26 +193,47 @@ type authView struct {
 
 func (s *Server) renderAuth(w http.ResponseWriter, code int, v authView) {
 	v.Min = minPassword
-	if cfg := s.Live.Get(); cfg.OIDCEnabled() && !v.Register {
+	cfg := s.Live.Get()
+	if cfg.OIDCEnabled() && !v.Register {
 		v.OIDC = cfg.OIDCName
 	}
+	v.SignUp = cfg.SignUp && !v.Register
 	w.Header().Set("Cache-Control", "no-store")
 	render(w, authPage, code, v)
 }
 
+// registration is whether /register may create an account now: the first one (the admin) on a
+// fresh install, later only while the admin has sign-up turned on.
+func (s *Server) registration(ctx context.Context) (open, first bool, err error) {
+	n, err := s.Store.UserCount(ctx)
+	if err != nil {
+		return false, false, err
+	}
+	if n == 0 {
+		return true, true, nil
+	}
+	return s.Live.Get().SignUp, false, nil
+}
+
 func (s *Server) registerGet(w http.ResponseWriter, r *http.Request) {
-	if n, err := s.Store.UserCount(r.Context()); err != nil || n > 0 {
+	open, first, err := s.registration(r.Context())
+	if err != nil || !open {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	s.renderAuth(w, http.StatusOK, authView{Register: true})
+	s.renderAuth(w, http.StatusOK, authView{Register: true, First: first})
 }
 
 func (s *Server) registerPost(w http.ResponseWriter, r *http.Request) {
 	user := strings.TrimSpace(r.PostFormValue("username"))
 	name := strings.TrimSpace(r.PostFormValue("name"))
 	pw, pw2 := r.PostFormValue("password"), r.PostFormValue("password2")
-	v := authView{Register: true, Username: user, Name: name}
+	open, first, err := s.registration(r.Context())
+	if err != nil || !open {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	v := authView{Register: true, First: first, Username: user, Name: name}
 	switch {
 	case len([]rune(name)) > 64:
 		v.Error = "Keep your name to 64 characters."
@@ -143,26 +254,28 @@ func (s *Server) registerPost(w http.ResponseWriter, r *http.Request) {
 		s.renderAuth(w, http.StatusUnprocessableEntity, v)
 		return
 	}
-	_, err = s.Store.CreateFirstUser(r.Context(), user, string(hash))
+	id, err := s.Store.CreateUser(r.Context(), store.User{Username: user, DisplayName: name}, string(hash), first)
 	if errors.Is(err, store.ErrUserExists) {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		if first {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		v.Error = "That user name is taken."
+		s.renderAuth(w, http.StatusUnprocessableEntity, v)
 		return
 	}
-	if err == nil {
-		err = s.Store.SetDisplayName(r.Context(), user, name)
-	}
-	if err == nil {
+	if err == nil && first {
 		s.browserTZ(r)
 	}
 	if err == nil {
-		err = s.signIn(r, user)
+		err = s.signIn(r, id)
 	}
 	if err != nil {
 		slog.Error("register", "err", err)
 		http.Error(w, "register failed", http.StatusInternalServerError)
 		return
 	}
-	slog.Info("admin account created", "user", user)
+	slog.Info("account created", "user", user, "admin", first)
 	http.Redirect(w, r, "/setup", http.StatusSeeOther)
 }
 
@@ -190,8 +303,8 @@ func (s *Server) loginGet(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/register", http.StatusSeeOther)
 		return
 	}
-	if s.userOf(r) != "" {
-		http.Redirect(w, r, s.landing(r.Context()), http.StatusSeeOther)
+	if u, ok := me(r); ok {
+		http.Redirect(w, r, s.landing(r.Context(), u), http.StatusSeeOther)
 		return
 	}
 	v := authView{}
@@ -204,8 +317,8 @@ func (s *Server) loginGet(w http.ResponseWriter, r *http.Request) {
 func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 	user := strings.TrimSpace(r.PostFormValue("username"))
 	pw := r.PostFormValue("password")
-	_, hash, err := s.Store.UserByName(r.Context(), user)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	u, hash, err := s.Store.UserByName(r.Context(), user)
+	if err != nil && !errors.Is(err, store.ErrNoUser) {
 		slog.Error("login", "err", err)
 		http.Error(w, "login failed", http.StatusInternalServerError)
 		return
@@ -220,17 +333,17 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 		s.renderAuth(w, http.StatusUnauthorized, authView{Username: user, Error: "Wrong user name or password."})
 		return
 	}
-	if err := s.signIn(r, user); err != nil {
+	if err := s.signIn(r, u.ID); err != nil {
 		slog.Error("login session", "err", err)
 		http.Error(w, "login failed", http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, s.landing(r.Context()), http.StatusSeeOther)
+	http.Redirect(w, r, s.landing(r.Context(), u), http.StatusSeeOther)
 }
 
 // landing is where a fresh sign-in goes: the setup guide until it is done, then the report.
-func (s *Server) landing(ctx context.Context) string {
-	if s.setupStep(ctx) != stepDone {
+func (s *Server) landing(ctx context.Context, u store.User) string {
+	if s.setupStep(ctx, u) != stepDone {
 		return "/setup"
 	}
 	return "/"
@@ -395,24 +508,54 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		fail("Your account isn't on this app's allow list.", errors.New("not allowed: "+c.Email+" / "+c.PreferredUsername))
 		return
 	}
-	name := c.PreferredUsername
-	if name == "" {
-		name = c.Email
-	}
-	if name == "" {
-		name = idt.Subject
-	}
-	user := name + " (SSO)"
-	if err := s.signIn(r, user); err != nil {
+	u, err := s.ssoAccount(ctx, cfg.OIDCIssuer, idt.Subject, c)
+	if err != nil {
 		fail("Single sign-on failed.", err)
 		return
 	}
-	// First SSO sign-in: show the provider's full name instead of an email or login.
-	if cur, err := s.Store.DisplayName(ctx, user); err == nil && cur == "" && strings.TrimSpace(c.Name) != "" {
-		if err := s.Store.SetDisplayName(ctx, user, strings.TrimSpace(c.Name)); err != nil {
-			slog.Error("display name", "err", err)
-		}
+	if err := s.signIn(r, u.ID); err != nil {
+		fail("Single sign-on failed.", err)
+		return
 	}
+	name := u.Username
 	slog.Info("oidc login", "user", name)
-	http.Redirect(w, r, s.landing(r.Context()), http.StatusSeeOther)
+	http.Redirect(w, r, s.landing(r.Context(), u), http.StatusSeeOther)
+}
+
+// ssoKey names a single sign-on identity: issuer and subject, which the provider keeps stable.
+func ssoKey(issuer, subject string) string { return "oidc:" + issuer + "#" + subject }
+
+// ssoAccount finds the account of a single sign-on identity, or creates one. An identity is never
+// matched to an existing account by name or email, since anyone on the allow list could otherwise
+// claim the admin's user name; a person links SSO to their account from their profile instead.
+func (s *Server) ssoAccount(ctx context.Context, issuer, subject string, c oidcClaims) (store.User, error) {
+	key := ssoKey(issuer, subject)
+	u, err := s.Store.UserBySSO(ctx, key)
+	if err == nil || !errors.Is(err, store.ErrNoUser) {
+		return u, err
+	}
+	login := c.PreferredUsername
+	if login == "" {
+		login = c.Email
+	}
+	if login == "" {
+		login = subject
+	}
+	// Identities stored before v4 are keyed by their sign-in name; move them to issuer and subject.
+	if u, err := s.Store.UserBySSO(ctx, login+" (SSO)"); err == nil {
+		return u, s.Store.LinkSSO(ctx, u.ID, key)
+	}
+	nu := store.User{Username: login, DisplayName: strings.TrimSpace(c.Name), SSO: key, Role: store.RoleUser}
+	for i := 2; ; i++ {
+		id, err := s.Store.CreateUser(ctx, nu, "", false)
+		if errors.Is(err, store.ErrUserExists) && i < 100 {
+			nu.Username = login + "-" + strconv.Itoa(i)
+			continue
+		}
+		if err != nil {
+			return store.User{}, err
+		}
+		slog.Info("account created by single sign-on", "user", nu.Username)
+		return s.Store.User(ctx, id)
+	}
 }

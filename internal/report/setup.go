@@ -23,12 +23,14 @@ const (
 	stepDone  = "done"
 )
 
-func (s *Server) setupStep(ctx context.Context) string {
+// setupStep is how far the user got. The key step is the admin's; a user who joins an instance
+// without a key goes straight to their commute (sampling waits for the admin's key).
+func (s *Server) setupStep(ctx context.Context, u store.User) string {
 	cfg := s.Live.Get()
-	if cfg.GoogleKey == "" && cfg.TomTomKey == "" {
+	if cfg.GoogleKey == "" && cfg.TomTomKey == "" && u.Admin() {
 		return stepKey
 	}
-	cs, err := s.Store.Commutes(ctx)
+	cs, err := s.Store.CommutesOf(ctx, u.ID)
 	if err != nil {
 		slog.Error("setup: commutes", "err", err)
 		return stepDone // don't trap anyone in the guide over a read error
@@ -63,10 +65,11 @@ func (v setupView) Done(n int) bool {
 
 func (s *Server) setupView(r *http.Request) setupView {
 	cfg := s.Live.Get()
-	v := setupView{shell: s.frame(r, "setup"), Reached: s.setupStep(r.Context()), Provider: "tomtom",
+	u, _ := me(r)
+	v := setupView{shell: s.frame(r, "setup"), Reached: s.setupStep(r.Context(), u), Provider: "tomtom",
 		HasGoogle: cfg.GoogleKey != "", HasTomTom: cfg.TomTomKey != ""}
 	v.Step = v.Reached
-	if r.URL.Query().Get("step") == stepKey {
+	if r.URL.Query().Get("step") == stepKey && u.Admin() {
 		v.Step = stepKey
 	}
 	switch {

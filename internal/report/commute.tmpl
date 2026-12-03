@@ -15,7 +15,7 @@
   </div>
 
   {{if not .CanSearch}}
-  <div class="alert alert--warning" role="status">{{icon "key"}}<div><b>Add an API key first</b>Address search and sampling both need a Google or TomTom key. <a href="settings#keys">Add a key in settings</a>, then come back here. Until then you can enter coordinates as lat,lon.</div></div>
+  <div class="alert alert--warning" role="status">{{icon "key"}}<div><b>No traffic data key yet</b>Address search and sampling both need a Google or TomTom key. {{if .Admin}}<a href="settings#keys">Add a key in settings</a>, then come back here.{{else}}An admin of this app needs to add one.{{end}} Until then you can enter coordinates as lat,lon.</div></div>
   {{end}}
   {{if .Errors}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div><b>Not saved.</b>Fix the fields marked below.</div></div>{{end}}
 
@@ -91,7 +91,7 @@
       <summary>Delete this commute</summary>
       <form method="post" action="commute-delete" class="inline">
         <input type="hidden" name="id" value="{{.ID}}">
-        <span class="help">Stops sampling and removes it from the report. Its samples stay in the database and the CSV export.</span>
+        <span class="help">Stops sampling and deletes it with all its samples. To keep them, <a href="profile#data">download your data</a> first.</span>
         <button type="submit" class="btn btn--danger btn--sm">{{icon "trash"}} Delete {{.Name}}</button>
       </form>
     </details>

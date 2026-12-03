@@ -10,7 +10,7 @@
     <div class="auth__head">
       {{template "brand"}}
       <h1>{{if eq .Reached "done"}}You're all set{{else}}Welcome{{with .Who}}, {{.}}{{end}}{{end}}</h1>
-      <p>Three steps, about two minutes. You can change everything later in settings.</p>
+      <p>{{if .Admin}}Three steps, about two minutes. You can change everything later in settings.{{else}}Add the trips you want to time. The app samples them on schedule.{{end}}</p>
     </div>
 
     <ol class="stepper" aria-label="Setup steps">
@@ -56,7 +56,7 @@
         <h2>Add your first commute</h2>
         <p>Where do you start, where do you go, and when? Address search works now, so just start typing. Add more trips (the way back, football, …) any time later.</p>
       </div>
-      <p class="keystatus" data-state="ok">{{icon "circle-check"}}<span><b>{{.KeyHint}} works.</b> <a href="setup?step=key">Change</a></span></p>
+      {{if .KeyHint}}<p class="keystatus" data-state="ok">{{icon "circle-check"}}<span><b>{{.KeyHint}} works.</b>{{if .Admin}} <a href="setup?step=key">Change</a>{{end}}</span></p>{{end}}
       <div class="step__foot">
         <a class="btn btn--ghost" href="./">Skip for now</a>
         <a class="btn btn--primary" href="commute?guide=1">Add your commute {{icon "arrow-right"}}</a>

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>Users · Commute</title>
+{{template "head"}}
+</head>
+<body>
+{{template "top" .}}
+  <div class="page-head">
+    <div>
+      <h1>Users</h1>
+      <p>Everyone with an account. Each person has their own commutes, report and API tokens; you don't see theirs. Admins manage keys, settings and accounts.</p>
+    </div>
+  </div>
+
+  {{with .Done}}<div class="toast" role="status" data-toast>{{icon "circle-check"}}<div><b>{{.}}</b></div><button type="button" class="btn btn--ghost btn--icon btn--sm" data-toast-close aria-label="Dismiss">{{icon "x"}}</button></div>{{end}}
+
+  <p class="help">Sign-up is <b>{{if .SignUp}}open{{else}}closed{{end}}</b>: {{if .SignUp}}anyone who can reach this app can create an account.{{else}}only you add accounts, below.{{end}}{{if .OIDC}} People on the single sign-on allow list get an account at their first sign-in.{{end}} <a href="settings#access">Change</a></p>
+
+  <section class="card">
+    <div class="table-wrap"><table class="users">
+      <thead><tr><th>Account</th><th>Role</th><th>Sign-in</th><th>Since</th><th class="num">Actions</th></tr></thead>
+      <tbody>{{range .Users}}{{$key := printf "%d" .ID}}<tr id="u{{.ID}}">
+        <td><b>{{.Name}}</b>{{if ne .Name .Username}}<br><span class="help">{{.Username}}</span>{{end}}{{if eq .ID $.Me}} <span class="badge">you</span>{{end}}</td>
+        <td>{{if .Admin}}<span class="badge badge--accent">admin</span>{{else}}<span class="badge">user</span>{{end}}</td>
+        <td>{{if .HasPassword}}password{{end}}{{if and .HasPassword .SSO}} + {{end}}{{if .SSO}}single sign-on{{end}}</td>
+        <td>{{.CreatedAt.Format "02 Jan 2006"}}</td>
+        <td class="num">
+          <details class="menu">
+            <summary class="btn btn--outline btn--sm">Manage {{icon "chevron-down"}}</summary>
+            <div class="menu__body">
+              <form method="post" action="users#u{{.ID}}" class="stack">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <input type="hidden" name="action" value="password">
+                <input type="text" name="username" value="{{.Username}}" autocomplete="off" hidden>
+                <label for="pw{{.ID}}">New password for {{.Username}}</label>
+                <div class="inline inline--grow">
+                  <input type="password" id="pw{{.ID}}" name="password" minlength="{{$.Min}}" autocomplete="new-password" required>
+                  <button type="submit" class="btn btn--primary btn--sm">{{icon "check"}} Set</button>
+                </div>
+              </form>
+              <form method="post" action="users#u{{.ID}}" class="inline">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="btn btn--outline btn--sm" name="action" value="role">{{icon "shield-lock"}} {{if .Admin}}Make user{{else}}Make admin{{end}}</button>
+                {{if and .SSO .HasPassword}}<button type="submit" class="btn btn--outline btn--sm" name="action" value="unlink">Unlink single sign-on</button>{{end}}
+                {{if ne .ID $.Me}}<button type="submit" class="btn btn--danger btn--sm" name="action" value="delete" data-confirm="Delete {{.Username}} with all their commutes and samples? This can't be undone.">{{icon "trash"}} Delete</button>{{end}}
+              </form>
+            </div>
+          </details>
+          {{with index $.Errors $key}}<p class="err">{{.}}</p>{{end}}
+        </td>
+      </tr>{{end}}</tbody>
+    </table></div>
+  </section>
+
+  <form method="post" action="users#new" class="card" id="new" style="margin-top:16px">
+    <input type="hidden" name="action" value="create">
+    <div class="card__head"><div><h2>Add an account</h2><p>Give the person their user name and password; they can change the password on their profile.</p></div></div>
+    {{with index .Errors "create"}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div>{{.}}</div></div>{{end}}
+    <div class="form-grid">
+      <div class="field">
+        <label for="new-username">User name</label>
+        <input type="text" id="new-username" name="username" value="{{.NewUser.Username}}" maxlength="64" autocomplete="off" required>
+      </div>
+      <div class="field">
+        <label for="new-name">Name <span class="badge">optional</span></label>
+        <input type="text" id="new-name" name="name" value="{{.NewUser.Name}}" maxlength="64" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="new-password">Password</label>
+        <input type="password" id="new-password" name="password" minlength="{{.Min}}" autocomplete="new-password" required>
+      </div>
+      <div class="field">
+        <label for="new-password2">Repeat password</label>
+        <input type="password" id="new-password2" name="password2" minlength="{{.Min}}" autocomplete="new-password" required>
+      </div>
+      <div class="field">
+        <label for="new-role">Role</label>
+        <select id="new-role" name="role">
+          <option value="user"{{if ne .NewUser.Role "admin"}} selected{{end}}>User: their own commutes</option>
+          <option value="admin"{{if eq .NewUser.Role "admin"}} selected{{end}}>Admin: also keys, settings, accounts</option>
+        </select>
+      </div>
+    </div>
+    <div class="savebar"><span class="help">At least {{.Min}} characters.</span><button type="submit" class="btn btn--primary">{{icon "user-plus"}} Add account</button></div>
+  </form>
+{{template "bottom" .}}
+<script>
+document.querySelectorAll('[data-confirm]').forEach(function (b) {
+  b.addEventListener('click', function (e) { if (!confirm(b.dataset.confirm)) e.preventDefault(); });
+});
+(function () {
+  const toast = document.querySelector('[data-toast]'); if (!toast) return;
+  const hide = function () { toast.classList.add('is-leaving'); setTimeout(function () { toast.remove(); }, 200); };
+  toast.querySelector('[data-toast-close]').addEventListener('click', hide);
+  setTimeout(hide, 5000);
+})();
+// keep the row whose action failed open
+document.querySelectorAll('.users .err').forEach(function (e) { const d = e.closest('td').querySelector('details'); if (d) d.open = true; });
+</script>
+</body>
+</html>

@@ -9,8 +9,8 @@
   <div class="auth__box">
     <div class="auth__head">
       {{template "brand"}}
-      <h1>{{if .Register}}Create the admin account{{else}}Sign in to Commute{{end}}</h1>
-      <p>{{if .Register}}Step 1 of 3. Next you'll add a traffic data key and your commute. Takes about two minutes.{{else}}Departure times, trends and roadworks for your commute.{{end}}</p>
+      <h1>{{if .First}}Create the admin account{{else if .Register}}Create your account{{else}}Sign in to Commute{{end}}</h1>
+      <p>{{if .First}}Step 1 of 3. Next you'll add a traffic data key and your commute. Takes about two minutes.{{else if .Register}}Then add your commutes. Only you see them.{{else}}Departure times, trends and roadworks for your commute.{{end}}</p>
     </div>
     <div class="card">
       {{if .Error}}<div class="alert alert--danger" role="alert" style="margin-bottom:16px">{{icon "alert-triangle"}}<div>{{.Error}}</div></div>{{end}}
@@ -20,8 +20,8 @@
       {{end}}
       <form method="post" action="{{if .Register}}register{{else}}login{{end}}">
         {{if .Register}}
-        <input type="hidden" name="tz" id="tz">
-        <script>try { document.getElementById('tz').value = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}</script>
+        {{if .First}}<input type="hidden" name="tz" id="tz">{{end}}
+        <script>try { var tz = document.getElementById('tz'); if (tz) tz.value = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}</script>
         <div class="field">
           <label for="name">Your name</label>
           <input type="text" id="name" name="name" value="{{.Name}}" autocomplete="name" maxlength="64" placeholder="e.g. Alex" autofocus>
@@ -46,6 +46,8 @@
         <button type="submit" class="btn btn--primary btn--block">{{if .Register}}{{icon "user-plus"}} Create account{{else}}{{icon "login"}} Sign in{{end}}</button>
       </form>
     </div>
+    {{if .SignUp}}<p class="auth__foot">No account yet? <a href="register">Create one</a></p>{{end}}
+    {{if and .Register (not .First)}}<p class="auth__foot">Have an account? <a href="login">Sign in</a></p>{{end}}
     <p class="auth__foot">{{icon "lock"}} Sessions stay signed in for 30 days after the last visit.</p>
   </div>
 </main>

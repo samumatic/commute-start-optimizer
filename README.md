@@ -25,9 +25,11 @@ Find the best time to leave for the drives you make every week.
      commute-data:
    ```
 
-2. Open `http://localhost:8080` and create your account.
+2. Open `http://localhost:8080` and create your account. The first account is the admin.
 3. Follow the short setup. It explains how to get a free API key, checks the key, then asks for your addresses.
 
 Everything you enter stays in the SQLite file on the `/data` volume.
+
+Several people can share one instance: each has their own commutes, report and API tokens. The admin adds accounts on the Users page, or opens sign-up (off by default); single sign-on (OIDC) creates an account for each allowed person at their first sign-in.
 
 More docs can be found in [docs/](docs/).

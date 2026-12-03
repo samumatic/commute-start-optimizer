@@ -24,6 +24,44 @@ type Commute struct {
 	Provider                      string // google | tomtom | "" = every configured provider
 	Enabled                       bool
 	Position                      int
+	UserID                        int64
+	// PerDay holds each weekday's own times when they differ per day; nil = Window and Target on every day.
+	PerDay map[time.Weekday]DayTimes
+}
+
+// DayTimes is the departure window and arrival target of one weekday.
+type DayTimes struct {
+	Window    slots.Window
+	Target    slots.Clock
+	HasTarget bool
+}
+
+// On returns the times that apply on weekday d.
+func (c Commute) On(d time.Weekday) DayTimes {
+	if t, ok := c.PerDay[d]; ok {
+		return t
+	}
+	return DayTimes{c.Window, c.Target, c.HasTarget}
+}
+
+// Span is the earliest start to the latest end of the departure windows over the commute's days.
+func (c Commute) Span() slots.Window {
+	if len(c.PerDay) == 0 {
+		return c.Window
+	}
+	var out slots.Window
+	first := true
+	for _, d := range c.Weekdays {
+		w := c.On(d).Window
+		if first || w.From < out.From {
+			out.From = w.From
+		}
+		if first || w.To > out.To {
+			out.To = w.To
+		}
+		first = false
+	}
+	return out
 }
 
 // Ready reports whether the commute can be sampled (it may still be paused).
@@ -42,14 +80,14 @@ func WeekdayList(days []time.Weekday) string {
 	return strings.Join(out, ",")
 }
 
-const commuteCols = `id, name, origin, origin_label, destination, destination_label, weekdays, departure_window, target_arrival, provider, enabled, position`
+const commuteCols = `id, name, origin, origin_label, destination, destination_label, weekdays, departure_window, target_arrival, provider, enabled, position, COALESCE(user_id, 0)`
 
 func scanCommute(sc interface{ Scan(...any) error }) (Commute, error) {
 	var c Commute
 	var days, win, target string
 	var enabled int
 	if err := sc.Scan(&c.ID, &c.Name, &c.Origin, &c.OriginLabel, &c.Destination, &c.DestinationLabel,
-		&days, &win, &target, &c.Provider, &enabled, &c.Position); err != nil {
+		&days, &win, &target, &c.Provider, &enabled, &c.Position, &c.UserID); err != nil {
 		return c, err
 	}
 	c.Enabled = enabled != 0
@@ -63,32 +101,86 @@ func scanCommute(sc interface{ Scan(...any) error }) (Commute, error) {
 	return c, nil
 }
 
-// Commutes lists every commute in display order.
+// Commutes lists every commute of every user in display order (for sampling).
 func (s *Store) Commutes(ctx context.Context) ([]Commute, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+commuteCols+` FROM commutes ORDER BY position, id`)
+	return s.commutes(ctx, `SELECT `+commuteCols+` FROM commutes ORDER BY position, id`)
+}
+
+// CommutesOf lists one user's commutes in display order.
+func (s *Store) CommutesOf(ctx context.Context, uid int64) ([]Commute, error) {
+	return s.commutes(ctx, `SELECT `+commuteCols+` FROM commutes WHERE user_id=? ORDER BY position, id`, uid)
+}
+
+func (s *Store) commutes(ctx context.Context, q string, args ...any) ([]Commute, error) {
+	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []Commute
 	for rows.Next() {
 		c, err := scanCommute(rows)
 		if err != nil {
+			rows.Close()
 			return nil, err
 		}
 		out = append(out, c)
 	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if out[i].PerDay, err = s.perDay(ctx, out[i].ID); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) perDay(ctx context.Context, id int64) (map[time.Weekday]DayTimes, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT weekday, departure_window, target_arrival FROM commute_days WHERE commute_id=?`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out map[time.Weekday]DayTimes
+	for rows.Next() {
+		var d int
+		var win, target string
+		if err := rows.Scan(&d, &win, &target); err != nil {
+			return nil, err
+		}
+		var t DayTimes
+		var perr error
+		if t.Window, perr = slots.ParseWindow(win); perr != nil {
+			continue
+		}
+		if target != "" {
+			if c, err := slots.ParseClock(target); err == nil {
+				t.Target, t.HasTarget = c, true
+			}
+		}
+		if out == nil {
+			out = map[time.Weekday]DayTimes{}
+		}
+		out[time.Weekday(d)] = t
+	}
 	return out, rows.Err()
 }
 
-// ErrNoCommute is returned for an unknown commute id.
+// ErrNoCommute is returned for an unknown commute id, or one of another user.
 var ErrNoCommute = errors.New("no such commute")
 
-func (s *Store) Commute(ctx context.Context, id int64) (Commute, error) {
-	c, err := scanCommute(s.db.QueryRowContext(ctx, `SELECT `+commuteCols+` FROM commutes WHERE id=?`, id))
+// CommuteOf returns one of the user's commutes.
+func (s *Store) CommuteOf(ctx context.Context, uid, id int64) (Commute, error) {
+	c, err := scanCommute(s.db.QueryRowContext(ctx, `SELECT `+commuteCols+` FROM commutes WHERE id=? AND user_id=?`, id, uid))
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNoCommute
 	}
+	if err != nil {
+		return c, err
+	}
+	c.PerDay, err = s.perDay(ctx, c.ID)
 	return c, err
 }
 
@@ -105,32 +197,79 @@ func commuteArgs(c Commute) []any {
 		c.Window.String(), target, c.Provider, enabled}
 }
 
-// SaveCommute inserts c (ID 0, appended at the end) or updates it, and returns its id.
+// SaveCommute inserts c (ID 0, appended at the end of its owner's list) or updates it when it
+// belongs to c.UserID, and returns its id.
 func (s *Store) SaveCommute(ctx context.Context, c Commute) (int64, error) {
-	if c.ID == 0 {
-		res, err := s.db.ExecContext(ctx, `INSERT INTO commutes(name, origin, origin_label, destination, destination_label,
-			weekdays, departure_window, target_arrival, provider, enabled, position)
-			VALUES (?,?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position),0)+1 FROM commutes))`, commuteArgs(c)...)
-		if err != nil {
-			return 0, err
-		}
-		return res.LastInsertId()
-	}
-	res, err := s.db.ExecContext(ctx, `UPDATE commutes SET name=?, origin=?, origin_label=?, destination=?, destination_label=?,
-		weekdays=?, departure_window=?, target_arrival=?, provider=?, enabled=? WHERE id=?`, append(commuteArgs(c), c.ID)...)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return 0, ErrNoCommute
+	defer tx.Rollback()
+	id := c.ID
+	if id == 0 {
+		res, err := tx.ExecContext(ctx, `INSERT INTO commutes(name, origin, origin_label, destination, destination_label,
+			weekdays, departure_window, target_arrival, provider, enabled, user_id, position)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position),0)+1 FROM commutes))`, append(commuteArgs(c), nullInt64(c.UserID))...)
+		if err != nil {
+			return 0, err
+		}
+		if id, err = res.LastInsertId(); err != nil {
+			return 0, err
+		}
+	} else {
+		res, err := tx.ExecContext(ctx, `UPDATE commutes SET name=?, origin=?, origin_label=?, destination=?, destination_label=?,
+			weekdays=?, departure_window=?, target_arrival=?, provider=?, enabled=? WHERE id=? AND user_id=?`, append(commuteArgs(c), c.ID, c.UserID)...)
+		if err != nil {
+			return 0, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return 0, ErrNoCommute
+		}
 	}
-	return c.ID, nil
+	if _, err := tx.ExecContext(ctx, `DELETE FROM commute_days WHERE commute_id=?`, id); err != nil {
+		return 0, err
+	}
+	for d, t := range c.PerDay {
+		if !slots.HasDay(c.Weekdays, d) {
+			continue
+		}
+		target := ""
+		if t.HasTarget {
+			target = t.Target.String()
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO commute_days(commute_id, weekday, departure_window, target_arrival) VALUES (?,?,?,?)`,
+			id, int(d), t.Window.String(), target); err != nil {
+			return 0, err
+		}
+	}
+	return id, tx.Commit()
 }
 
-// DeleteCommute removes the commute. Its samples stay in the database and the CSV export.
-func (s *Store) DeleteCommute(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM commutes WHERE id=?`, id)
-	return err
+// DeleteCommute removes one of the user's commutes with its samples.
+func (s *Store) DeleteCommute(ctx context.Context, uid, id int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `DELETE FROM commutes WHERE id=? AND user_id=?`, id, uid)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNoCommute
+	}
+	for _, q := range []string{
+		`DELETE FROM commute_days WHERE commute_id=?`,
+		`DELETE FROM roadwork_routes WHERE commute_id=?`,
+		`DELETE FROM slowdowns WHERE sample_id IN (SELECT id FROM samples WHERE commute_id=?)`,
+		`DELETE FROM samples WHERE commute_id=?`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // SampleCount is the number of successful observed samples per commute, for its current route.
@@ -155,7 +294,7 @@ func (s *Store) SampleCounts(ctx context.Context) (map[int64]int, error) {
 }
 
 // schemaVersion is bumped with each migration in migrate.
-const schemaVersion = 3
+const schemaVersion = 4
 
 // legacyRoute holds the settings keys of the single home <-> work route used before commutes,
 // with the defaults they had, so a database that never saved them migrates like the app behaved.
@@ -193,6 +332,11 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
+	if v < 4 {
+		if err := migrateV4(ctx, tx); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 		return err
 	}
@@ -206,6 +350,106 @@ func migrateV3(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `ALTER TABLE samples ADD COLUMN traffic_known INTEGER`)
+	return err
+}
+
+// v4: accounts get roles, display names and a single sign-on link; commutes and API tokens get an
+// owner. Before, every signed-in person managed everything, so the existing commutes and tokens go
+// to the first account, which becomes the admin. Single sign-on identities known by their display
+// name become accounts (admins, as before), linked to the local account when that is unambiguous.
+func migrateV4(ctx context.Context, tx *sql.Tx) error {
+	for table, cols := range map[string][]string{
+		"users": {"role TEXT NOT NULL DEFAULT 'user'", "display_name TEXT NOT NULL DEFAULT ''", "sso TEXT",
+			"time_format TEXT NOT NULL DEFAULT 'auto'", "units TEXT NOT NULL DEFAULT 'metric'"},
+		"commutes":   {"user_id INTEGER"},
+		"api_tokens": {"user_id INTEGER"},
+	} {
+		have, err := columns(ctx, tx, table)
+		if err != nil {
+			return err
+		}
+		for _, col := range cols {
+			if name, _, _ := strings.Cut(col, " "); !have[name] {
+				if _, err := tx.ExecContext(ctx, `ALTER TABLE `+table+` ADD COLUMN `+col); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS users_sso ON users(sso)`); err != nil {
+		return err
+	}
+	var owner sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT MIN(id) FROM users`).Scan(&owner); err != nil {
+		return err
+	}
+	if owner.Valid {
+		for _, q := range []string{
+			`UPDATE users SET role='admin' WHERE id=?`,
+			`UPDATE commutes SET user_id=? WHERE user_id IS NULL`,
+			`UPDATE api_tokens SET user_id=? WHERE user_id IS NULL`,
+		} {
+			if _, err := tx.ExecContext(ctx, q, owner.Int64); err != nil {
+				return err
+			}
+		}
+	}
+	var profiles int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='profiles'`).Scan(&profiles); err != nil {
+		return err
+	}
+	if profiles == 0 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET display_name = COALESCE((SELECT display_name FROM profiles p WHERE p.user = users.username), display_name)`); err != nil {
+		return err
+	}
+	type ident struct{ key, name string }
+	var ssos []ident
+	rows, err := tx.QueryContext(ctx, `SELECT user, display_name FROM profiles WHERE user LIKE '% (SSO)' ORDER BY user`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var i ident
+		if err := rows.Scan(&i.key, &i.name); err != nil {
+			rows.Close()
+			return err
+		}
+		ssos = append(ssos, i)
+	}
+	rows.Close()
+	var locals int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&locals); err != nil {
+		return err
+	}
+	for _, i := range ssos {
+		login := strings.TrimSuffix(i.key, " (SSO)")
+		var id int64
+		err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE username=? AND sso IS NULL`, login).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) && locals == 1 && len(ssos) == 1 {
+			id, err = owner.Int64, nil // one person, two ways in
+		}
+		switch {
+		case err == nil:
+			_, err = tx.ExecContext(ctx, `UPDATE users SET sso=? WHERE id=?`, i.key, id)
+		case errors.Is(err, sql.ErrNoRows):
+			name := login
+			var taken int
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE username=?`, name).Scan(&taken); err != nil {
+				return err
+			}
+			if taken > 0 {
+				name = i.key
+			}
+			_, err = tx.ExecContext(ctx, `INSERT INTO users(username, password_hash, created_at, role, display_name, sso)
+				VALUES (?, '', ?, 'admin', ?, ?)`, name, time.Now().UTC().Format(time.RFC3339), i.name, i.key)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `DROP TABLE profiles`)
 	return err
 }
 

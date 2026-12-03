@@ -292,7 +292,8 @@ func (s *Server) roadworksPage(w http.ResponseWriter, r *http.Request) {
 		fail(err)
 		return
 	}
-	commutes, err := s.Store.Commutes(ctx)
+	owner, _ := s.subject(r)
+	commutes, err := s.Store.CommutesOf(ctx, owner)
 	if err != nil {
 		fail(err)
 		return
@@ -302,11 +303,17 @@ func (s *Server) roadworksPage(w http.ResponseWriter, r *http.Request) {
 		fail(err)
 		return
 	}
+	all, err := s.Store.CommuteRoutes(ctx, now.Add(-14*24*time.Hour))
+	if err != nil {
+		fail(err)
+		return
+	}
 	routes, err := s.Store.MainRoutes(ctx, now.Add(-14*24*time.Hour))
 	if err != nil {
 		fail(err)
 		return
 	}
+	rws, routes = mine(rws, on, commutes, all, routes, cfg.RoadworksRadius)
 	d := roadworksData{shell: s.frame(r, "roadworks"), Radius: int(cfg.RoadworksRadius), Swept: len(routes) > 0,
 		Measured: len(samples) > 0, DelayDays: delayDays, Tiles: cfg.MapTiles}
 	views, sums := analyzeRoadworks(rws, on, samples, commutes, now, cfg.Location)
@@ -328,6 +335,47 @@ func (s *Server) roadworksPage(w http.ResponseWriter, r *http.Request) {
 	}
 	d.Map = mapData(d, commutes, routes)
 	render(w, roadworksTpl, http.StatusOK, d)
+}
+
+// mine keeps what concerns the given commutes: the roadworks on or near their routes (the sweep
+// stores those near anyone's route) and their main routes.
+func mine(rws []store.Roadwork, on map[string][]int64, commutes []store.Commute, all map[int64][]string,
+	main map[int64]string, radius float64) ([]store.Roadwork, map[int64]string) {
+	own := map[int64]bool{}
+	var lines [][]geo.Point
+	for _, c := range commutes {
+		own[c.ID] = true
+		for _, p := range all[c.ID] {
+			lines = append(lines, geo.Decode(p))
+		}
+	}
+	keep := rws[:0:0]
+	for _, rw := range rws {
+		ok := false
+		for _, id := range on[rw.Identifier] {
+			ok = ok || own[id]
+		}
+		d := math.Inf(1)
+		for _, l := range lines {
+			if ok {
+				break
+			}
+			d = math.Min(d, geo.DistanceToRoute(geo.Point{Lat: rw.Lat, Lon: rw.Lon}, l))
+		}
+		if ok || d <= radius {
+			if !ok {
+				rw.DistanceM = d
+			}
+			keep = append(keep, rw)
+		}
+	}
+	routes := map[int64]string{}
+	for id, p := range main {
+		if own[id] {
+			routes[id] = p
+		}
+	}
+	return keep, routes
 }
 
 // analyzeRoadworks builds the views, sorted by status and delay, and one delay summary per commute.

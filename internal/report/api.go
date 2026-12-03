@@ -17,7 +17,8 @@ import (
 )
 
 // Read-only JSON API for scripts and assistants. Every endpoint needs an API token
-// (Authorization: Bearer cso_…, created in Settings → API tokens) or a signed-in session.
+// (Authorization: Bearer cso_…, created in Profile → API tokens) or a signed-in session.
+// Everything is scoped to the token's owner: their commutes and samples only.
 // Nothing under /api writes to the database except a token's last-used time.
 
 const (
@@ -33,14 +34,18 @@ func (s *Server) api(h http.Handler) http.Handler {
 		if auth := r.Header.Get("Authorization"); auth != "" {
 			tok, ok := strings.CutPrefix(auth, "Bearer ")
 			if ok {
-				valid, err := s.Store.CheckToken(r.Context(), strings.TrimSpace(tok))
-				if err != nil {
+				id, err := s.Store.CheckToken(r.Context(), strings.TrimSpace(tok))
+				var u store.User
+				if err == nil && id != 0 {
+					u, err = s.Store.User(r.Context(), id)
+				}
+				if err != nil && !errors.Is(err, store.ErrNoUser) {
 					slog.Error("api token", "err", err)
 					writeJSON(w, http.StatusInternalServerError, apiError{"token check failed"})
 					return
 				}
-				if valid {
-					h.ServeHTTP(w, r)
+				if err == nil && id != 0 {
+					h.ServeHTTP(w, withUser(r, u))
 					return
 				}
 			}
@@ -48,12 +53,12 @@ func (s *Server) api(h http.Handler) http.Handler {
 			writeJSON(w, http.StatusUnauthorized, apiError{"invalid token"})
 			return
 		}
-		if s.userOf(r) != "" {
+		if _, ok := me(r); ok {
 			h.ServeHTTP(w, r)
 			return
 		}
 		w.Header().Set("WWW-Authenticate", `Bearer realm="commute"`)
-		writeJSON(w, http.StatusUnauthorized, apiError{"send Authorization: Bearer <token>; create one in Settings → API tokens"})
+		writeJSON(w, http.StatusUnauthorized, apiError{"send Authorization: Bearer <token>; create one in Profile → API tokens"})
 	})
 }
 
@@ -91,7 +96,7 @@ func (s *Server) toAPICommute(c store.Commute) apiCommute {
 func (s *Server) apiStatus(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	cfg := s.Live.Get()
-	cs, err := s.Store.Commutes(ctx)
+	cs, err := s.Store.CommutesOf(ctx, uid(r))
 	if err != nil {
 		apiFail(w, err)
 		return
@@ -125,7 +130,7 @@ func (s *Server) apiStatus(w http.ResponseWriter, r *http.Request) {
 		"last_errors": `SELECT fetched_at, commute_id, provider, kind, slot, error FROM samples
 			WHERE error != '' ORDER BY id DESC LIMIT 5`,
 	} {
-		res, err := s.Store.Query(ctx, q, 100)
+		res, err := s.Store.Query(ctx, uid(r), q, 100)
 		if err != nil {
 			apiFail(w, err)
 			return
@@ -166,7 +171,7 @@ type apiPrediction struct {
 func (s *Server) apiReport(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	cfg := s.Live.Get()
-	cs, err := s.Store.Commutes(ctx)
+	cs, err := s.Store.CommutesOf(ctx, uid(r))
 	if err != nil {
 		apiFail(w, err)
 		return
@@ -276,7 +281,7 @@ func (s *Server) apiQuery(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	defer cancel()
-	res, err := s.Store.Query(ctx, q, maxQueryRows)
+	res, err := s.Store.Query(ctx, uid(r), q, maxQueryRows)
 	if err != nil {
 		code := http.StatusBadRequest
 		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {

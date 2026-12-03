@@ -62,15 +62,15 @@ func TestAPI(t *testing.T) {
 	// create a token in settings; it is shown once
 	c := client(t)
 	register(t, c, srv)
-	if code, loc := do(t, c, srv, "POST", "/settings/tokens", url.Values{"token_name": {"Laptop"}}); code != http.StatusSeeOther || loc != "/settings#api" {
+	if code, loc := do(t, c, srv, "POST", "/profile/tokens", url.Values{"token_name": {"Laptop"}}); code != http.StatusSeeOther || loc != "/profile#api" {
 		t.Fatalf("create: %d %s", code, loc)
 	}
-	_, page := do(t, c, srv, "GET", "/settings", nil)
+	_, page := do(t, c, srv, "GET", "/profile", nil)
 	tok := regexp.MustCompile(`id="new-token">(cso_[0-9a-f]+)<`).FindStringSubmatch(page)
 	if tok == nil || !strings.Contains(page, "<b>Laptop</b>") {
 		t.Fatal("new token not shown")
 	}
-	if _, again := do(t, c, srv, "GET", "/settings", nil); strings.Contains(again, tok[1]) {
+	if _, again := do(t, c, srv, "GET", "/profile", nil); strings.Contains(again, tok[1]) {
 		t.Fatal("token shown twice")
 	}
 
@@ -109,8 +109,26 @@ func TestAPI(t *testing.T) {
 	if code, _ := do(t, c, srv, "GET", "/api/v1/status", nil); code != 200 {
 		t.Fatalf("session: %d", code)
 	}
-	ts, _ := st.Tokens(ctx)
-	if code, _ := do(t, c, srv, "POST", "/settings/token-delete", url.Values{"id": {"1"}}); code != http.StatusSeeOther || len(ts) != 1 {
+	// another account's token reads only that account's (empty) data
+	bob, err := st.CreateUser(ctx, store.User{Username: "bob"}, "x", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobTok, err := st.CreateToken(ctx, bob, "Bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, s := call("GET", "/api/v1/status", bobTok, ""); code != 200 || s["commutes"] != nil {
+		t.Fatalf("bob's status: %d %v", code, s["commutes"])
+	}
+	if code, q := call("GET", "/api/v1/query?sql="+url.QueryEscape("SELECT COUNT(*) FROM samples"), bobTok, ""); code != 200 || q["rows"].([]any)[0].([]any)[0].(float64) != 0 {
+		t.Fatalf("bob's query: %d %v", code, q)
+	}
+	if code, _ := call("GET", "/api/v1/report?commute=1", bobTok, ""); code != 404 {
+		t.Fatalf("bob reads commute 1: %d", code)
+	}
+	ts, _ := st.Tokens(ctx, 1)
+	if code, _ := do(t, c, srv, "POST", "/profile/token-delete", url.Values{"id": {"1"}}); code != http.StatusSeeOther || len(ts) != 1 {
 		t.Fatalf("revoke: %d", code)
 	}
 	if code, _ := call("GET", "/api/v1/status", tok[1], ""); code != http.StatusUnauthorized {

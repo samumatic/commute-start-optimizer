@@ -28,23 +28,23 @@ func hashToken(plain string) string {
 }
 
 // CreateToken stores a new token and returns its secret, which is shown once and then only its hash is kept.
-func (s *Store) CreateToken(ctx context.Context, name string) (string, error) {
+func (s *Store) CreateToken(ctx context.Context, uid int64, name string) (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
 	plain := tokenPrefix + hex.EncodeToString(b)
-	_, err := s.db.ExecContext(ctx, `INSERT INTO api_tokens(name, hash, hint, created_at) VALUES (?,?,?,?)`,
-		name, hashToken(plain), "…"+plain[len(plain)-4:], time.Now().UTC().Format(time.RFC3339))
+	_, err := s.db.ExecContext(ctx, `INSERT INTO api_tokens(name, hash, hint, created_at, user_id) VALUES (?,?,?,?,?)`,
+		name, hashToken(plain), "…"+plain[len(plain)-4:], time.Now().UTC().Format(time.RFC3339), uid)
 	if err != nil {
 		return "", err
 	}
 	return plain, nil
 }
 
-// Tokens lists all tokens, newest first.
-func (s *Store) Tokens(ctx context.Context) ([]Token, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, hint, created_at, COALESCE(last_used,'') FROM api_tokens ORDER BY id DESC`)
+// Tokens lists the user's tokens, newest first.
+func (s *Store) Tokens(ctx context.Context, uid int64) ([]Token, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, hint, created_at, COALESCE(last_used,'') FROM api_tokens WHERE user_id=? ORDER BY id DESC`, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -63,25 +63,25 @@ func (s *Store) Tokens(ctx context.Context) ([]Token, error) {
 	return out, rows.Err()
 }
 
-// DeleteToken revokes a token at once.
-func (s *Store) DeleteToken(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM api_tokens WHERE id=?`, id)
+// DeleteToken revokes one of the user's tokens at once.
+func (s *Store) DeleteToken(ctx context.Context, uid, id int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM api_tokens WHERE id=? AND user_id=?`, id, uid)
 	return err
 }
 
-// CheckToken reports whether plain is a valid token and records its use.
-func (s *Store) CheckToken(ctx context.Context, plain string) (bool, error) {
+// CheckToken returns the owner of a valid token (0 if invalid) and records its use.
+func (s *Store) CheckToken(ctx context.Context, plain string) (int64, error) {
 	if len(plain) <= len(tokenPrefix) || plain[:len(tokenPrefix)] != tokenPrefix {
-		return false, nil
+		return 0, nil
 	}
-	var id int64
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM api_tokens WHERE hash=?`, hashToken(plain)).Scan(&id)
+	var id, uid int64
+	err := s.db.QueryRowContext(ctx, `SELECT t.id, u.id FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE t.hash=?`, hashToken(plain)).Scan(&id, &uid)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return 0, nil
 	}
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	_, err = s.db.ExecContext(ctx, `UPDATE api_tokens SET last_used=? WHERE id=?`, time.Now().UTC().Format(time.RFC3339), id)
-	return true, err
+	return uid, err
 }

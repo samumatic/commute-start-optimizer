@@ -44,13 +44,16 @@ var (
 	authPage     = parse("auth.tmpl")
 	commutesPage = parse("commutes.tmpl")
 	commutePage  = parse("commute.tmpl")
+	profilePage  = parse("profile.tmpl")
+	usersPage    = parse("users.tmpl")
 )
 
 // shell is what the page frame (layout.tmpl) needs: the signed-in user and the active nav item.
 type shell struct {
-	User     string // sign-in name
+	User     string // sign-in name; empty for an anonymous visitor of a public report
+	Admin    bool
 	Who      string // display name, falls back to the sign-in name (not "Name": pages embed shell and have their own)
-	Active   string // report | roadworks | commutes | settings | setup
+	Active   string // report | roadworks | commutes | profile | users | settings | setup
 	NewWorks int    // roadworks on a route first seen this week, for the nav badge
 	Here     string // query of the report page being shown, so section links keep the commute
 }
@@ -69,19 +72,14 @@ func (sh shell) Initials() string {
 
 // frame fills the shell for a page.
 func (s *Server) frame(r *http.Request, active string) shell {
-	sh := shell{User: s.userOf(r), Active: active}
-	if sh.User != "" {
-		name, err := s.Store.DisplayName(r.Context(), sh.User)
-		if err != nil {
-			slog.Error("display name", "err", err)
-		}
-		sh.Who = name
-		if sh.Who == "" {
-			sh.Who = strings.TrimSuffix(sh.User, " (SSO)")
-		}
+	sh := shell{Active: active}
+	if u, ok := me(r); ok {
+		sh.User, sh.Who, sh.Admin = u.Username, u.Name(), u.Admin()
 	}
-	if n, err := s.Store.NewRoadworks(r.Context(), time.Now().Add(-48*time.Hour), time.Now().Add(-7*24*time.Hour)); err == nil {
-		sh.NewWorks = n
+	if id, _ := s.subject(r); id != 0 {
+		if n, err := s.Store.NewRoadworks(r.Context(), id, time.Now().Add(-48*time.Hour), time.Now().Add(-7*24*time.Hour)); err == nil {
+			sh.NewWorks = n
+		}
 	}
 	return sh
 }
@@ -101,7 +99,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /{$}", s.viewer(http.HandlerFunc(s.index)))
 	mux.Handle("GET /roadworks", s.viewer(http.HandlerFunc(s.roadworksPage)))
-	mux.Handle("GET /samples.csv", s.viewer(http.HandlerFunc(s.csv)))
+	mux.Handle("GET /profile/export.csv", s.member(http.HandlerFunc(s.csv)))
 	mux.Handle("GET /static/", staticFiles())
 	mux.Handle("GET /api/v1/status", s.api(http.HandlerFunc(s.apiStatus)))
 	mux.Handle("GET /api/v1/report", s.api(http.HandlerFunc(s.apiReport)))
@@ -115,21 +113,25 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /logout", s.logout)
 	mux.HandleFunc("GET /auth/oidc/login", s.oidcStart)
 	mux.HandleFunc("GET /auth/oidc/callback", s.oidcCallback)
-	mux.Handle("GET /setup", s.admin(http.HandlerFunc(s.setupGet)))
+	mux.Handle("GET /setup", s.member(http.HandlerFunc(s.setupGet)))
 	mux.Handle("POST /setup", s.admin(http.HandlerFunc(s.setupPost)))
 	mux.Handle("POST /settings/keycheck", s.admin(http.HandlerFunc(s.keyCheckHandler)))
 	mux.Handle("GET /settings", s.admin(http.HandlerFunc(s.settingsGet)))
 	mux.Handle("POST /settings", s.admin(http.HandlerFunc(s.settingsPost)))
-	mux.Handle("GET /settings/search", s.admin(http.HandlerFunc(s.search)))
-	mux.Handle("GET /commutes", s.admin(http.HandlerFunc(s.commutesGet)))
-	mux.Handle("GET /commute", s.admin(http.HandlerFunc(s.commuteGet)))
-	mux.Handle("POST /commute", s.admin(http.HandlerFunc(s.commutePost)))
-	mux.Handle("POST /commute-delete", s.admin(http.HandlerFunc(s.commuteDelete)))
-	mux.Handle("POST /commute-test", s.admin(http.HandlerFunc(s.commuteTest)))
-	mux.Handle("POST /settings/tokens", s.admin(http.HandlerFunc(s.tokenCreate)))
-	mux.Handle("POST /settings/token-delete", s.admin(http.HandlerFunc(s.tokenDelete)))
+	mux.Handle("GET /settings/search", s.member(http.HandlerFunc(s.search)))
+	mux.Handle("GET /users", s.admin(http.HandlerFunc(s.usersGet)))
+	mux.Handle("POST /users", s.admin(http.HandlerFunc(s.usersPost)))
+	mux.Handle("GET /profile", s.member(http.HandlerFunc(s.profileGet)))
+	mux.Handle("POST /profile", s.member(http.HandlerFunc(s.profilePost)))
+	mux.Handle("GET /commutes", s.member(http.HandlerFunc(s.commutesGet)))
+	mux.Handle("GET /commute", s.member(http.HandlerFunc(s.commuteGet)))
+	mux.Handle("POST /commute", s.member(http.HandlerFunc(s.commutePost)))
+	mux.Handle("POST /commute-delete", s.member(http.HandlerFunc(s.commuteDelete)))
+	mux.Handle("POST /commute-test", s.member(http.HandlerFunc(s.commuteTest)))
+	mux.Handle("POST /profile/tokens", s.member(http.HandlerFunc(s.tokenCreate)))
+	mux.Handle("POST /profile/token-delete", s.member(http.HandlerFunc(s.tokenDelete)))
 	// Reject cross-origin writes (login CSRF, settings changes from other sites).
-	return http.NewCrossOriginProtection().Handler(s.sm.LoadAndSave(mux))
+	return http.NewCrossOriginProtection().Handler(s.sm.LoadAndSave(s.identify(mux)))
 }
 
 // commuteView is the report body of one commute.
@@ -220,8 +222,8 @@ func (s Stat) P90Fmt() string              { return fmtMin(s.P90) }
 
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.URL.Query().Get("commute"), 10, 64)
-	user := s.userOf(r)
-	data, err := s.build(r.Context(), id, r.URL.Query().Get("provider"), user != "")
+	owner, signedIn := s.subject(r)
+	data, err := s.build(r.Context(), owner, id, r.URL.Query().Get("provider"), signedIn)
 	if err != nil {
 		slog.Error("report", "err", err)
 		http.Error(w, "report failed", http.StatusInternalServerError)
@@ -285,7 +287,7 @@ func pickProvider(provs []string, prov string) string {
 	return prov
 }
 
-func (s *Server) build(ctx context.Context, commuteID int64, prov string, signedIn bool) (*pageData, error) {
+func (s *Server) build(ctx context.Context, uid, commuteID int64, prov string, signedIn bool) (*pageData, error) {
 	cfg := s.Live.Get()
 	provs, err := s.Store.Providers(ctx)
 	if err != nil {
@@ -296,7 +298,7 @@ func (s *Server) build(ctx context.Context, commuteID int64, prov string, signed
 		Generated: time.Now().In(cfg.Location).Format("Mon 02 Jan 2006 15:04"),
 		Provider:  prov, Providers: provs, SignedIn: signedIn,
 	}
-	commutes, err := s.Store.Commutes(ctx)
+	commutes, err := s.Store.CommutesOf(ctx, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -413,9 +415,9 @@ func (s *Server) build(ctx context.Context, commuteID int64, prov string, signed
 
 func (s *Server) csv(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="samples.csv"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="commute-samples.csv"`)
 	cw := csv.NewWriter(w)
-	if err := s.Store.ExportRows(r.Context(), cw.Write); err != nil {
+	if err := s.Store.ExportRows(r.Context(), uid(r), cw.Write); err != nil {
 		slog.Error("csv export", "err", err)
 	}
 	cw.Flush()

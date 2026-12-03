@@ -36,7 +36,8 @@ type Config struct {
 	OIDCAllowed                                string // comma-separated emails, user names or groups
 	OIDCName                                   string // sign-in button label
 
-	PublicReport bool // report and CSV readable without signing in
+	PublicReport bool // report and roadworks readable without signing in (the owner's commutes)
+	SignUp       bool // anyone may create an account at /register
 
 	// Infrastructure, from env: needed before the database is open.
 	DBPath string
@@ -61,6 +62,7 @@ var Editable = []struct{ Key, Default string }{
 	{"OIDC_ALLOWED", ""},
 	{"OIDC_NAME", "single sign-on"},
 	{"PUBLIC_REPORT", "off"},
+	{"SIGNUP", "off"},
 }
 
 // IsEditable reports whether key may be saved from the web UI.
@@ -115,6 +117,7 @@ func LoadWith(saved map[string]string) (*Config, error) {
 		OIDCAllowed:      get("OIDC_ALLOWED"),
 		OIDCName:         get("OIDC_NAME"),
 		PublicReport:     get("PUBLIC_REPORT") == "on",
+		SignUp:           get("SIGNUP") == "on",
 		DBPath:           envOr("COMMUTE_DB", "/data/commute.db"),
 		Listen:           envOr("COMMUTE_LISTEN", ":8080"),
 	}

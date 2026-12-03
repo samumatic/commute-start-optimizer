@@ -2,6 +2,7 @@ package report
 
 import (
 	"context"
+	"encoding/csv"
 	"io"
 	"net/http/httptest"
 	"path/filepath"
@@ -74,13 +75,17 @@ func TestIndexRenders(t *testing.T) {
 	}
 
 	ctx := context.Background()
+	owner, err := st.CreateUser(ctx, store.User{Username: "admin"}, "x", true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	days, _ := slots.ParseWeekdays("Mon,Tue,Wed,Thu,Fri")
 	morning, _ := slots.ParseWindow("06:00-09:00")
 	evening, _ := slots.ParseWindow("16:00-18:00")
 	target, _ := slots.ParseClock("08:30")
-	work := store.Commute{Name: "To work", Origin: "52.5,13.4", OriginLabel: "Home Street 1", Destination: "48.1,11.6",
+	work := store.Commute{UserID: owner, Name: "To work", Origin: "52.5,13.4", OriginLabel: "Home Street 1", Destination: "48.1,11.6",
 		Weekdays: days, Window: morning, Target: target, HasTarget: true, Enabled: true}
-	ball := store.Commute{Name: "Football", Origin: "52.5,13.4", Destination: "51.5,7.1", Weekdays: days, Window: evening, Enabled: true}
+	ball := store.Commute{UserID: owner, Name: "Football", Origin: "52.5,13.4", Destination: "51.5,7.1", Weekdays: days, Window: evening, Enabled: true}
 	for _, c := range []*store.Commute{&work, &ball} {
 		if c.ID, err = st.SaveCommute(ctx, *c); err != nil {
 			t.Fatal(err)
@@ -124,14 +129,23 @@ func TestIndexRenders(t *testing.T) {
 		}
 	}
 
-	resp, err := srv.Client().Get(srv.URL + "/samples.csv")
+	// the data export is the owner's alone, even with a public report
+	resp, err := client(t).Get(srv.URL + "/profile/export.csv")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if lines := strings.Count(string(b), "\n"); lines != 13 || !strings.Contains(string(b), ",1,To work,google,") {
-		t.Fatalf("csv %d lines:\n%s", lines, b)
+	if resp.StatusCode != 303 {
+		t.Fatalf("anonymous export: %d", resp.StatusCode)
+	}
+	var b strings.Builder
+	cw := csv.NewWriter(&b)
+	if err := st.ExportRows(ctx, owner, cw.Write); err != nil {
+		t.Fatal(err)
+	}
+	cw.Flush()
+	if lines := strings.Count(b.String(), "\n"); lines != 13 || !strings.Contains(b.String(), ",1,To work,google,") {
+		t.Fatalf("csv %d lines:\n%s", lines, b.String())
 	}
 }
 

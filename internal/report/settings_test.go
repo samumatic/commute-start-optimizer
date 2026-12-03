@@ -215,7 +215,7 @@ func TestSettingsSearch(t *testing.T) {
 func TestReportGate(t *testing.T) {
 	srv, live, _ := settingsServer(t)
 	anon := client(t)
-	for _, p := range []string{"/", "/samples.csv"} {
+	for _, p := range []string{"/", "/roadworks"} {
 		if code, loc := do(t, anon, srv, "GET", p, nil); code != http.StatusSeeOther || loc != "/register" {
 			t.Fatalf("%s before account: %d %s", p, code, loc)
 		}
@@ -232,13 +232,13 @@ func TestReportGate(t *testing.T) {
 		t.Fatalf("healthz: %d", code)
 	}
 
-	// public toggle opens report + CSV, not settings
+	// public toggle opens report and roadworks, not settings
 	f := baseForm()
 	f.Set("public_report", "1")
 	if code, _ := do(t, c, srv, "POST", "/settings", f); code != 200 || !live.Get().PublicReport {
 		t.Fatalf("toggle on: %d", code)
 	}
-	for _, p := range []string{"/", "/samples.csv"} {
+	for _, p := range []string{"/", "/roadworks"} {
 		if code, _ := do(t, anon, srv, "GET", p, nil); code != 200 {
 			t.Fatalf("public %s: %d", p, code)
 		}

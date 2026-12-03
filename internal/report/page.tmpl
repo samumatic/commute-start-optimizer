@@ -133,5 +133,4 @@
 
 {{define "actions"}}
 {{if gt (len .Providers) 1}}<nav class="seg" aria-label="Data source">{{range .Providers}}<a href="{{$.Query $.CommuteID .}}"{{if eq . $.Provider}} aria-current="true"{{end}}>{{.}}</a>{{end}}</nav>{{end}}
-<a class="btn btn--outline btn--sm" href="samples.csv">{{icon "download"}}<span class="btn__label">Export CSV</span></a>
 {{end}}

@@ -34,7 +34,7 @@ func TestCommuteFlow(t *testing.T) {
 	if code != 200 || !strings.Contains(body, "No commutes yet") || !strings.Contains(body, "Nothing is sampled until an API key is set") {
 		t.Fatalf("empty list: %d", code)
 	}
-	if _, body := do(t, c, srv, "GET", "/commute", nil); !strings.Contains(body, "Add an API key first") || !strings.Contains(body, `value="Mon" checked`) {
+	if _, body := do(t, c, srv, "GET", "/commute", nil); !strings.Contains(body, "No traffic data key yet") || !strings.Contains(body, `value="Mon" checked`) {
 		t.Fatal("new form: key hint or default days missing")
 	}
 	if code, _ := do(t, c, srv, "POST", "/settings", baseForm()); code != 200 { // sets a TomTom key
@@ -106,7 +106,7 @@ func TestCommuteFlow(t *testing.T) {
 	if _, body := do(t, c, srv, "GET", loc, nil); !strings.Contains(body, "the report starts fresh for the new route") || !strings.Contains(body, "paused") {
 		t.Fatalf("route change note or paused badge missing: %s\n%s", loc, body)
 	}
-	if w, _ := st.Commute(ctx, 1); w.Origin != "52.600000,13.500000" || w.Destination != "52.400000,13.400000" || w.Enabled {
+	if w, _ := st.CommuteOf(ctx, 1, 1); w.Origin != "52.600000,13.500000" || w.Destination != "52.400000,13.400000" || w.Enabled {
 		t.Fatalf("edited %+v", w)
 	}
 

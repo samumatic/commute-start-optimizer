@@ -4,7 +4,7 @@ A small JSON API for scripts and assistants. It only reads: the one thing it wri
 
 ## Access
 
-Create a token under **Settings → API tokens**. It starts with `cso_`, is shown once, is stored only as a SHA-256 hash and can be revoked there. Send it as a bearer token:
+Create a token on your **Profile → API tokens**. It starts with `cso_`, is shown once, is stored only as a SHA-256 hash and can be revoked there. A token belongs to its account and sees only that account's commutes and samples, admins included. Send it as a bearer token:
 
 ```sh
 curl -H "Authorization: Bearer $TOKEN" https://commute.example.com/api/v1/status
@@ -27,10 +27,10 @@ curl -H "Authorization: Bearer $TOKEN" --data 'SELECT provider, COUNT(*) FROM sa
   https://commute.example.com/api/v1/query
 ```
 
-- Readable tables: `samples`, `commutes`, `roadworks`, `roadwork_routes` (which roadwork lies on which commute), `slowdowns` (slow stretches TomTom reported per sample), `api_calls` (also listed as `query_tables` in `/status`).
+- Readable tables: `samples`, `commutes`, `commute_days` (per-weekday times), `roadworks`, `roadwork_routes` (which roadwork lies on which commute), `slowdowns` (slow stretches TomTom reported per sample), `api_calls` (also listed as `query_tables` in `/status`). Each name is a view of your own rows: `samples` holds the samples of your commutes only. Roadworks and request counts are the same for everyone.
 - Limits: query up to 64 KiB, result up to 10 000 rows, 15 s run time (`504` when exceeded).
-- Guard: queries run on a separate read-only SQLite connection (`mode=ro`, `query_only`) with an authorizer that allows only `SELECT` (functions and CTEs included). Writes, `PRAGMA`, `ATTACH` and other tables are refused with `400`.
+- Guard: queries run on a separate read-only SQLite connection (`mode=ro`, `query_only`) with an authorizer that allows only `SELECT` (functions and CTEs included), and reads of the database's tables only through those per-account views. Writes, `PRAGMA`, `ATTACH`, `main.samples` and other tables are refused with `400`.
 
 ## What the API cannot see
 
-Accounts, sessions, API tokens and settings, so no API keys or passwords. Commutes are visible, including their addresses and coordinates: treat a token like read access to your commute data.
+Other people's commutes and samples, accounts, sessions, API tokens and settings, so no API keys or passwords. Your own commutes are visible, including their addresses and coordinates: treat a token like read access to your commute data.
