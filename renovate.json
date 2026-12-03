@@ -4,12 +4,26 @@
     "config:recommended",
     "docker:pinDigests",
     "helpers:pinGitHubActionDigests",
-    ":semanticCommitsDisabled"
+    ":semanticCommitsDisabled",
+    ":dependencyDashboard"
   ],
   "timezone": "Europe/Berlin",
   "schedule": [
     "before 6am on monday"
   ],
+  "minimumReleaseAge": "3 days",
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "schedule": [
+      "at any time"
+    ],
+    "minimumReleaseAge": null,
+    "automerge": true,
+    "labels": [
+      "security"
+    ]
+  },
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": [
@@ -20,9 +34,17 @@
     "gomodTidy"
   ],
   "platformAutomerge": false,
+  "automergeType": "pr",
   "packageRules": [
     {
-      "description": "Go modules (non-major) in one PR",
+      "description": "The app's own image in compose.yaml stays on :latest for people who run it",
+      "matchPackageNames": [
+        "ghcr.io/samumatic/commute-start-optimizer"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Go modules and the Go toolchain (non-major) in one PR",
       "matchManagers": [
         "gomod"
       ],
@@ -36,18 +58,12 @@
       "groupName": "go modules"
     },
     {
-      "description": "GitHub Actions (non-major) in one PR",
+      "description": "GitHub Actions in one PR, majors included: CI runs them, so a green run proves them",
       "matchManagers": [
         "github-actions"
       ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest",
-        "pin",
-        "pinDigest"
-      ],
-      "groupName": "github actions"
+      "groupName": "github actions",
+      "automerge": true
     },
     {
       "description": "Docker base images (non-major) in one PR",
@@ -64,7 +80,7 @@
       "groupName": "docker base images"
     },
     {
-      "description": "Automerge non-major once CI is green (Renovate checks status itself; no branch protection on this plan)",
+      "description": "Automerge non-major once CI is green (Renovate checks the status itself; no branch protection on this plan)",
       "matchUpdateTypes": [
         "minor",
         "patch",
@@ -76,7 +92,11 @@
       "automerge": true
     },
     {
-      "description": "Majors stay as PRs for review",
+      "description": "Majors of Go modules and base images stay as PRs for review",
+      "matchManagers": [
+        "gomod",
+        "dockerfile"
+      ],
       "matchUpdateTypes": [
         "major"
       ],
