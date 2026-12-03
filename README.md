@@ -32,16 +32,4 @@ Everything you enter stays in the SQLite file on the `/data` volume.
 
 ## Read-only API
 
-For scripts and assistants. Create a token under **Settings → API tokens** (shown once, stored only as a hash, revocable), then send it as a bearer token:
-
-```sh
-curl -H "Authorization: Bearer $TOKEN" https://commute.example.com/api/v1/status
-```
-
-| Endpoint | Returns |
-| --- | --- |
-| `GET /api/v1/status` | Settings without secrets, commutes, sample counts per commute/provider/kind, recent request use and errors |
-| `GET /api/v1/report?commute=ID&provider=tomtom` | The numbers behind a commute's report: per-weekday slot stats, best departure, months, seasons, latest prediction (minutes) |
-| `GET /api/v1/query?sql=SELECT…` or `POST /api/v1/query` with the SQL as body | Any read-only `SELECT` on `samples`, `commutes`, `roadworks`, `api_calls` (max 10 000 rows, 15 s) |
-
-Queries run on a separate read-only connection with an SQLite authorizer: writes, `PRAGMA`, `ATTACH` and reads of accounts, sessions, tokens and settings (API keys) are refused.
+A token-protected JSON API for scripts and assistants (status, report numbers, read-only SQL): see [docs/api.md](docs/api.md).
