@@ -1,17 +1,38 @@
 <!doctype html>
 <html lang="en">
 <head>
-<title>Commute report</title>
+<title>{{.Title}} · Commute</title>
+{{with .Base}}<base href="{{.}}">{{end}}
 {{template "head"}}
 </head>
 <body>
 {{template "top" .}}
   <div class="page-head" id="overview">
     <div>
-      <h1>{{with .C}}{{.Name}}{{else}}{{if .All}}All commutes{{else}}Overview{{end}}{{end}}</h1>
-      <p>{{with .C}}{{if .Route}}{{.Route}} · {{end}}leaves {{.Window}}, {{.Days}} · {{end}}{{.Samples}} observed drives · source {{or .Provider "none yet"}} · updated {{.Generated}}</p>
+      <h1>{{with .C}}{{or $.Place .Name}}{{else}}{{if .Today}}Today{{else}}Overview{{end}}{{end}}</h1>
+      <p>{{with .C}}{{if .Route}}{{.Route}} · {{end}}leaves {{.Window}}, {{.Days}} · {{end}}{{if .Today}}{{.Weekday}} · {{end}}{{.Samples}} observed drives · source {{or .Provider "none yet"}} · updated {{.Generated}}</p>
     </div>
+    {{with .C}}{{if or $.Dirs $.SignedIn}}<div class="page-head__acts">
+      {{with $.Dirs}}<nav class="seg" aria-label="Direction">{{range .}}<a href="{{$.DirHref .ID}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
+      {{if $.SignedIn}}<details class="menu more">
+        <summary class="btn btn--ghost btn--icon" aria-label="Actions for {{.Name}}" title="Actions">{{icon "dots"}}</summary>
+        <div class="menu__body menu__body--list" role="menu">
+          <a href="commute?id={{.ID}}" role="menuitem">{{icon "pencil"}} Edit</a>
+          <form method="post" action="commute-pause"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="enabled" value="{{if .Enabled}}0{{else}}1{{end}}">
+            <button type="submit" role="menuitem">{{if .Enabled}}{{icon "player-pause"}} Pause sampling{{else}}{{icon "player-play"}} Resume sampling{{end}}</button></form>
+          {{if not $.Reverse}}<a href="commute?reverse={{.ID}}" role="menuitem">{{icon "arrows-up-down"}} Add the return trip</a>{{end}}
+          <form method="post" action="commute-delete" data-confirm="Delete {{.Name}} and all its samples? This can't be undone."><input type="hidden" name="id" value="{{.ID}}">
+            <button type="submit" class="danger" role="menuitem">{{icon "trash"}} Delete</button></form>
+        </div>
+      </details>{{end}}
+    </div>{{end}}{{end}}
   </div>
+
+  {{with .Flash}}
+  {{if .Saved}}<div class="alert alert--success" role="status">{{icon "circle-check"}}<div><b>{{if .New}}Added {{$.C.Name}}.{{else}}Saved {{$.C.Name}}.{{end}}</b>{{range .Notes}}{{.}}<br>{{end}}
+    {{if and .New (not $.Reverse)}}<p style="margin:8px 0 0"><a class="btn btn--outline btn--sm" href="commute?reverse={{$.C.ID}}">{{icon "arrows-up-down"}} Add the return trip</a></p>{{end}}</div></div>{{end}}
+  {{with .Deleted}}<div class="alert alert--success" role="status">{{icon "circle-check"}}<div><b>Deleted {{.}}</b> and its samples.</div></div>{{end}}
+  {{end}}
 
   {{if .Setup}}
   <div class="alert alert--warning" role="status">{{icon "alert-triangle"}}<div><b>Route sampling is paused</b>{{.Setup}}.{{if .SignedIn}} <a href="setup">Finish setup</a>.{{end}}</div></div>
@@ -53,6 +74,12 @@
       {{if $.Spark}}{{$.Spark}}<div class="stat__desc">Mean drive per day</div>{{else}}<div class="stat__desc">Source: {{or $.Provider "none yet"}}</div>{{end}}
     </div>
   </div>
+
+  <a class="card linkcard" href="roadworks{{if gt $.Routes 1}}?route={{$.RouteKey}}{{end}}">
+    <span class="stat__icon">{{icon "barrier-block"}}</span>
+    <span class="linkcard__text"><b>Roadworks on this route</b><span class="help">{{with $.Works}}{{.}} seen in the last two days{{else}}none seen in the last two days{{end}}</span></span>
+    {{icon "arrow-right"}}
+  </a>
 
   <div class="dir" id="departures">
     <div class="toolbar">
@@ -142,6 +169,7 @@
       {{end}}
     </div>
   </section>
+  {{if and $.SignedIn (eq $.Routes 1)}}<p class="addmore"><a class="btn btn--outline btn--sm" href="commute">{{icon "plus"}} Add a commute</a></p>{{end}}
   {{end}}{{else if .All}}
   <div class="grid grid--stats">
     <div class="card stat stat--featured">
@@ -168,11 +196,11 @@
   </div>
   <div class="grid grid--cards" id="departures">
     {{range .All}}
-    <a class="card cmcard" href="?commute={{.ID}}">
+    <a class="card cmcard" href="c/{{.ID}}{{with $.ProvQ}}?{{.}}{{end}}">
       <div class="cmcard__head"><h3>{{.Name}}</h3>{{if .Paused}}<span class="badge badge--warning">{{.Paused}}</span>{{end}}</div>
       <p class="help">{{with .Route}}{{.}} · {{end}}{{.Times}}, {{.Days}}</p>
       <dl class="cmcard__facts">
-        <div><dt>Today</dt><dd>{{with .Today}}leave <b>{{.Slot}}</b> · {{if .ArrivalLimit}}{{.Pct}}% on time{{else}}{{.MedianFmt}}{{end}}{{else}}<span class="subtle">no trip today</span>{{end}}</dd></div>
+        <div><dt>Today</dt><dd>{{with .Today}}leave <b>{{.Slot}}</b> · {{if .ArrivalLimit}}{{.Pct}}% on time{{else}}{{.MedianFmt}}{{end}}{{else}}{{with .Leave}}window from <b>{{.}}</b>{{else}}<span class="subtle">no trip today</span>{{end}}{{end}}</dd></div>
         <div><dt>Best</dt><dd>{{with .Best}}<b>{{.Slot}}</b> {{.Day}} · {{.MedianFmt}}{{else}}<span class="subtle">not enough data</span>{{end}}</dd></div>
         <div><dt>Typical drive</dt><dd>{{if .N}}{{.TypicalFmt}} <span class="subtle">· {{.N}} drives</span>{{else}}<span class="subtle">–</span>{{end}}</dd></div>
       </dl>
@@ -192,5 +220,5 @@
 </html>
 
 {{define "actions"}}
-{{if gt (len .Providers) 1}}<nav class="seg" aria-label="Data source">{{range .Providers}}<a href="{{$.Query $.CommuteID .}}"{{if eq . $.Provider}} aria-current="true"{{end}}>{{.}}</a>{{end}}</nav>{{end}}
+{{if gt (len .Providers) 1}}<nav class="seg" aria-label="Data source">{{range .Providers}}<a href="{{$.Query .}}"{{if eq . $.Provider}} aria-current="true"{{end}}>{{.}}</a>{{end}}</nav>{{end}}
 {{end}}

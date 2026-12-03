@@ -11,7 +11,7 @@
       <h1>{{if .IsNew}}Add a commute{{else}}Edit {{.Name}}{{end}}</h1>
       <p>{{if .ReverseOf}}Return trip of {{.ReverseOf}}: start and destination are swapped, check the times.{{else}}One trip you make regularly. Its departure window is sampled every {{.StepMin}} minutes on the days you pick.{{end}}</p>
     </div>
-    <a class="btn btn--ghost btn--sm" href="commutes">{{icon "arrow-back-up"}} All commutes</a>
+    <a class="btn btn--ghost btn--sm" href="{{if .IsNew}}./{{else}}c/{{.ID}}{{end}}">{{icon "arrow-back-up"}} {{if .IsNew}}Back{{else}}Back to the report{{end}}</a>
   </div>
 
   {{if not .CanSearch}}
@@ -30,6 +30,11 @@
           <label for="name">Name</label>
           <input type="text" id="name" name="name" value="{{.Name}}" placeholder="To work, Back home, Football …" maxlength="60" required>
           {{with index .Errors "name"}}<p class="err">{{.}}</p>{{end}}
+        </div>
+        <div class="field wide{{if index .Errors "place"}} field--error{{end}}">
+          <label for="place">Place name in the list <span class="src">optional</span></label>
+          <input type="text" id="place" name="place" value="{{.Place}}" placeholder="Work, Football …" maxlength="40">
+          {{with index .Errors "place"}}<p class="err">{{.}}</p>{{else}}<p class="help">A trip and its return trip share one row, named after the place. Leave empty to use this commute's name without “To”.</p>{{end}}
         </div>
         {{template "addr" .Origin}}
         {{template "addr" .Dest}}
@@ -91,7 +96,7 @@
     <div class="savebar">
       <span class="help">{{if .CallsPerDay}}≈ {{.CallsPerDay}} requests per provider on a sampled day.{{else}}Saved commutes start sampling at the next slot.{{end}}</span>
       <span class="row-actions">
-        <a class="btn btn--ghost" href="commutes">Cancel</a>
+        <a class="btn btn--ghost" href="{{if .IsNew}}./{{else}}c/{{.ID}}{{end}}">Cancel</a>
         <button type="submit" class="btn btn--primary">{{if .IsNew}}{{icon "plus"}} Add commute{{else}}{{icon "check"}} Save commute{{end}}</button>
       </span>
     </div>

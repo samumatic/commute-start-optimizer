@@ -31,17 +31,34 @@
   <input type="checkbox" id="nav" class="sr" aria-hidden="true" tabindex="-1">
   <aside class="side" aria-label="Main navigation">
     <div class="brand">{{template "brand"}}<div><div class="brand__name">Commute</div><div class="brand__sub">Departure optimizer</div></div></div>
-    <div class="side__label">Pages</div>
-    <a class="side__item" href="./{{.Here}}"{{if eq .Active "report"}} aria-current="page"{{end}}>{{icon "chart-line"}} Report</a>
-    <nav class="side__sub" aria-label="Sections of the report page">
-      <a class="side__subitem" href="./{{.Here}}#overview" data-spy="overview">Overview</a>
-      <a class="side__subitem" href="./{{.Here}}#departures" data-spy="departures">Departures</a>
-      <a class="side__subitem" href="./{{.Here}}#trends" data-spy="trends">Trends</a>
+    {{if .Multi}}
+    <a class="side__item" href="./"{{if .Today}} aria-current="page"{{end}}>{{icon "calendar-stats"}} Today</a>
+    {{with .Nav}}
+    {{if .Filter}}<form class="side__find" role="search" method="get" action="" data-navfind>
+      <input type="search" name="q" value="{{.Q}}" placeholder="Filter commutes" aria-label="Filter commutes" autocomplete="off" data-navfilter><kbd aria-hidden="true">/</kbd>
+    </form>{{end}}
+    <div class="side__label side__label--row"><span>Commutes</span><span>Leave</span></div>
+    <nav class="side__list" aria-label="Commutes" data-navlist>
+      {{range .Rows}}{{template "navrow" (rowIn . $.Here)}}{{end}}
+      {{with .Other}}<details class="side__other"{{if $.Nav.Open}} open{{end}}>
+        <summary class="side__label side__label--row"><span>Other days ({{len .}})</span>{{icon "chevron-down"}}</summary>
+        {{range .}}{{template "navrow" (rowIn . $.Here)}}{{end}}
+      </details>{{end}}
+      {{if and .Filter .Q}}{{if not (or .Rows .Other)}}<p class="side__none">No commute matches “{{.Q}}”.</p>{{end}}{{end}}
     </nav>
-    <a class="side__item" href="roadworks"{{if eq .Active "roadworks"}} aria-current="page"{{end}}>{{icon "barrier-block"}} Roadworks{{with .NewWorks}} <span class="badge badge--warning">{{.}} new</span>{{end}}</a>
-    {{if .User}}
-    <a class="side__item" href="commutes"{{if eq .Active "commutes"}} aria-current="page"{{end}}>{{icon "route"}} Commutes</a>
     {{end}}
+    {{if .User}}<a class="side__item side__item--add" href="commute">{{icon "plus"}} Add commute</a>{{end}}
+    <div class="side__label side__label--divided">Pages</div>
+    {{else}}
+    <div class="side__label">Pages</div>
+    <a class="side__item" href="{{.ReportHref}}"{{if eq .Active "report"}} aria-current="page"{{end}}>{{icon "chart-line"}} Report</a>
+    {{if .Routes}}<nav class="side__sub" aria-label="Sections of the report page">
+      <a class="side__subitem" href="{{.ReportHref}}#overview" data-spy="overview">Overview</a>
+      <a class="side__subitem" href="{{.ReportHref}}#departures" data-spy="departures">Departures</a>
+      <a class="side__subitem" href="{{.ReportHref}}#trends" data-spy="trends">Trends</a>
+    </nav>{{end}}
+    {{end}}
+    <a class="side__item" href="roadworks"{{if eq .Active "roadworks"}} aria-current="page"{{end}}>{{icon "barrier-block"}} Roadworks{{with .NewWorks}} <span class="badge badge--warning">{{.}} new</span>{{end}}</a>
     {{if .Admin}}
     <div class="side__label side__label--divided">Admin</div>
     <a class="side__item" href="users"{{if eq .Active "users"}} aria-current="page"{{end}}>{{icon "users"}} Users</a>
@@ -64,12 +81,9 @@
   <div class="main">
     <header class="topbar">
       <label for="nav" class="btn btn--ghost btn--icon nav-toggle" aria-label="Open navigation">{{icon "layout-dashboard"}}</label>
-      <div class="topbar__title">{{icon "route"}} {{if eq .Active "settings"}}Settings{{else if eq .Active "profile"}}Profile{{else if eq .Active "users"}}Users{{else if eq .Active "commutes"}}Commutes{{else if eq .Active "roadworks"}}Roadworks{{else if eq .Active "setup"}}Getting started{{else}}Commute report{{end}}</div>
-      {{if .Picker}}
-      <details class="menu picker">
-        <summary class="btn btn--outline btn--sm" aria-label="Commute shown: {{.PickName}}">{{icon "route"}}<span class="picker__name">{{.PickName}}</span>{{icon "chevron-down"}}</summary>
-        <nav class="menu__body menu__body--list" aria-label="Pick a commute">{{range .Picker}}<a href="?commute={{if .ID}}{{.ID}}{{else}}all{{end}}"{{if .Current}} aria-current="true"{{end}}>{{if .ID}}{{.Name}}{{else}}<b>{{.Name}}</b>{{end}}{{if .Current}} {{icon "check"}}{{end}}</a>{{end}}</nav>
-      </details>
+      <div class="topbar__title{{if and .Multi (eq .Active "report")}} topbar__title--switchable{{end}}">{{icon "route"}} <span>{{.Title}}</span></div>
+      {{if and .Multi (eq .Active "report")}}
+      <button type="button" class="topbar__switch" aria-haspopup="dialog" aria-controls="switcher" data-sheet-open>{{icon "route"}}<span>{{.Title}}</span>{{icon "chevron-down"}}<span class="sr">: switch commute</span></button>
       {{end}}
       <div class="topbar__right">
         {{block "actions" .}}{{end}}
@@ -77,6 +91,33 @@
       </div>
     </header>
     <main class="content">
+{{if and .Multi (eq .Active "report")}}{{template "sheet" .}}{{end}}
+{{end}}
+
+{{define "navrow"}}<div class="side__rowwrap" data-name="{{.Row.Name}}"{{if .Row.Current}} data-current{{end}}>
+  <a class="side__item side__row" href="{{.Row.Href}}"{{if .Row.Current}} aria-current="page"{{end}}><span class="side__name">{{.Row.Name}}</span><span class="side__time">{{or .Row.Leave "–"}}</span></a>
+  {{if and .Row.Current .Here}}<nav class="side__sub" aria-label="Sections of the report page">
+    <a class="side__subitem" href="{{.Here}}#overview" data-spy="overview">Overview</a>
+    <a class="side__subitem" href="{{.Here}}#departures" data-spy="departures">Departures</a>
+    <a class="side__subitem" href="{{.Here}}#trends" data-spy="trends">Trends</a>
+  </nav>{{end}}
+</div>{{end}}
+
+{{/* The phone's commute switcher: the top bar's title opens it. The current route is ticked and first. */}}
+{{define "sheet"}}
+<dialog class="sheet" id="switcher" aria-label="Switch commute">
+  <div class="sheet__head"><span class="sheet__grab" aria-hidden="true"></span>
+    <form method="dialog"><button class="btn btn--ghost btn--icon btn--sm" aria-label="Close">{{icon "x"}}</button></form></div>
+  {{with .Nav}}
+  {{if .Filter}}<div class="side__find"><input type="search" placeholder="Filter commutes" aria-label="Filter commutes" autocomplete="off" data-navfilter></div>{{end}}
+  <nav class="sheet__list" aria-label="Commutes" data-navlist>
+    <a class="sheet__item" href="./"{{if $.Today}} aria-current="page"{{end}}><span>Today</span>{{if $.Today}}{{icon "check"}}{{end}}</a>
+    <div class="side__label side__label--row"><span>Commutes</span><span>Leave</span></div>
+    {{range .Pinned}}<div class="side__rowwrap" data-name="{{.Name}}"{{if .Current}} data-current{{end}}><a class="sheet__item" href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}><span>{{.Name}}{{if .Current}} {{icon "check"}}{{end}}</span><span class="side__time">{{or .Leave "–"}}</span></a></div>{{end}}
+  </nav>
+  {{end}}
+  {{if .User}}<a class="sheet__item sheet__item--add" href="commute">{{icon "plus"}} Add commute</a>{{end}}
+</dialog>
 {{end}}
 
 {{define "bottom"}}
@@ -129,7 +170,7 @@
       if (t !== o) e.setAttribute('title', t);
     });
   }
-  var root = document.querySelector('.main') || document.body;
+  var root = document.querySelector('.app') || document.body; // the sidebar's times too
   fix(root);
   new MutationObserver(function (ms) {
     ms.forEach(function (m) {
@@ -152,6 +193,41 @@
     links.forEach(function (a, i) { if (i === cur) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current'); });
   }
   addEventListener('scroll', spy, { passive: true }); addEventListener('hashchange', spy); spy();
+})();
+// Commute list: the filter hides rows that don't match (never the current one), "/" focuses it;
+// the phone's sheet opens from the title in the top bar.
+(function () {
+  document.querySelectorAll('[data-navfilter]').forEach(function (input) {
+    var list = input.closest('.side, .sheet').querySelector('[data-navlist]');
+    var other = list && list.querySelector('.side__other');
+    var wasOpen = other && other.open;
+    var form = input.closest('[data-navfind]');
+    if (form) form.addEventListener('submit', function (e) { e.preventDefault(); });
+    input.addEventListener('input', function () {
+      var q = input.value.trim().toLowerCase();
+      list.querySelectorAll('.side__rowwrap').forEach(function (row) {
+        row.hidden = !!q && !row.hasAttribute('data-current') && row.dataset.name.toLowerCase().indexOf(q) < 0;
+      });
+      if (other) other.open = q ? true : wasOpen;
+    });
+  });
+  addEventListener('keydown', function (e) {
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target; if (t.closest && t.closest('input, textarea, select, [contenteditable]')) return;
+    var sheet = document.getElementById('switcher');
+    var input = sheet && sheet.open ? sheet.querySelector('[data-navfilter]') : document.querySelector('.side [data-navfilter]');
+    if (!input || !input.offsetParent) return;
+    e.preventDefault(); input.focus();
+  });
+  document.querySelectorAll('form[data-confirm]').forEach(function (f) {
+    f.addEventListener('submit', function (e) { if (!confirm(f.dataset.confirm)) e.preventDefault(); });
+  });
+  var sheet = document.getElementById('switcher');
+  if (!sheet || !sheet.showModal) return;
+  document.querySelectorAll('[data-sheet-open]').forEach(function (b) {
+    b.addEventListener('click', function () { sheet.showModal(); });
+  });
+  sheet.addEventListener('click', function (e) { if (e.target === sheet) sheet.close(); }); // the backdrop
 })();
 // Numbers count up once, quickly, when a page opens.
 (function () {

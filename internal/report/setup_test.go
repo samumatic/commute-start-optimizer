@@ -216,7 +216,9 @@ func TestDisplayNameAndRoadworksPage(t *testing.T) {
 		}
 	}
 	// the nav badge shows on every page, the report no longer carries the list
-	if _, body := do(t, c, srv, "GET", "/", nil); !strings.Contains(body, "1 new") || strings.Contains(body, "Lane closed") {
+	_, loc := do(t, c, srv, "GET", "/", nil) // one route: its report
+	if _, body := do(t, c, srv, "GET", loc, nil); !strings.HasPrefix(loc, "/c/") || !strings.Contains(body, "1 new") || strings.Contains(body, "Lane closed") ||
+		!strings.Contains(body, "Roadworks on this route") || !strings.Contains(body, "1 seen in the last two days") {
 		t.Fatal("report page roadworks")
 	}
 }

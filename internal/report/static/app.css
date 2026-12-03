@@ -355,7 +355,7 @@ input[type=time] { max-width: 9em; }
   .topbar__title { display: none; }
   .grid--stats { grid-template-columns: minmax(0, 1fr); }
   .topbar .btn__label { display: none; }
-  .topbar .btn--sm:not(.picker > summary) { width: 32px; padding: 0; }
+  .topbar .btn--sm { width: 32px; padding: 0; }
 }
 /* ---------- setup guide ---------- */
 .auth--wide .auth__box { max-width: 560px; }
@@ -582,11 +582,74 @@ input[type=time] { max-width: 9em; }
   .perday td:last-child { grid-column: 2; padding-top: 0; }
 }
 
-/* Commute picker in the top bar: one choice for the report and roadworks pages. */
-.picker { position: relative; min-width: 0; flex: none; }
-.picker > summary { width: max-content; max-width: min(60vw, 320px); }
-.picker__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.picker .menu__body { position: absolute; z-index: 30; left: 0; top: 100%; box-shadow: var(--shadow-md, 0 8px 24px rgb(0 0 0 / .15)); }
+/* Commute list in the sidebar: one row per route with today's departure; the phone gets it as a sheet. */
+.side { overflow-y: auto; scrollbar-width: thin; }
+.side__label--row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); }
+.side__list { display: flex; flex-direction: column; gap: var(--space-2); }
+.side__rowwrap[hidden] { display: none; }
+.side__row { justify-content: space-between; }
+.side__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side__time { flex: none; font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 500; color: var(--color-fg-subtle); }
+.side__row[aria-current] .side__time { color: var(--color-primary-500); }
+.side__item--add { color: var(--color-fg-subtle); font-weight: 400; }
+.side__other > summary { list-style: none; cursor: pointer; border-radius: var(--radius-md); }
+.side__other > summary::-webkit-details-marker { display: none; }
+.side__other > summary:hover { color: var(--color-fg-default); }
+.side__other > summary .ico { width: 14px; height: 14px; transition: transform var(--transition-base); transform: rotate(-90deg); }
+.side__other[open] > summary .ico { transform: none; }
+.side__find { position: relative; margin: var(--space-8) 0 var(--space-2); }
+.side__find input { width: 100%; height: 32px; padding: 0 28px 0 var(--space-10); border-radius: var(--radius-md); border: var(--border-width-100) solid var(--color-border-default);
+  background: var(--color-bg-surface); color: var(--color-fg-default); font: inherit; font-size: 13px; }
+.side__find input:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 1px; }
+.side__find kbd { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font: inherit; font-size: 11px; line-height: 16px; padding: 0 5px;
+  border: var(--border-width-100) solid var(--color-border-default); border-radius: 4px; color: var(--color-fg-subtle); pointer-events: none; }
+.side__find input:focus + kbd, .side__find input:not(:placeholder-shown) + kbd { display: none; }
+.side__none { padding: var(--space-4) var(--space-10); font-size: 13px; color: var(--color-fg-subtle); }
+
+/* Phone: the page title opens the commute list as a bottom sheet. */
+.topbar__switch { display: none; align-items: center; gap: var(--space-6); min-width: 0; max-width: 100%; padding: 6px var(--space-10); margin-left: calc(-1 * var(--space-6));
+  border: 0; border-radius: var(--radius-md); background: none; color: var(--color-fg-default); font: inherit; font-weight: 600; cursor: pointer; }
+.topbar__switch > span:not(.sr) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar__switch:hover { background: var(--color-bg-subtle); }
+.topbar__switch:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+.sheet { position: fixed; inset: auto 0 0 0; margin: 0; width: 100%; max-width: none; max-height: min(80vh, 640px); padding: var(--space-8) var(--space-16) calc(var(--space-16) + env(safe-area-inset-bottom));
+  border: 0; border-top: var(--border-width-100) solid var(--color-border-default); border-radius: 18px 18px 0 0; background: var(--color-bg-surface); color: var(--color-fg-default);
+  box-shadow: var(--shadow-xl); overflow-y: auto; overscroll-behavior: contain; }
+.sheet::backdrop { background: rgb(0 0 0 / .4); }
+.sheet[open] { animation: sheet-up 220ms var(--ease-out); }
+@keyframes sheet-up { from { transform: translateY(100%); } }
+.sheet__head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; margin-bottom: var(--space-4); }
+.sheet__grab { grid-column: 2; width: 36px; height: 4px; border-radius: 2px; background: var(--color-border-default); }
+.sheet__head form { grid-column: 3; justify-self: end; }
+.sheet__list { display: flex; flex-direction: column; gap: 2px; }
+.sheet__item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); min-height: 44px; padding: 0 var(--space-10);
+  border-radius: var(--radius-md); color: var(--color-fg-default); text-decoration: none; font-weight: 500; }
+.sheet__item > span:first-child { display: flex; align-items: center; gap: var(--space-6); min-width: 0; }
+.sheet__item:hover { background: var(--color-bg-subtle); }
+.sheet__item[aria-current] { background: var(--color-bg-subtle); }
+.sheet__item[aria-current] .ico { color: var(--color-primary-500); }
+.sheet__item--add { margin-top: var(--space-4); color: var(--color-fg-muted); font-weight: 400; justify-content: flex-start; }
+@media (max-width: 560px) {
+  .topbar__switch { display: inline-flex; }
+  .more .menu__body { left: 0; right: auto; } /* the header wraps: the menu opens towards the page */
+}
+
+/* Header of a commute: direction of a pair, then the ⋯ menu (edit, pause, delete). */
+.page-head:has(.page-head__acts) > div:first-child { flex: 1 1 360px; min-width: 0; }
+.page-head__acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); flex: none; }
+.more { position: relative; }
+.more[open] > summary .ico { transform: none; }
+.more .menu__body { position: absolute; z-index: 30; right: 0; top: 100%; min-width: 220px; box-shadow: var(--shadow-md, 0 8px 24px rgb(0 0 0 / .15)); }
+.menu__body--list form { display: contents; }
+.menu__body--list button { display: flex; align-items: center; gap: var(--space-8); width: 100%; padding: 8px var(--space-12); border: 0; background: none;
+  border-radius: var(--radius-md); color: var(--color-fg-default); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.menu__body--list button:hover { background: var(--color-bg-subtle); }
+.menu__body--list button.danger { color: var(--color-danger-600, #c0362c); }
+.menu__body--list a { justify-content: flex-start !important; }
+.linkcard { display: flex; align-items: center; gap: var(--space-12); color: inherit; text-decoration: none; padding-block: var(--space-12); transition: border-color var(--transition-base); }
+.linkcard:hover { border-color: var(--color-border-focus); }
+.linkcard__text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.addmore { margin-top: var(--space-16); }
 .menu__body--list { gap: 2px; padding: var(--space-4, 4px); min-width: 220px; }
 .menu__body--list a { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); padding: 8px var(--space-12);
   border-radius: var(--radius-md); color: var(--color-fg-default); text-decoration: none; font-size: 14px; }

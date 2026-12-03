@@ -49,7 +49,8 @@ CREATE TABLE IF NOT EXISTS commutes (
 	provider          TEXT    NOT NULL DEFAULT '', -- google | tomtom | empty = every configured one
 	enabled           INTEGER NOT NULL DEFAULT 1,
 	position          INTEGER NOT NULL DEFAULT 0,
-	user_id           INTEGER           -- owner
+	user_id           INTEGER,          -- owner
+	place             TEXT    NOT NULL DEFAULT '' -- name of the route in the sidebar; empty = derived
 );
 
 -- per-weekday departure window and arrival target of a commute with "different times per day"

@@ -13,6 +13,7 @@
       <h1>Roadworks</h1>
       <p>Autobahn roadworks on your routes, in your driving direction: when they run, and how much they slow you down. Checked once a day.</p>
     </div>
+    {{with .Chips}}<nav class="seg seg--scroll" aria-label="Route">{{range .}}<a href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
   </div>
 
   {{if or .OnRoute .Planned .Nearby}}
