@@ -182,3 +182,37 @@ func trendText(ms []MonthStat) string {
 	}
 	return fmt.Sprintf("%s was %.0f min quicker than %s", name(b), -d, name(a))
 }
+
+// fmtDate is the one way dates are written: "Tue 8 Dec", with the year only when it isn't now's
+// ("Fri 2 Apr 2027"), and ", 15:04" when clock is set.
+func fmtDate(t, now time.Time, clock bool) string {
+	f := "Mon 2 Jan"
+	if t.Year() != now.Year() {
+		f += " 2006"
+	}
+	if clock {
+		f += ", 15:04"
+	}
+	return t.Format(f)
+}
+
+// noteDrives keeps the date of the newest drive in points for the page head.
+func (d *pageData) noteDrives(points []store.Point, now time.Time) {
+	for _, p := range points {
+		if p.LocalDate > d.lastDate {
+			d.lastDate = p.LocalDate
+		}
+	}
+	t, err := time.ParseInLocation("2006-01-02", d.lastDate, now.Location())
+	if err != nil {
+		return
+	}
+	switch daysAhead(t, now) {
+	case 0:
+		d.LastDrive = "today"
+	case -1:
+		d.LastDrive = "yesterday"
+	default:
+		d.LastDrive = fmtDate(t, now, false)
+	}
+}

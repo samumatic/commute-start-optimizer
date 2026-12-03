@@ -45,10 +45,10 @@ func TestAnalyzeRoadworks(t *testing.T) {
 	if a.Status != "active" || a.Delay.Trips != 3 || a.Delay.Slowed != 1 || a.Delay.AvgS != 60 || a.Delay.MaxS != 180 {
 		t.Fatalf("active: %s %+v", a.Status, a.Delay)
 	}
-	if a.Progress() < 20 || a.Progress() > 30 || a.When() != "Until 1 Mar 2027 · 3 months left" {
+	if a.Progress() < 20 || a.Progress() > 30 || a.When() != "Until Mon 1 Mar 2027 · 3 months left" {
 		t.Fatalf("active time: %d%% %q", a.Progress(), a.When())
 	}
-	if p.Status != "planned" || p.Delay.Known() || p.Clash != "In place during your Out window on Mon 7 Dec" || p.When() != "Starts Mon 7 Dec 2026, 06:00" {
+	if p.Status != "planned" || p.Delay.Known() || p.Clash != "In place during your Out window on Mon 7 Dec" || p.When() != "Starts Mon 7 Dec, 06:00" {
 		t.Fatalf("planned: %s %+v %q %q", p.Status, p.Delay, p.Clash, p.When())
 	}
 	if n.OnRoute() || n.Status != "active" {

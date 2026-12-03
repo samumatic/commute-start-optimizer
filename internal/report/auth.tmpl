@@ -18,7 +18,7 @@
       <a class="btn btn--outline btn--block" href="auth/oidc/login">{{icon "shield-lock"}} Sign in with {{.OIDC}}</a>
       <div class="divider" style="margin:16px 0">or with your password</div>
       {{end}}
-      <form method="post" action="{{if .Register}}register{{else}}login{{end}}">
+      <form method="post" action="{{if .Register}}register{{else}}login{{end}}" novalidate>
         {{if .Register}}
         {{if .First}}<input type="hidden" name="tz" id="tz">{{end}}
         <script>try { var tz = document.getElementById('tz'); if (tz) tz.value = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}</script>

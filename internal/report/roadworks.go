@@ -92,7 +92,7 @@ func (r rwView) date(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.In(r.loc).Format("2 Jan 2006")
+	return fmtDate(t.In(r.loc), r.now.In(r.loc), false)
 }
 
 func (r rwView) StartFmt() string    { return r.date(r.Start()) }
@@ -156,7 +156,7 @@ func (r rwView) When() string {
 	switch r.Status {
 	case "planned":
 		if next := r.nextWindow(); next != nil {
-			return "Starts " + next.From.In(r.loc).Format("Mon 2 Jan 2006, 15:04")
+			return "Starts " + fmtDate(next.From.In(r.loc), r.now.In(r.loc), true)
 		}
 		return "Planned, start not published"
 	case "paused":
@@ -458,7 +458,7 @@ func analyzeRoadworks(rws []store.Roadwork, on map[string][]int64, samples []sto
 	onCommute := map[int64][]int{} // commute id -> indexes into views
 	for _, rw := range rws {
 		v := rwView{Roadwork: rw, Details: roadworks.ParseDetails(rw.Raw), loc: loc, now: now,
-			New: now.Sub(rw.FirstSeen) < 7*24*time.Hour && rw.FirstSeen.Sub(first) >= 24*time.Hour, FirstSeen: rw.FirstSeen.In(loc).Format("2 Jan 2006"),
+			New: now.Sub(rw.FirstSeen) < 7*24*time.Hour && rw.FirstSeen.Sub(first) >= 24*time.Hour, FirstSeen: fmtDate(rw.FirstSeen.In(loc), now.In(loc), false),
 			DistanceM: int(rw.DistanceM)}
 		v.Status = status(v.Details, now)
 		for _, id := range on[rw.Identifier] {

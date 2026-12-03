@@ -24,7 +24,6 @@
     <input type="hidden" name="id" value="{{.ID}}">
     {{if .FromSetup}}<input type="hidden" name="guide" value="1">{{end}}
     <section class="card">
-      <div class="card__head"><div><h2>Where</h2><p>Search an address or a place name, then pick a suggestion to pin the exact spot.</p></div></div>
       <div class="form-grid">
         <div class="field wide{{if index .Errors "name"}} field--error{{end}}">
           <label for="name">Name</label>
@@ -32,10 +31,16 @@
           {{with index .Errors "name"}}<p class="err">{{.}}</p>{{end}}
         </div>
         <div class="field wide{{if index .Errors "place"}} field--error{{end}}">
-          <label for="place">Place name in the list <span class="src">optional</span></label>
+          <label for="place">Place name in the list <span class="badge">optional</span></label>
           <input type="text" id="place" name="place" value="{{.Place}}" placeholder="Work, Football …" maxlength="40">
           {{with index .Errors "place"}}<p class="err">{{.}}</p>{{else}}<p class="help">A trip and its return trip share one row, named after the place. Leave empty to use this commute's name without “To”.</p>{{end}}
         </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card__head"><div><h2>Where</h2><p>Search an address or a place name, then pick a suggestion to pin the exact spot.</p></div></div>
+      <div class="form-grid">
         {{template "addr" .Origin}}
         {{template "addr" .Dest}}
       </div>
@@ -86,7 +91,8 @@
         <div class="field wide{{if index .Errors "provider"}} field--error{{end}}">
           <span class="field__label">Ask</span>
           <div class="chips">{{range .Providers}}<label class="chip"><input type="radio" name="provider" value="{{.Value}}"{{if eq .Value $.Provider}} checked{{end}}{{if and .NoKey (ne .Value $.Provider)}} disabled{{end}}><span>{{.Label}}{{if .NoKey}} (no key){{end}}</span></label>{{end}}</div>
-          <p class="help">Asking only one provider halves the requests this commute uses.</p>
+          {{range .Providers}}{{if and .NoKey (eq .Value $.Provider)}}<p class="err">{{.Label}} has no key, so this commute isn't sampled. Pick another source{{if $.Admin}} or <a href="settings#keys">add the key</a>{{end}}.</p>{{end}}{{end}}
+          <p class="help">Sources without a key can't be picked. Asking only one provider halves the requests this commute uses.</p>
           {{with index .Errors "provider"}}<p class="err">{{.}}</p>{{end}}
         </div>
         <label class="switch wide"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}><span><b>Sample this commute</b><span class="help">Switch off to pause it; its data stays in the report.</span></span></label>

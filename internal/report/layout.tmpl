@@ -53,7 +53,7 @@
     {{else}}
     <div class="side__label">Pages</div>
     <a class="side__item" href="{{.ReportHref}}"{{if eq .Active "report"}} aria-current="page"{{end}}>{{icon "chart-line"}} Report</a>
-    {{if .Routes}}<nav class="side__sub" aria-label="Sections of the report page">
+    {{if and .Routes (eq .Active "report")}}<nav class="side__sub" aria-label="Sections of the report page">
       <a class="side__subitem" href="{{.ReportHref}}#overview" data-spy="overview">Overview</a>
       <a class="side__subitem" href="{{.ReportHref}}#departures" data-spy="departures">Departures</a>
       <a class="side__subitem" href="{{.ReportHref}}#trends" data-spy="trends">Trends</a>
@@ -81,7 +81,7 @@
   <label for="nav" class="scrim" aria-hidden="true"></label>
   <div class="main">
     <header class="topbar">
-      <label for="nav" class="btn btn--ghost btn--icon nav-toggle" aria-label="Open navigation">{{icon "layout-dashboard"}}</label>
+      <label for="nav" class="btn btn--ghost btn--icon nav-toggle" aria-label="Open navigation">{{icon "menu-2"}}</label>
       <div class="topbar__title{{if and .Multi (eq .Active "report")}} topbar__title--switchable{{end}}">{{icon "route"}} <span>{{.Title}}</span></div>
       {{if and .Multi (eq .Active "report")}}
       <button type="button" class="topbar__switch" aria-haspopup="dialog" aria-controls="switcher" data-sheet-open>{{icon "route"}}<span>{{.Title}}</span>{{icon "chevron-down"}}<span class="sr">: switch commute</span></button>
