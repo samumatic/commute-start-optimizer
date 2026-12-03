@@ -293,10 +293,20 @@ func (s *Server) roadworksPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, _ := s.subject(r)
-	commutes, err := s.Store.CommutesOf(ctx, owner)
+	mineAll, err := s.Store.CommutesOf(ctx, owner)
 	if err != nil {
 		fail(err)
 		return
+	}
+	picked := s.pick(r, mineAll)
+	commutes := mineAll
+	if picked != 0 {
+		commutes = nil
+		for _, c := range mineAll {
+			if c.ID == picked {
+				commutes = append(commutes, c)
+			}
+		}
 	}
 	samples, err := s.Store.TrafficSamples(ctx, now.Add(-delayDays*24*time.Hour))
 	if err != nil {
@@ -314,7 +324,9 @@ func (s *Server) roadworksPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rws, routes = mine(rws, on, commutes, all, routes, cfg.RoadworksRadius)
-	d := roadworksData{shell: s.frame(r, "roadworks"), Radius: int(cfg.RoadworksRadius), Swept: len(routes) > 0,
+	sh := s.frame(r, "roadworks")
+	picker(&sh, mineAll, picked)
+	d := roadworksData{shell: sh, Radius: int(cfg.RoadworksRadius), Swept: len(routes) > 0,
 		Measured: len(samples) > 0, DelayDays: delayDays, Tiles: cfg.MapTiles}
 	views, sums := analyzeRoadworks(rws, on, samples, commutes, now, cfg.Location)
 	d.Summaries = sums

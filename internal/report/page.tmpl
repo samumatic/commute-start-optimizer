@@ -8,12 +8,9 @@
 {{template "top" .}}
   <div class="page-head" id="overview">
     <div>
-      <h1>{{with .C}}{{.Name}}{{else}}Overview{{end}}</h1>
+      <h1>{{with .C}}{{.Name}}{{else}}{{if .All}}All commutes{{else}}Overview{{end}}{{end}}</h1>
       <p>{{with .C}}{{if .Route}}{{.Route}} · {{end}}leaves {{.Window}}, {{.Days}} · {{end}}{{.Samples}} observed drives · source {{or .Provider "none yet"}} · updated {{.Generated}}</p>
     </div>
-    {{if gt (len .Tabs) 1}}
-    <nav class="seg seg--scroll" aria-label="Commute">{{range .Tabs}}<a href="{{$.Query .ID $.Provider}}"{{if .Current}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>
-    {{end}}
   </div>
 
   {{if .Setup}}
@@ -22,7 +19,7 @@
   <div class="alert alert--warning" role="status">{{icon "alert-triangle"}}<div><b>This commute is not sampled</b>{{.Paused}}.{{if $.SignedIn}} <a href="commute?id={{.ID}}">Edit the commute</a>.{{end}}</div></div>
   {{end}}{{end}}{{end}}
 
-  {{with .C}}
+  {{if .C}}{{with .C}}
   <div class="grid grid--stats">
     <div class="card stat stat--featured">
       <div class="stat__title"><span class="stat__icon">{{icon "clock"}}</span>Best departure</div>
@@ -121,6 +118,45 @@
       {{end}}
     </div>
   </section>
+  {{end}}{{else if .All}}
+  <div class="grid grid--stats">
+    <div class="card stat stat--featured">
+      <div class="stat__title"><span class="stat__icon">{{icon "clock"}}</span>Saved per week</div>
+      {{if .Totals.Saved}}<div class="stat__value">{{.Totals.SavedFmt}}</div>
+      <div class="stat__desc">leaving at each day's best time instead of its worst</div>
+      {{else}}<div class="stat__value subtle">–</div><div class="stat__desc">Appears once the windows have been sampled.</div>{{end}}
+    </div>
+    <div class="card stat">
+      <div class="stat__title"><span class="stat__icon">{{icon "car"}}</span>On the road per week</div>
+      {{if .Totals.Week}}<div class="stat__value">{{.Totals.WeekFmt}}</div><div class="stat__desc">median drives at the best times</div>
+      {{else}}<div class="stat__value subtle">–</div><div class="stat__desc">No data yet</div>{{end}}
+    </div>
+    <div class="card stat">
+      <div class="stat__title"><span class="stat__icon">{{icon "route"}}</span>Commutes</div>
+      <div class="stat__value">{{.Totals.Active}}<span class="stat__of"> of {{.Totals.Total}}</span></div>
+      <div class="stat__desc">sampled now</div>
+    </div>
+    <div class="card stat">
+      <div class="stat__title"><span class="stat__icon">{{icon "calendar-stats"}}</span>Observed drives</div>
+      <div class="stat__value" data-count>{{.Totals.Drives}}</div>
+      <div class="stat__desc">source {{or .Provider "none yet"}}</div>
+    </div>
+  </div>
+  <div class="grid grid--cards" id="departures">
+    {{range .All}}
+    <a class="card cmcard" href="?commute={{.ID}}">
+      <div class="cmcard__head"><h3>{{.Name}}</h3>{{if .Paused}}<span class="badge badge--warning">{{.Paused}}</span>{{end}}</div>
+      <p class="help">{{with .Route}}{{.}} · {{end}}{{.Times}}, {{.Days}}</p>
+      <dl class="cmcard__facts">
+        <div><dt>Today</dt><dd>{{with .Today}}leave <b>{{.Slot}}</b> · {{.MedianFmt}}{{else}}<span class="subtle">no trip today</span>{{end}}</dd></div>
+        <div><dt>Best</dt><dd>{{with .Best}}<b>{{.Slot}}</b> {{.Day}} · {{.MedianFmt}}{{else}}<span class="subtle">not enough data</span>{{end}}</dd></div>
+        <div><dt>Typical drive</dt><dd>{{if .N}}{{.TypicalFmt}} <span class="subtle">· {{.N}} drives</span>{{else}}<span class="subtle">–</span>{{end}}</dd></div>
+      </dl>
+      {{with .Spark}}<div class="cmcard__spark">{{.}}</div>{{end}}
+      <span class="cmcard__go">Open {{icon "arrow-right"}}</span>
+    </a>
+    {{end}}
+  </div>
   {{else}}
   <section class="card">
     <div class="empty"><span class="empty__icon">{{icon "route"}}</span><b>No commutes yet</b><span>Add the trips you want to time: home to work, back home, home to football, anything.</span>{{if .SignedIn}}<a class="btn btn--primary btn--sm" href="commute">{{icon "plus"}} Add a commute</a>{{end}}</div>

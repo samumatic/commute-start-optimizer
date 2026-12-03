@@ -56,6 +56,8 @@ type shell struct {
 	Active   string // report | roadworks | commutes | profile | users | settings | setup
 	NewWorks int    // roadworks on a route first seen this week, for the nav badge
 	Here     string // query of the report page being shown, so section links keep the commute
+	Picker   []tab  // the commute picker of the report and roadworks pages; empty with one commute
+	PickName string // what the picker shows: a commute's name or "All commutes"
 }
 
 // Initials for the avatar: first letters of the first two words of the display name.
@@ -176,8 +178,9 @@ type pageData struct {
 	Samples    int
 	Spark      template.HTML
 	Legend     []legendItem
-	Tabs       []tab
-	C          *commuteView // nil when no commute exists yet
+	C          *commuteView   // the picked commute; nil on the overview or without commutes
+	All        []overviewCard // the overview of all commutes
+	Totals     overviewTotals
 	TargetNote string
 	Setup      string // why sampling is paused, if it is
 	SignedIn   bool
@@ -188,6 +191,8 @@ func (d *pageData) Query(commute int64, prov string) string {
 	q := url.Values{}
 	if commute != 0 {
 		q.Set("commute", strconv.FormatInt(commute, 10))
+	} else if d.C == nil && len(d.All) > 0 {
+		q.Set("commute", "all")
 	}
 	if prov != "" {
 		q.Set("provider", prov)
@@ -220,16 +225,61 @@ func (s Stat) MedianFmt() string           { return fmtMin(s.Median) }
 func (s Stat) MeanFmt() string             { return fmtMin(s.Mean) }
 func (s Stat) P90Fmt() string              { return fmtMin(s.P90) }
 
+// pick is the commute the report and roadworks pages show: ?commute=ID or ?commute=all, else the
+// last one picked in this browser session; 0 means all of them. One commute is always picked.
+func (s *Server) pick(r *http.Request, commutes []store.Commute) int64 {
+	ctx := r.Context()
+	var id int64
+	if q := r.URL.Query().Get("commute"); q != "" {
+		id, _ = strconv.ParseInt(q, 10, 64) // "all" parses as 0
+		s.sm.Put(ctx, "pick", id)
+	} else {
+		id = s.sm.GetInt64(ctx, "pick")
+	}
+	if len(commutes) == 1 {
+		return commutes[0].ID
+	}
+	for _, c := range commutes {
+		if c.ID == id {
+			return id
+		}
+	}
+	return 0
+}
+
+// picker fills the commute picker of the frame.
+func picker(sh *shell, commutes []store.Commute, picked int64) {
+	sh.PickName = "All commutes"
+	if len(commutes) < 2 {
+		return
+	}
+	sh.Picker = append(sh.Picker, tab{0, "All commutes", picked == 0})
+	for _, c := range commutes {
+		sh.Picker = append(sh.Picker, tab{c.ID, c.Name, c.ID == picked})
+		if c.ID == picked {
+			sh.PickName = c.Name
+		}
+	}
+}
+
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
-	id, _ := strconv.ParseInt(r.URL.Query().Get("commute"), 10, 64)
+	ctx := r.Context()
 	owner, signedIn := s.subject(r)
-	data, err := s.build(r.Context(), owner, id, r.URL.Query().Get("provider"), signedIn)
+	commutes, err := s.Store.CommutesOf(ctx, owner)
+	if err != nil {
+		slog.Error("report", "err", err)
+		http.Error(w, "report failed", http.StatusInternalServerError)
+		return
+	}
+	picked := s.pick(r, commutes)
+	data, err := s.build(ctx, commutes, picked, r.URL.Query().Get("provider"), signedIn)
 	if err != nil {
 		slog.Error("report", "err", err)
 		http.Error(w, "report failed", http.StatusInternalServerError)
 		return
 	}
 	data.shell = s.frame(r, "report")
+	picker(&data.shell, commutes, picked)
 	if r.URL.RawQuery != "" {
 		data.Here = data.Query(data.CommuteID(), r.URL.Query().Get("provider"))
 	}
@@ -336,7 +386,7 @@ func pickProvider(provs []string, prov string) string {
 	return prov
 }
 
-func (s *Server) build(ctx context.Context, uid, commuteID int64, prov string, signedIn bool) (*pageData, error) {
+func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int64, prov string, signedIn bool) (*pageData, error) {
 	cfg := s.Live.Get()
 	provs, err := s.Store.Providers(ctx)
 	if err != nil {
@@ -346,10 +396,6 @@ func (s *Server) build(ctx context.Context, uid, commuteID int64, prov string, s
 	d := &pageData{
 		Generated: time.Now().In(cfg.Location).Format("Mon 02 Jan 2006 15:04"),
 		Provider:  prov, Providers: provs, SignedIn: signedIn,
-	}
-	commutes, err := s.Store.CommutesOf(ctx, uid)
-	if err != nil {
-		return nil, err
 	}
 	if n, err := s.Store.UserCount(ctx); err == nil && n == 0 {
 		d.Setup = "no account yet"
@@ -361,14 +407,14 @@ func (s *Server) build(ctx context.Context, uid, commuteID int64, prov string, s
 	if len(commutes) == 0 {
 		return d, nil
 	}
+	if picked == 0 {
+		return d, s.overview(ctx, d, commutes, prov, signedIn)
+	}
 	cm := commutes[0]
 	for _, c := range commutes {
-		if c.ID == commuteID {
+		if c.ID == picked {
 			cm = c
 		}
-	}
-	for _, c := range commutes {
-		d.Tabs = append(d.Tabs, tab{c.ID, c.Name, c.ID == cm.ID})
 	}
 
 	obs, err := s.Store.Points(ctx, cm, prov, "observed")

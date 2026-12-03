@@ -91,7 +91,10 @@ func TestIndexRenders(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if body := get("/"); !strings.Contains(body, "Not enough observed data") || !strings.Contains(body, "<h1>To work</h1>") {
+	if body := get("/"); !strings.Contains(body, "<h1>All commutes</h1>") || !strings.Contains(body, "not enough data") {
+		t.Fatal("overview's empty state missing")
+	}
+	if body := get("/?commute=1"); !strings.Contains(body, "Not enough observed data") || !strings.Contains(body, "<h1>To work</h1>") {
 		t.Fatal("first commute's empty state missing")
 	}
 
@@ -113,8 +116,14 @@ func TestIndexRenders(t *testing.T) {
 		}
 	}
 	body := get("/")
+	for _, want := range []string{"<h1>All commutes</h1>", "6 observed drives", "<b>07:00</b> Tuesday", "Football"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("overview: missing %q", want)
+		}
+	}
+	body = get("/?commute=1")
 	for _, want := range []string{`<div class="stat__value">07:00</div>`, `<div class="stat__value">Tuesday</div>`, "<svg", "2026-12", "Winter",
-		"Provider prediction", "4 observed drives", `aria-current="true">To work</a>`, `href="?commute=2&amp;provider=google"`} {
+		"Provider prediction", "4 observed drives", `aria-current="true">To work`, `href="?commute=2"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q", want)
 		}

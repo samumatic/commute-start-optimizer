@@ -579,3 +579,28 @@ input[type=time] { max-width: 9em; }
   .perday tr { display: grid; grid-template-columns: 3.5em 1fr; }
   .perday td:last-child { grid-column: 2; padding-top: 0; }
 }
+
+/* Commute picker in the top bar: one choice for the report and roadworks pages. */
+.picker { position: relative; min-width: 0; }
+.picker > summary { max-width: min(46vw, 320px); }
+.picker__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker .menu__body { position: absolute; z-index: 30; left: 0; top: 100%; box-shadow: var(--shadow-md, 0 8px 24px rgb(0 0 0 / .15)); }
+.menu__body--list { gap: 2px; padding: var(--space-4, 4px); min-width: 220px; }
+.menu__body--list a { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); padding: 8px var(--space-12);
+  border-radius: var(--radius-md); color: var(--color-fg-default); text-decoration: none; font-size: 14px; }
+.menu__body--list a:hover { background: var(--color-bg-subtle); }
+.menu__body--list a[aria-current] { font-weight: 600; }
+
+/* Overview of all commutes: one card each. */
+.grid--cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.cmcard { display: flex; flex-direction: column; gap: var(--space-8); color: inherit; text-decoration: none; transition: border-color var(--transition-base), box-shadow var(--transition-base); }
+.cmcard:hover { border-color: var(--color-border-focus); box-shadow: var(--shadow-sm); }
+.cmcard__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); }
+.cmcard__head h3 { margin: 0; }
+.cmcard__facts { display: grid; gap: 6px; margin: var(--space-8) 0 0; }
+.cmcard__facts div { display: flex; justify-content: space-between; gap: var(--space-12); font-size: 14px; }
+.cmcard__facts dt { color: var(--color-fg-muted); }
+.cmcard__facts dd { margin: 0; text-align: right; }
+.cmcard__spark svg { width: 100%; height: 36px; }
+.cmcard__go { margin-top: auto; align-self: flex-end; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 500; color: var(--color-fg-muted); }
+.stat__of { font-size: 16px; font-weight: 500; color: var(--color-fg-muted); }

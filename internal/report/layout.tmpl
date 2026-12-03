@@ -58,6 +58,12 @@
     <header class="topbar">
       <label for="nav" class="btn btn--ghost btn--icon nav-toggle" aria-label="Open navigation">{{icon "layout-dashboard"}}</label>
       <div class="topbar__title">{{icon "route"}} {{if eq .Active "settings"}}Settings{{else if eq .Active "profile"}}Profile{{else if eq .Active "users"}}Users{{else if eq .Active "commutes"}}Commutes{{else if eq .Active "roadworks"}}Roadworks{{else if eq .Active "setup"}}Getting started{{else}}Commute report{{end}}</div>
+      {{if .Picker}}
+      <details class="menu picker">
+        <summary class="btn btn--outline btn--sm" aria-label="Commute shown: {{.PickName}}">{{icon "route"}}<span class="picker__name">{{.PickName}}</span>{{icon "chevron-down"}}</summary>
+        <nav class="menu__body menu__body--list" aria-label="Pick a commute">{{range .Picker}}<a href="?commute={{if .ID}}{{.ID}}{{else}}all{{end}}"{{if .Current}} aria-current="true"{{end}}>{{if .ID}}{{.Name}}{{else}}<b>{{.Name}}</b>{{end}}{{if .Current}} {{icon "check"}}{{end}}</a>{{end}}</nav>
+      </details>
+      {{end}}
       <div class="topbar__right">
         {{block "actions" .}}{{end}}
         <button type="button" class="btn btn--ghost btn--icon theme-toggle" aria-label="Toggle dark mode" title="Toggle dark mode"><span class="when-light">{{icon "moon"}}</span><span class="when-dark">{{icon "sun"}}</span></button>

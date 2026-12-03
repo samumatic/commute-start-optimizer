@@ -113,9 +113,21 @@ func TestCommuteFlow(t *testing.T) {
 		t.Fatalf("edited %+v", w)
 	}
 
-	// the report switches between commutes
-	if _, body := do(t, c, srv, "GET", "/?commute=2", nil); !strings.Contains(body, "<h1>Back home</h1>") || !strings.Contains(body, `aria-current="true">Back home</a>`) {
-		t.Fatal("switcher")
+	// the report opens on all commutes; a picked one stays picked across the report and roadworks
+	if _, body := do(t, c, srv, "GET", "/", nil); !strings.Contains(body, "<h1>All commutes</h1>") || !strings.Contains(body, `href="?commute=2"`) {
+		t.Fatal("overview")
+	}
+	if _, body := do(t, c, srv, "GET", "/?commute=2", nil); !strings.Contains(body, "<h1>Back home</h1>") || !strings.Contains(body, `aria-current="true">Back home`) {
+		t.Fatal("picker")
+	}
+	if _, body := do(t, c, srv, "GET", "/roadworks", nil); !strings.Contains(body, `class="picker__name">Back home<`) {
+		t.Fatal("pick not kept on roadworks")
+	}
+	if _, body := do(t, c, srv, "GET", "/", nil); !strings.Contains(body, "<h1>Back home</h1>") {
+		t.Fatal("pick not kept on the report")
+	}
+	if _, body := do(t, c, srv, "GET", "/?commute=all", nil); !strings.Contains(body, "<h1>All commutes</h1>") {
+		t.Fatal("back to all")
 	}
 
 	if code, loc := do(t, c, srv, "POST", "/commute-delete", url.Values{"id": {"1"}}); code != http.StatusSeeOther || !strings.Contains(loc, "deleted=To+work") {
