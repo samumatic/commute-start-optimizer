@@ -76,7 +76,9 @@ func TestIndexRenders(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	srv := httptest.NewServer((&Server{Live: config.NewLive(cfg), Store: st}).Handler())
+	// Wed 2 Dec 2026, before the morning window: the next trips are today's
+	now := func() time.Time { return time.Date(2026, 12, 2, 5, 0, 0, 0, cfg.Location) }
+	srv := httptest.NewServer((&Server{Live: config.NewLive(cfg), Store: st, Now: now}).Handler())
 	defer srv.Close()
 
 	get := func(path string) string {
@@ -115,7 +117,7 @@ func TestIndexRenders(t *testing.T) {
 	if body := get("/"); !strings.Contains(body, "<h1>Today</h1>") || !strings.Contains(body, "not enough data") {
 		t.Fatal("overview's empty state missing")
 	}
-	if body := get("/?commute=1"); !strings.Contains(body, "Not enough observed data") || !strings.Contains(body, "<h1>To work</h1>") {
+	if body := get("/?commute=1"); !strings.Contains(body, "No recommendation yet") || !strings.Contains(body, "<h1>To work</h1>") {
 		t.Fatal("first commute's empty state missing")
 	}
 
@@ -143,7 +145,7 @@ func TestIndexRenders(t *testing.T) {
 		}
 	}
 	body = get("/?commute=1")
-	for _, want := range []string{`<div class="stat__value">07:00</div>`, `<div class="stat__value">Tuesday</div>`, "<svg", "2026-12", "Winter",
+	for _, want := range []string{"Next trip · today, Wed 2 Dec", `<b class="next__time">07:00</b>`, "% of Wednesdays", "<svg", "Dec 2026", "Winter",
 		"Provider prediction", "4 observed drives", `aria-current="page"><span class="side__name">Work</span>`, `href="c/2"`, `<base href="../">`, `fill="url(c/1#fill`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q", want)
@@ -153,7 +155,7 @@ func TestIndexRenders(t *testing.T) {
 		t.Fatal("address shown on the public report to a signed-out visitor")
 	}
 	body = get("/?commute=2")
-	for _, want := range []string{"<h1>Football</h1>", "2 observed drives", `<div class="stat__value">17:10</div>`, `href="c/2#trends"`} {
+	for _, want := range []string{"<h1>Football</h1>", "2 observed drives", `<b class="next__time">17:10</b>`, `href="c/2#trends"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("football: missing %q", want)
 		}
