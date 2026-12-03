@@ -26,10 +26,76 @@ type Collector struct {
 	Roadworks *roadworks.Client
 	Now       func() time.Time
 	Log       *slog.Logger
+
+	// MinGap spaces calls to the same provider: the predicted curve asks for every
+	// slot at once, and TomTom's free tier answers bursts with HTTP 429.
+	MinGap time.Duration
+	// Retries is how often a rate-limited (429) call is retried, waiting
+	// RetryWait, then twice as long, and so on.
+	Retries   int
+	RetryWait time.Duration
+
+	paceMu   sync.Mutex
+	lastCall map[string]time.Time
+}
+
+// pace waits until MinGap has passed since the last call to provider p.
+func (c *Collector) pace(ctx context.Context, p string) error {
+	if c.MinGap <= 0 {
+		return nil
+	}
+	c.paceMu.Lock()
+	if c.lastCall == nil {
+		c.lastCall = map[string]time.Time{}
+	}
+	now := time.Now()
+	next := c.lastCall[p].Add(c.MinGap)
+	if next.Before(now) {
+		next = now
+	}
+	c.lastCall[p] = next
+	c.paceMu.Unlock()
+	return sleep(ctx, time.Until(next))
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return nil
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// route asks p for one route, pacing calls and retrying rate-limited answers.
+func (c *Collector) route(ctx context.Context, p provider.Provider, req provider.Request) (*provider.Result, error) {
+	wait := c.RetryWait
+	for attempt := 0; ; attempt++ {
+		if err := c.pace(ctx, p.Name()); err != nil {
+			return nil, err
+		}
+		cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		res, err := p.Route(cctx, req)
+		cancel()
+		if err == nil || !provider.RateLimited(err) || attempt >= c.Retries {
+			return res, err
+		}
+		c.Log.Warn("rate limited, retrying", "provider", p.Name(), "wait", wait)
+		if err := sleep(ctx, wait); err != nil {
+			return nil, err
+		}
+		wait *= 2
+	}
 }
 
 func New(cfg *config.Config, st *store.Store) *Collector {
-	return &Collector{Cfg: cfg, Store: st, Providers: Providers(cfg), Roadworks: roadworks.NewClient(), Now: time.Now, Log: slog.Default()}
+	return &Collector{Cfg: cfg, Store: st, Providers: Providers(cfg), Roadworks: roadworks.NewClient(), Now: time.Now, Log: slog.Default(),
+		MinGap: 300 * time.Millisecond, Retries: 3, RetryWait: 2 * time.Second}
 }
 
 // Providers builds a routing provider for each configured API key, Google first.
@@ -195,9 +261,7 @@ func (c *Collector) runOne(ctx context.Context, p provider.Provider, j Job, req 
 		Origin:      j.Commute.Origin,
 		Destination: j.Commute.Destination,
 	}
-	cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	res, err := p.Route(cctx, req)
-	cancel()
+	res, err := c.route(ctx, p, req)
 	if err != nil {
 		s.Error = err.Error()
 		c.Log.Error("route failed", "provider", p.Name(), "commute", j.Commute.Name, "slot", s.Slot, "err", err)

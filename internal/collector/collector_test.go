@@ -19,13 +19,18 @@ import (
 )
 
 type fake struct {
-	calls []provider.Request
-	fail  bool
+	calls   []provider.Request
+	fail    bool
+	limited int // answer this many calls with HTTP 429 first
 }
 
 func (f *fake) Name() string { return "google" }
 func (f *fake) Route(_ context.Context, r provider.Request) (*provider.Result, error) {
 	f.calls = append(f.calls, r)
+	if f.limited > 0 {
+		f.limited--
+		return nil, &provider.HTTPError{Status: 429, Body: "rate limit"}
+	}
 	if f.fail {
 		return nil, errors.New("boom")
 	}
@@ -68,7 +73,30 @@ func setup(t *testing.T, now time.Time) (*Collector, *fake, *store.Store) {
 	c := New(cfg, st)
 	c.Providers = []provider.Provider{f}
 	c.Now = func() time.Time { return now }
+	c.MinGap, c.RetryWait = time.Millisecond, time.Millisecond
 	return c, f, st
+}
+
+func TestRateLimitRetry(t *testing.T) {
+	loc, _ := time.LoadLocation("Europe/Berlin")
+	now := time.Date(2026, 12, 3, 3, 0, 0, 0, loc)
+	c, f, st := setup(t, now)
+	ctx := context.Background()
+	cm := homeWork(t)[:1]
+	f.limited = 2 // two 429s, then success: the slot is still stored without an error
+	c.Run(ctx, c.DayJobs(now, "predicted", cm)[:1])
+	if len(f.calls) != 3 {
+		t.Fatalf("calls: %d", len(f.calls))
+	}
+	res, err := st.Query(ctx, "SELECT COUNT(*), SUM(error != '') FROM samples", 10)
+	if err != nil || len(res.Rows) != 1 || res.Rows[0][0] != int64(1) || res.Rows[0][1] != int64(0) {
+		t.Fatalf("samples: %+v %v", res, err)
+	}
+	f.calls, f.limited = nil, 10 // retries run out: one stored error, no endless loop
+	c.Run(ctx, c.DayJobs(now, "predicted", cm)[1:2])
+	if len(f.calls) != c.Retries+1 {
+		t.Fatalf("calls after give-up: %d", len(f.calls))
+	}
 }
 
 func TestDue(t *testing.T) {

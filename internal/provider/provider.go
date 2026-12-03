@@ -50,9 +50,24 @@ func do(client *http.Client, req *http.Request) ([]byte, error) {
 		if len(snippet) > 300 {
 			snippet = snippet[:300]
 		}
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, snippet)
+		return nil, &HTTPError{Status: resp.StatusCode, Body: string(snippet)}
 	}
 	return body, nil
+}
+
+// HTTPError is a non-200 answer from a provider. Status 429 means the provider's
+// per-second rate limit was hit and the call can be retried a moment later.
+type HTTPError struct {
+	Status int
+	Body   string // first 300 bytes
+}
+
+func (e *HTTPError) Error() string { return fmt.Sprintf("HTTP %d: %s", e.Status, e.Body) }
+
+// RateLimited reports whether err is a provider's "too many requests" answer.
+func RateLimited(err error) bool {
+	var he *HTTPError
+	return errors.As(err, &he) && he.Status == http.StatusTooManyRequests
 }
 
 // redact drops the URL (which may carry an API key) from transport errors.
