@@ -30,6 +30,4 @@ Find the best time to leave for the drives you make every week.
 
 Everything you enter stays in the SQLite file on the `/data` volume.
 
-## Read-only API
-
-A token-protected JSON API for scripts and assistants (status, report numbers, read-only SQL): see [docs/api.md](docs/api.md).
+More docs can be found in [docs/](docs/).
