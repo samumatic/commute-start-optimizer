@@ -428,6 +428,15 @@ func (s *Server) commuteReport(w http.ResponseWriter, r *http.Request) {
 			data.Dirs = append(data.Dirs, tab{c.ID, c.Name, c.ID == id})
 		}
 	}
+	// chart gradients are referenced by url(#id); under <base> some browsers resolve that against the
+	// base, so the charts name this page in full
+	here := "c/" + strconv.FormatInt(id, 10)
+	if r.URL.RawQuery != "" {
+		here += "?" + r.URL.RawQuery
+	}
+	for _, h := range []*template.HTML{&data.C.Observed, &data.C.Predicted, &data.C.Months} {
+		*h = template.HTML(strings.ReplaceAll(string(*h), `url(#`, `url(`+template.HTMLEscapeString(here)+`#`))
+	}
 	data.Works = s.routeWorks(ctx, row.IDs())
 	data.Flash = flash{Saved: q.Get("saved") != "", New: q.Get("new") != "", Notes: q["note"], Deleted: q.Get("deleted")}
 	render(w, page, http.StatusOK, data)

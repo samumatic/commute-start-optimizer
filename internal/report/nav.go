@@ -174,12 +174,11 @@ type navList struct {
 	Other  []navRow // without a trip today, folded; only with a long list
 	Filter bool     // the list is long enough for a filter
 	Q      string   // the server-side filter, for browsers without JavaScript
-	Open   bool     // the folded part holds the current row
-	Count  int      // rows before filtering
+	Open   bool     // the folded part holds the current row, or a filter is set
 }
 
 func newNavList(rows []navRow, q string) navList {
-	l := navList{Count: len(rows), Filter: len(rows) >= manyRows, Q: strings.TrimSpace(q)}
+	l := navList{Filter: len(rows) >= manyRows, Q: strings.TrimSpace(q)}
 	needle := strings.ToLower(l.Q)
 	for _, r := range rows {
 		if l.Filter && needle != "" && !r.Current && !strings.Contains(strings.ToLower(r.Name), needle) {
@@ -211,8 +210,10 @@ func (l navList) Pinned() []navRow {
 // pickCache keeps each commute's leave-by time for today a few minutes, so the sidebar on every
 // page doesn't recompute every commute's curves.
 type pickCache struct {
-	mu sync.Mutex
-	m  map[string]pickEntry
+	mu      sync.Mutex
+	m       map[string]pickEntry
+	provs   []string // providers with samples, most first (a scan of all samples)
+	provsAt time.Time
 }
 
 type pickEntry struct {
@@ -227,20 +228,29 @@ const pickTTL = 10 * time.Minute
 func (s *Server) todayPicks(ctx context.Context, commutes []store.Commute, now time.Time) map[int64]string {
 	out := map[int64]string{}
 	cfg := s.Live.Get()
-	provs, err := s.Store.Providers(ctx)
-	if err != nil {
-		return out
+	day := now.Format("2006-01-02")
+	s.picks.mu.Lock()
+	if s.picks.m == nil || len(s.picks.m) > 1000 { // a new day's keys replace the old ones
+		s.picks.m = map[string]pickEntry{}
+	}
+	provs := s.picks.provs
+	if time.Since(s.picks.provsAt) >= pickTTL {
+		provs = nil
+	}
+	s.picks.mu.Unlock()
+	if provs == nil {
+		var err error
+		if provs, err = s.Store.Providers(ctx); err != nil {
+			return out
+		}
+		s.picks.mu.Lock()
+		s.picks.provs, s.picks.provsAt = provs, time.Now()
+		s.picks.mu.Unlock()
 	}
 	prov := pickProvider(provs, "")
 	if prov == "" {
 		return out
 	}
-	day := now.Format("2006-01-02")
-	s.picks.mu.Lock()
-	if s.picks.m == nil {
-		s.picks.m = map[string]pickEntry{}
-	}
-	s.picks.mu.Unlock()
 	for _, c := range commutes {
 		if !slots.HasDay(c.Weekdays, now.Weekday()) {
 			continue

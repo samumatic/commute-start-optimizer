@@ -144,7 +144,7 @@ func TestIndexRenders(t *testing.T) {
 	}
 	body = get("/?commute=1")
 	for _, want := range []string{`<div class="stat__value">07:00</div>`, `<div class="stat__value">Tuesday</div>`, "<svg", "2026-12", "Winter",
-		"Provider prediction", "4 observed drives", `aria-current="page"><span class="side__name">Work</span>`, `href="c/2"`, `<base href="../">`} {
+		"Provider prediction", "4 observed drives", `aria-current="page"><span class="side__name">Work</span>`, `href="c/2"`, `<base href="../">`, `fill="url(c/1#fill`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q", want)
 		}
