@@ -17,8 +17,10 @@ Find the best time to leave for the drives you make every week.
      commute:
        image: ghcr.io/samumatic/commute-start-optimizer:latest
        restart: unless-stopped
-       ports: ["8080:8080"]
-       volumes: ["commute-data:/data"]
+       ports:
+         - "8080:8080"
+       volumes:
+         - commute-data:/data
    volumes:
      commute-data:
    ```
