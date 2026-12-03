@@ -19,8 +19,9 @@ import (
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
 
-// Commute management: the list with the projected request budget (/commutes) and the
-// add/edit form (/commute). Pages sit at the top level so relative links keep working.
+// Commute management: the add/edit form (/commute), pause and delete (the ⋯ menu of a commute's
+// report) and the projected request budget (shown in settings). The form sits at the top level so
+// relative links keep working.
 
 type addrView struct {
 	Name     string // form field prefix: origin | dest
@@ -70,6 +71,7 @@ type commuteForm struct {
 	ID          int64
 	IsNew       bool
 	Name        string
+	Place       string // the route's name in the sidebar, empty = derived from the name
 	Origin      addrView
 	Dest        addrView
 	Days        []dayView
@@ -91,7 +93,7 @@ var dayOrder = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
 
 func formOf(cfg *config.Config, c store.Commute) *commuteForm {
 	v := &commuteForm{
-		ID: c.ID, IsNew: c.ID == 0, Name: c.Name, Enabled: c.Enabled, Provider: c.Provider,
+		ID: c.ID, IsNew: c.ID == 0, Name: c.Name, Place: c.Place, Enabled: c.Enabled, Provider: c.Provider,
 		Origin:    newAddr("origin", "From", c.Origin, c.OriginLabel),
 		Dest:      newAddr("dest", "To", c.Destination, c.DestinationLabel),
 		From:      c.Window.From.String(),
@@ -133,7 +135,7 @@ func newCommute() store.Commute {
 }
 
 func (s *Server) renderCommute(w http.ResponseWriter, r *http.Request, code int, v *commuteForm) {
-	v.shell = s.frame(r, "commutes")
+	v.shell = s.frame(r, "commute")
 	v.FromSetup = r.FormValue("guide") == "1"
 	render(w, commutePage, code, v)
 }
@@ -144,7 +146,7 @@ func (s *Server) commuteGet(w http.ResponseWriter, r *http.Request) {
 	if id, err := strconv.ParseInt(q.Get("id"), 10, 64); err == nil {
 		c, err := s.Store.CommuteOf(ctx, uid(r), id)
 		if errors.Is(err, store.ErrNoCommute) {
-			http.Redirect(w, r, "commutes", http.StatusSeeOther)
+			http.Redirect(w, r, "./", http.StatusSeeOther)
 			return
 		}
 		if err != nil {
@@ -189,7 +191,7 @@ func (s *Server) commutePost(w http.ResponseWriter, r *http.Request) {
 	if id, err := strconv.ParseInt(f("id"), 10, 64); err == nil && id != 0 {
 		c, err := s.Store.CommuteOf(ctx, uid(r), id)
 		if err != nil {
-			http.Redirect(w, r, "commutes", http.StatusSeeOther)
+			http.Redirect(w, r, "./", http.StatusSeeOther)
 			return
 		}
 		cur = c
@@ -197,6 +199,9 @@ func (s *Server) commutePost(w http.ResponseWriter, r *http.Request) {
 	next := cur
 	errs := map[string]string{}
 	next.Name = f("name")
+	if next.Place = f("place"); len([]rune(next.Place)) > 40 {
+		errs["place"] = "Keep the place name under 40 characters."
+	}
 	if next.Name == "" {
 		errs["name"] = "Give the commute a name, e.g. To work or Football."
 	} else if len([]rune(next.Name)) > 60 {
@@ -308,7 +313,7 @@ func (s *Server) commutePost(w http.ResponseWriter, r *http.Request) {
 		notes = append(notes, "The route changed: earlier samples stay in the database and the CSV export, and the report starts fresh for the new route.")
 	}
 	slog.Info("commute saved via web UI", "id", id, "name", next.Name)
-	q := url.Values{"saved": {strconv.FormatInt(id, 10)}}
+	q := url.Values{"saved": {"1"}}
 	if cur.ID == 0 {
 		q.Set("new", "1")
 	}
@@ -319,7 +324,7 @@ func (s *Server) commutePost(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "setup#done", http.StatusSeeOther) // back to the guide's last step
 		return
 	}
-	http.Redirect(w, r, "commutes?"+q.Encode(), http.StatusSeeOther)
+	http.Redirect(w, r, "c/"+strconv.FormatInt(id, 10)+"?"+q.Encode(), http.StatusSeeOther)
 }
 
 func (s *Server) commuteDelete(w http.ResponseWriter, r *http.Request) {
@@ -337,20 +342,10 @@ func (s *Server) commuteDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "deleting failed", http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, "commutes?"+url.Values{"deleted": {c.Name}}.Encode(), http.StatusSeeOther)
+	http.Redirect(w, r, "./?"+url.Values{"deleted": {c.Name}}.Encode(), http.StatusSeeOther)
 }
 
-type commuteRow struct {
-	store.Commute
-	Times   string // departure window(s)
-	Arrive  string // arrive-by time(s)
-	Route   string
-	Days    string
-	Samples int
-	Calls   int // requests per provider on its busiest day
-	Paused  string
-}
-
+// budgetView is one provider's projected requests per day against its cap (Settings, Providers).
 type budgetView struct {
 	collector.Budget
 	Days []budgetDay
@@ -364,60 +359,9 @@ type budgetDay struct {
 	Level string // ok | warn | over
 }
 
-type commutesView struct {
-	shell
-	Rows       []commuteRow
-	Budgets    []budgetView
-	Step       int
-	NoKey      bool
-	Saved      *commuteRow
-	SavedNew   bool
-	HasReverse bool // the saved commute already has a return trip
-	Notes      []string
-	Deleted    string
-	Shared     bool // other accounts' commutes count against the same caps
-}
-
-func (s *Server) commutesGet(w http.ResponseWriter, r *http.Request) {
-	ctx, cfg := r.Context(), s.Live.Get()
-	cs, err := s.Store.CommutesOf(ctx, uid(r))
-	if err != nil {
-		slog.Error("commutes", "err", err)
-		http.Error(w, "loading commutes failed", http.StatusInternalServerError)
-		return
-	}
-	all, err := s.Store.Commutes(ctx) // the request caps are shared by everyone's commutes
-	if err != nil {
-		slog.Error("commutes", "err", err)
-		http.Error(w, "loading commutes failed", http.StatusInternalServerError)
-		return
-	}
-	counts, err := s.Store.SampleCounts(ctx)
-	if err != nil {
-		slog.Error("sample counts", "err", err)
-	}
-	q := r.URL.Query()
-	v := &commutesView{Step: int(cfg.Step / time.Minute), NoKey: cfg.Validate() != nil, Notes: q["note"], Deleted: q.Get("deleted")}
-	v.shell = s.frame(r, "commutes")
-	savedID, _ := strconv.ParseInt(q.Get("saved"), 10, 64)
-	for _, c := range cs {
-		row := commuteRow{Commute: c, Times: windowText(c), Arrive: targetText(c), Route: routeText(c), Days: daysText(c.Weekdays), Samples: counts[c.ID], Paused: pausedReason(cfg, c)}
-		for wd := time.Sunday; wd <= time.Saturday; wd++ {
-			row.Calls = max(row.Calls, collector.Calls(cfg, c, wd))
-		}
-		v.Rows = append(v.Rows, row)
-	}
-	for i := range v.Rows {
-		if v.Rows[i].ID == savedID {
-			v.Saved, v.SavedNew = &v.Rows[i], q.Get("new") != ""
-			for _, o := range v.Rows {
-				if o.Origin == v.Saved.Destination && o.Destination == v.Saved.Origin {
-					v.HasReverse = true
-				}
-			}
-		}
-	}
-	v.Shared = len(all) > len(cs)
+// budgets projects every provider's requests per weekday for all commutes (the caps are shared).
+func budgets(cfg *config.Config, all []store.Commute) []budgetView {
+	var out []budgetView
 	for _, b := range collector.Budgets(cfg, all) {
 		bv := budgetView{Budget: b}
 		for wd := time.Monday; wd <= time.Saturday+1; wd++ {
@@ -435,9 +379,33 @@ func (s *Server) commutesGet(w http.ResponseWriter, r *http.Request) {
 			}
 			bv.Days = append(bv.Days, bd)
 		}
-		v.Budgets = append(v.Budgets, bv)
+		out = append(out, bv)
 	}
-	render(w, commutesPage, http.StatusOK, v)
+	return out
+}
+
+// commutePause pauses or resumes sampling of one commute (the ⋯ menu of its report).
+func (s *Server) commutePause(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PostFormValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad id", http.StatusBadRequest)
+		return
+	}
+	c, err := s.Store.CommuteOf(r.Context(), uid(r), id)
+	if errors.Is(err, store.ErrNoCommute) {
+		http.Redirect(w, r, "./", http.StatusSeeOther)
+		return
+	}
+	if err == nil {
+		c.Enabled = r.PostFormValue("enabled") == "1"
+		_, err = s.Store.SaveCommute(r.Context(), c)
+	}
+	if err != nil {
+		slog.Error("pause commute", "err", err)
+		http.Error(w, "saving failed", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "c/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
 
 type testResult struct {

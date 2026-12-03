@@ -53,6 +53,9 @@ type settingsView struct {
 	CallbackURL  string
 	PublicReport bool
 	SignUp       bool
+
+	Budgets []budgetView // projected requests per provider and weekday, all commutes together
+	Step    int          // the saved sampling step, minutes, for the budget's note
 }
 
 type tokenRow struct {
@@ -107,6 +110,13 @@ func (s *Server) settingsGet(w http.ResponseWriter, r *http.Request) {
 func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, code int, v *settingsView) {
 	v.shell = s.frame(r, "settings")
 	v.CallbackURL = CallbackURL(r)
+	cfg := s.Live.Get()
+	v.Step = int(cfg.Step / time.Minute)
+	if all, err := s.Store.Commutes(r.Context()); err == nil { // the caps are shared by everyone's commutes
+		v.Budgets = budgets(cfg, all)
+	} else {
+		slog.Error("budget", "err", err)
+	}
 	render(w, settingsPage, code, v)
 }
 

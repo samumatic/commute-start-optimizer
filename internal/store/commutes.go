@@ -25,6 +25,7 @@ type Commute struct {
 	Enabled                       bool
 	Position                      int
 	UserID                        int64
+	Place                         string // the route's name in the sidebar (a pair shares one); empty = derived
 	// PerDay holds each weekday's own times when they differ per day; nil = Window and Target on every day.
 	PerDay map[time.Weekday]DayTimes
 }
@@ -80,14 +81,14 @@ func WeekdayList(days []time.Weekday) string {
 	return strings.Join(out, ",")
 }
 
-const commuteCols = `id, name, origin, origin_label, destination, destination_label, weekdays, departure_window, target_arrival, provider, enabled, position, COALESCE(user_id, 0)`
+const commuteCols = `id, name, origin, origin_label, destination, destination_label, weekdays, departure_window, target_arrival, provider, enabled, position, COALESCE(user_id, 0), place`
 
 func scanCommute(sc interface{ Scan(...any) error }) (Commute, error) {
 	var c Commute
 	var days, win, target string
 	var enabled int
 	if err := sc.Scan(&c.ID, &c.Name, &c.Origin, &c.OriginLabel, &c.Destination, &c.DestinationLabel,
-		&days, &win, &target, &c.Provider, &enabled, &c.Position, &c.UserID); err != nil {
+		&days, &win, &target, &c.Provider, &enabled, &c.Position, &c.UserID, &c.Place); err != nil {
 		return c, err
 	}
 	c.Enabled = enabled != 0
@@ -194,7 +195,7 @@ func commuteArgs(c Commute) []any {
 		enabled = 1
 	}
 	return []any{c.Name, c.Origin, c.OriginLabel, c.Destination, c.DestinationLabel, WeekdayList(c.Weekdays),
-		c.Window.String(), target, c.Provider, enabled}
+		c.Window.String(), target, c.Provider, enabled, c.Place}
 }
 
 // SaveCommute inserts c (ID 0, appended at the end of its owner's list) or updates it when it
@@ -208,8 +209,8 @@ func (s *Store) SaveCommute(ctx context.Context, c Commute) (int64, error) {
 	id := c.ID
 	if id == 0 {
 		res, err := tx.ExecContext(ctx, `INSERT INTO commutes(name, origin, origin_label, destination, destination_label,
-			weekdays, departure_window, target_arrival, provider, enabled, user_id, position)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position),0)+1 FROM commutes))`, append(commuteArgs(c), nullInt64(c.UserID))...)
+			weekdays, departure_window, target_arrival, provider, enabled, place, user_id, position)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position),0)+1 FROM commutes))`, append(commuteArgs(c), nullInt64(c.UserID))...)
 		if err != nil {
 			return 0, err
 		}
@@ -218,7 +219,7 @@ func (s *Store) SaveCommute(ctx context.Context, c Commute) (int64, error) {
 		}
 	} else {
 		res, err := tx.ExecContext(ctx, `UPDATE commutes SET name=?, origin=?, origin_label=?, destination=?, destination_label=?,
-			weekdays=?, departure_window=?, target_arrival=?, provider=?, enabled=? WHERE id=? AND user_id=?`, append(commuteArgs(c), c.ID, c.UserID)...)
+			weekdays=?, departure_window=?, target_arrival=?, provider=?, enabled=?, place=? WHERE id=? AND user_id=?`, append(commuteArgs(c), c.ID, c.UserID)...)
 		if err != nil {
 			return 0, err
 		}
@@ -294,7 +295,7 @@ func (s *Store) SampleCounts(ctx context.Context) (map[int64]int, error) {
 }
 
 // schemaVersion is bumped with each migration in migrate.
-const schemaVersion = 4
+const schemaVersion = 5
 
 // legacyRoute holds the settings keys of the single home <-> work route used before commutes,
 // with the defaults they had, so a database that never saved them migrates like the app behaved.
@@ -337,6 +338,11 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
+	if v < 5 {
+		if err := migrateV5(ctx, tx); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 		return err
 	}
@@ -350,6 +356,16 @@ func migrateV3(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `ALTER TABLE samples ADD COLUMN traffic_known INTEGER`)
+	return err
+}
+
+// v5: commutes get an optional place name, the route's name in the sidebar (a fresh database has it).
+func migrateV5(ctx context.Context, tx *sql.Tx) error {
+	cols, err := columns(ctx, tx, "commutes")
+	if err != nil || cols["place"] {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `ALTER TABLE commutes ADD COLUMN place TEXT NOT NULL DEFAULT ''`)
 	return err
 }
 
@@ -540,7 +556,7 @@ func migrateV1(ctx context.Context, tx *sql.Tx) error {
 			DestinationLabel: out.OriginLabel, Weekdays: days, Window: window("COMMUTE_EVENING"), Enabled: true}
 		for i, c := range []Commute{out, back} {
 			res, err := tx.ExecContext(ctx, `INSERT INTO commutes(name, origin, origin_label, destination, destination_label,
-				weekdays, departure_window, target_arrival, provider, enabled, position) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+				weekdays, departure_window, target_arrival, provider, enabled, place, position) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
 				append(commuteArgs(c), i+1)...)
 			if err != nil {
 				return err

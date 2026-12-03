@@ -112,7 +112,7 @@ func TestIndexRenders(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if body := get("/"); !strings.Contains(body, "<h1>All commutes</h1>") || !strings.Contains(body, "not enough data") {
+	if body := get("/"); !strings.Contains(body, "<h1>Today</h1>") || !strings.Contains(body, "not enough data") {
 		t.Fatal("overview's empty state missing")
 	}
 	if body := get("/?commute=1"); !strings.Contains(body, "Not enough observed data") || !strings.Contains(body, "<h1>To work</h1>") {
@@ -137,14 +137,14 @@ func TestIndexRenders(t *testing.T) {
 		}
 	}
 	body := get("/")
-	for _, want := range []string{"<h1>All commutes</h1>", "6 observed drives", "<b>07:00</b> Tuesday", "Football"} {
+	for _, want := range []string{"<h1>Today</h1>", "6 observed drives", "<b>07:00</b> Tuesday", "Football", `href="c/2"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("overview: missing %q", want)
 		}
 	}
 	body = get("/?commute=1")
 	for _, want := range []string{`<div class="stat__value">07:00</div>`, `<div class="stat__value">Tuesday</div>`, "<svg", "2026-12", "Winter",
-		"Provider prediction", "4 observed drives", `aria-current="true">To work`, `href="?commute=2"`} {
+		"Provider prediction", "4 observed drives", `aria-current="page"><span class="side__name">Work</span>`, `href="c/2"`, `<base href="../">`, `fill="url(c/1#fill`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q", want)
 		}
@@ -153,7 +153,7 @@ func TestIndexRenders(t *testing.T) {
 		t.Fatal("address shown on the public report to a signed-out visitor")
 	}
 	body = get("/?commute=2")
-	for _, want := range []string{"<h1>Football</h1>", "2 observed drives", `<div class="stat__value">17:10</div>`, `href="./?commute=2#trends"`} {
+	for _, want := range []string{"<h1>Football</h1>", "2 observed drives", `<div class="stat__value">17:10</div>`, `href="c/2#trends"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("football: missing %q", want)
 		}
@@ -182,7 +182,7 @@ func TestIndexRenders(t *testing.T) {
 // Every icon a template asks for must be in icons.go, or it renders as an empty box.
 func TestTemplateIconsExist(t *testing.T) {
 	re := regexp.MustCompile(`icon "([a-z0-9-]+)"`)
-	for _, name := range []string{"layout.tmpl", "page.tmpl", "settings.tmpl", "auth.tmpl", "commutes.tmpl", "commute.tmpl"} {
+	for _, name := range []string{"layout.tmpl", "page.tmpl", "settings.tmpl", "auth.tmpl", "commute.tmpl", "roadworks.tmpl", "setup.tmpl"} {
 		b, err := tmplFS.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

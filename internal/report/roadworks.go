@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -300,6 +301,13 @@ type roadworksData struct {
 	Map                      template.JS
 	Tiles                    string
 	Ending                   *rwView // the active on-route roadwork that ends next
+	Chips                    []rwChip
+}
+
+// rwChip filters the roadworks page to one route (chips: All · each route).
+type rwChip struct {
+	Name, Href string
+	Current    bool
 }
 
 // roadworksPage shows the roadworks on the commutes' routes: when they run, how much they slow
@@ -328,14 +336,22 @@ func (s *Server) roadworksPage(w http.ResponseWriter, r *http.Request) {
 		fail(err)
 		return
 	}
-	picked := s.pick(r, mineAll)
+	// the page's own filter: one route (both directions of a pair) or all of them
 	commutes := mineAll
-	if picked != 0 {
-		commutes = nil
-		for _, c := range mineAll {
-			if c.ID == picked {
-				commutes = append(commutes, c)
+	rows := fold(mineAll)
+	var chips []rwChip
+	picked, _ := strconv.ParseInt(r.URL.Query().Get("route"), 10, 64)
+	if len(rows) > 1 {
+		chips = append(chips, rwChip{Name: "All", Href: "roadworks"})
+		for _, row := range rows {
+			on := row.Has(picked)
+			chips = append(chips, rwChip{Name: row.Name, Href: "roadworks?route=" + strconv.FormatInt(row.Key(), 10), Current: on})
+			if on {
+				commutes = row.Trips
 			}
+		}
+		if len(commutes) == len(mineAll) {
+			chips[0].Current = true
 		}
 	}
 	samples, err := s.Store.TrafficSamples(ctx, now.Add(-delayDays*24*time.Hour))
@@ -359,9 +375,7 @@ func (s *Server) roadworksPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rws, routes = mine(rws, on, commutes, all, routes, cfg.RoadworksRadius)
-	sh := s.frame(r, "roadworks")
-	picker(&sh, mineAll, picked)
-	d := roadworksData{shell: sh, Radius: int(cfg.RoadworksRadius), Swept: len(routes) > 0,
+	d := roadworksData{shell: s.frame(r, "roadworks"), Chips: chips, Radius: int(cfg.RoadworksRadius), Swept: len(routes) > 0,
 		Measured: len(samples) > 0, DelayDays: delayDays, Tiles: cfg.MapTiles}
 	views, sums := analyzeRoadworks(rws, on, samples, commutes, now, cfg.Location)
 	d.Summaries = sums

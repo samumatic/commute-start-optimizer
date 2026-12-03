@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,7 +32,14 @@ var tmplFS embed.FS
 //go:embed static
 var staticFS embed.FS
 
-var funcs = template.FuncMap{"icon": icon, "asset": asset, "last": func(v any) int { return reflect.ValueOf(v).Len() - 1 }}
+var funcs = template.FuncMap{"icon": icon, "asset": asset, "last": func(v any) int { return reflect.ValueOf(v).Len() - 1 },
+	"rowIn": func(r navRow, here string) rowCtx { return rowCtx{r, here} }}
+
+// rowCtx is a sidebar row with the link of the report page shown, for its section links.
+type rowCtx struct {
+	Row  navRow
+	Here string
+}
 
 func parse(name string) *template.Template {
 	return template.Must(template.New(name).Funcs(funcs).ParseFS(tmplFS, name, "layout.tmpl", "parts.tmpl"))
@@ -43,7 +51,6 @@ var (
 	setupPage    = parse("setup.tmpl")
 	settingsPage = parse("settings.tmpl")
 	authPage     = parse("auth.tmpl")
-	commutesPage = parse("commutes.tmpl")
 	commutePage  = parse("commute.tmpl")
 	profilePage  = parse("profile.tmpl")
 	usersPage    = parse("users.tmpl")
@@ -54,13 +61,27 @@ type shell struct {
 	User     string // sign-in name; empty for an anonymous visitor of a public report
 	Admin    bool
 	Who      string // display name, falls back to the sign-in name (not "Name": pages embed shell and have their own)
-	Active   string // report | roadworks | commutes | profile | users | settings | setup
+	Active   string // report | roadworks | profile | users | settings | setup
 	NewWorks int    // roadworks on a route first seen this week, for the nav badge
-	Here     string // query of the report page being shown, so section links keep the commute
-	Picker   []tab  // the commute picker of the report and roadworks pages; empty with one commute
-	PickName string // what the picker shows: a commute's name or "All commutes"
+	Here     string // the report page being shown (path and query), so section links keep it
+	Base     string // <base href> of pages below the top level (/c/{id}), so relative links keep working
+	Nav      navList
+	Routes   int    // rows in the commute list; with one there is no list and no Today page
+	Today    bool   // the Today page is shown
+	Title    string // the page's name in the top bar
 	Clock    string // auto | 24 | 12: how the page script shows times of day
 	Units    string // metric | imperial: how it shows distances and speeds
+}
+
+// Multi reports whether the sidebar lists the commutes (more than one route).
+func (sh shell) Multi() bool { return sh.Routes > 1 }
+
+// ReportHref is the Report link with one route: its page, with the section links.
+func (sh shell) ReportHref() string {
+	if sh.Here != "" {
+		return sh.Here
+	}
+	return "./"
 }
 
 // Initials for the avatar: first letters of the first two words of the display name.
@@ -75,18 +96,35 @@ func (sh shell) Initials() string {
 	return string(out)
 }
 
+var titles = map[string]string{"settings": "Settings", "profile": "Profile", "users": "Users", "roadworks": "Roadworks",
+	"setup": "Getting started", "commute": "Commute", "report": "Commute report"}
+
 // frame fills the shell for a page.
-func (s *Server) frame(r *http.Request, active string) shell {
-	sh := shell{Active: active}
+func (s *Server) frame(r *http.Request, active string) shell { return s.frameFor(r, active, 0) }
+
+// frameFor fills the shell for a page that shows commute current (0: none), with the commute list.
+func (s *Server) frameFor(r *http.Request, active string, current int64) shell {
+	sh := shell{Active: active, Title: titles[active]}
 	if u, ok := me(r); ok {
 		sh.User, sh.Who, sh.Admin = u.Username, u.Name(), u.Admin()
 		sh.Clock, sh.Units = u.TimeFormat, u.Units
 	}
-	if id, _ := s.subject(r); id != 0 {
-		if n, err := s.Store.NewRoadworks(r.Context(), id, time.Now().Add(-48*time.Hour), time.Now().Add(-7*24*time.Hour)); err == nil {
-			sh.NewWorks = n
-		}
+	id, _ := s.subject(r)
+	if id == 0 {
+		return sh
 	}
+	if n, err := s.Store.NewRoadworks(r.Context(), id, time.Now().Add(-48*time.Hour), time.Now().Add(-7*24*time.Hour)); err == nil {
+		sh.NewWorks = n
+	}
+	commutes, err := s.Store.CommutesOf(r.Context(), id)
+	if err != nil {
+		slog.Error("commute list", "err", err)
+		return sh
+	}
+	now := time.Now().In(s.Live.Get().Location)
+	rows := navRows(commutes, now, s.todayPicks(r.Context(), commutes, now), current)
+	sh.Routes = len(rows)
+	sh.Nav = newNavList(rows, r.URL.Query().Get("q"))
 	return sh
 }
 
@@ -96,14 +134,16 @@ type Server struct {
 	Searchers func(*config.Config) []provider.Searcher // address search; nil = from the configured keys
 	Providers func(*config.Config) []provider.Provider // routing; nil = from the configured keys
 
-	sm   *scs.SessionManager
-	oidc oidcCache
+	sm    *scs.SessionManager
+	oidc  oidcCache
+	picks pickCache
 }
 
 func (s *Server) Handler() http.Handler {
 	s.sm = newSessions(s.Store)
 	mux := http.NewServeMux()
 	mux.Handle("GET /{$}", s.viewer(http.HandlerFunc(s.index)))
+	mux.Handle("GET /c/{id}", s.viewer(http.HandlerFunc(s.commuteReport)))
 	mux.Handle("GET /roadworks", s.viewer(http.HandlerFunc(s.roadworksPage)))
 	mux.Handle("GET /profile/export.csv", s.member(http.HandlerFunc(s.csv)))
 	mux.Handle("GET /static/", staticFiles())
@@ -129,10 +169,11 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /users", s.admin(http.HandlerFunc(s.usersPost)))
 	mux.Handle("GET /profile", s.member(http.HandlerFunc(s.profileGet)))
 	mux.Handle("POST /profile", s.member(http.HandlerFunc(s.profilePost)))
-	mux.Handle("GET /commutes", s.member(http.HandlerFunc(s.commutesGet)))
+	mux.Handle("GET /commutes", http.RedirectHandler("/", http.StatusMovedPermanently)) // retired: the list is the sidebar
 	mux.Handle("GET /commute", s.member(http.HandlerFunc(s.commuteGet)))
 	mux.Handle("POST /commute", s.member(http.HandlerFunc(s.commutePost)))
 	mux.Handle("POST /commute-delete", s.member(http.HandlerFunc(s.commuteDelete)))
+	mux.Handle("POST /commute-pause", s.member(http.HandlerFunc(s.commutePause)))
 	mux.Handle("POST /commute-test", s.member(http.HandlerFunc(s.commuteTest)))
 	mux.Handle("POST /profile/tokens", s.member(http.HandlerFunc(s.tokenCreate)))
 	mux.Handle("POST /profile/token-delete", s.member(http.HandlerFunc(s.tokenDelete)))
@@ -159,6 +200,7 @@ type commuteView struct {
 	Seasons     []seasonRow
 	MonthRows   []MonthStat
 	Paused      string // why this commute is not sampled, if it is not
+	Enabled     bool
 }
 
 type seasonRow struct {
@@ -168,11 +210,18 @@ type seasonRow struct {
 
 type legendItem struct{ Name, Class string }
 
-// tab is one entry of the commute switcher.
+// tab is one direction of a route in the page header.
 type tab struct {
 	ID      int64
 	Name    string
 	Current bool
+}
+
+// flash is what the commute form and the delete button report after they send you to a report page.
+type flash struct {
+	Saved, New bool
+	Notes      []string
+	Deleted    string
 }
 
 type pageData struct {
@@ -183,29 +232,53 @@ type pageData struct {
 	Samples    int
 	Spark      template.HTML
 	Legend     []legendItem
-	C          *commuteView   // the picked commute; nil on the overview or without commutes
+	provAsked  string
+	C          *commuteView   // the shown commute; nil on the Today page or without commutes
 	All        []overviewCard // the overview of all commutes
 	Totals     overviewTotals
 	TargetNote string
 	Setup      string // why sampling is paused, if it is
 	SignedIn   bool
+	Weekday    string // today, on the Today page
+	Place      string // the route's name when it is a pair (the header shows the directions under it)
+	Dirs       []tab  // the two directions of a pair
+	Reverse    bool   // the commute has a return trip
+	Works      int    // roadworks on the route, seen in the last two days
+	RouteKey   int64  // the route's id in the roadworks filter
+	Flash      flash
 }
 
-// Query keeps the chosen commute and source in links.
-func (d *pageData) Query(commute int64, prov string) string {
-	q := url.Values{}
-	if commute != 0 {
-		q.Set("commute", strconv.FormatInt(commute, 10))
-	} else if d.C == nil && len(d.All) > 0 {
-		q.Set("commute", "all")
+// path is the link to the page shown: the commute's or Today.
+func (d *pageData) path(id int64) string {
+	if id != 0 {
+		return "c/" + strconv.FormatInt(id, 10)
 	}
-	if prov != "" {
-		q.Set("provider", prov)
+	return "./"
+}
+
+// Query links to this page with another data source.
+func (d *pageData) Query(prov string) string {
+	if prov == "" {
+		return d.path(d.CommuteID())
 	}
-	if len(q) == 0 {
-		return "./"
+	return d.path(d.CommuteID()) + "?" + url.Values{"provider": {prov}}.Encode()
+}
+
+// DirHref links to one direction of the pair, keeping the data source.
+func (d *pageData) DirHref(id int64) string {
+	q := ""
+	if p := d.ProvQ(); p != "" {
+		q = "?" + p
 	}
-	return "?" + q.Encode()
+	return d.path(id) + q
+}
+
+// ProvQ is the data source asked for in the link, as a query, or "".
+func (d *pageData) ProvQ() string {
+	if d.provAsked == "" {
+		return ""
+	}
+	return url.Values{"provider": {d.provAsked}}.Encode()
 }
 
 // CommuteID is the shown commute, or 0.
@@ -230,45 +303,26 @@ func (s Stat) MedianFmt() string           { return fmtMin(s.Median) }
 func (s Stat) MeanFmt() string             { return fmtMin(s.Mean) }
 func (s Stat) P90Fmt() string              { return fmtMin(s.P90) }
 
-// pick is the commute the report and roadworks pages show: ?commute=ID or ?commute=all, else the
-// last one picked in this browser session; 0 means all of them. One commute is always picked.
-func (s *Server) pick(r *http.Request, commutes []store.Commute) int64 {
-	ctx := r.Context()
-	var id int64
-	if q := r.URL.Query().Get("commute"); q != "" {
-		id, _ = strconv.ParseInt(q, 10, 64) // "all" parses as 0
-		s.sm.Put(ctx, "pick", id)
-	} else {
-		id = s.sm.GetInt64(ctx, "pick")
+// withQuery appends the request's query, without the keys in drop, to a relative link.
+func withQuery(link string, q url.Values, drop ...string) string {
+	q2 := url.Values{}
+	for k, v := range q {
+		q2[k] = v
 	}
-	if len(commutes) == 1 {
-		return commutes[0].ID
+	for _, k := range drop {
+		q2.Del(k)
 	}
-	for _, c := range commutes {
-		if c.ID == id {
-			return id
-		}
+	if len(q2) == 0 {
+		return link
 	}
-	return 0
+	return link + "?" + q2.Encode()
 }
 
-// picker fills the commute picker of the frame.
-func picker(sh *shell, commutes []store.Commute, picked int64) {
-	sh.PickName = "All commutes"
-	if len(commutes) < 2 {
-		return
-	}
-	sh.Picker = append(sh.Picker, tab{0, "All commutes", picked == 0})
-	for _, c := range commutes {
-		sh.Picker = append(sh.Picker, tab{c.ID, c.Name, c.ID == picked})
-		if c.ID == picked {
-			sh.PickName = c.Name
-		}
-	}
-}
-
+// index is the Today page: every commute with today's departure. Old links (?commute=ID, ?commute=all)
+// move to the commute's own page, and with a single route the page is that route's report.
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	q := r.URL.Query()
 	owner, signedIn := s.subject(r)
 	commutes, err := s.Store.CommutesOf(ctx, owner)
 	if err != nil {
@@ -276,19 +330,138 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "report failed", http.StatusInternalServerError)
 		return
 	}
-	picked := s.pick(r, commutes)
-	data, err := s.build(ctx, commutes, picked, r.URL.Query().Get("provider"), signedIn)
+	if old := q.Get("commute"); old != "" {
+		to := "./"
+		if id, err := strconv.ParseInt(old, 10, 64); err == nil {
+			for _, c := range commutes {
+				if c.ID == id {
+					to = "c/" + old
+				}
+			}
+		}
+		http.Redirect(w, r, withQuery(to, q, "commute"), http.StatusMovedPermanently)
+		return
+	}
+	now := time.Now().In(s.Live.Get().Location)
+	if rows := fold(commutes); len(rows) == 1 {
+		next := nextTrip(rows[0], now)
+		http.Redirect(w, r, withQuery("c/"+strconv.FormatInt(next.ID, 10), q), http.StatusFound)
+		return
+	}
+	data, err := s.build(ctx, commutes, 0, q.Get("provider"), signedIn)
 	if err != nil {
 		slog.Error("report", "err", err)
 		http.Error(w, "report failed", http.StatusInternalServerError)
 		return
 	}
+	data.provAsked = q.Get("provider")
 	data.shell = s.frame(r, "report")
-	picker(&data.shell, commutes, picked)
-	if r.URL.RawQuery != "" {
-		data.Here = data.Query(data.CommuteID(), r.URL.Query().Get("provider"))
+	data.Today, data.Title = data.Routes > 1, "Today"
+	if data.Routes == 0 {
+		data.Title = titles["report"]
+	}
+	data.Flash.Deleted = q.Get("deleted")
+	picks := s.todayPicks(ctx, commutes, now)
+	for i := range data.All {
+		c := &data.All[i]
+		for _, cm := range commutes {
+			if cm.ID == c.ID {
+				c.Leave = todayLeave(cm, now, picks)
+			}
+		}
+	}
+	sort.SliceStable(data.All, func(i, j int) bool {
+		a, b := data.All[i].Leave, data.All[j].Leave
+		if (a == "") != (b == "") {
+			return b == ""
+		}
+		return a < b
+	})
+	data.Weekday = weekdayNames[now.Weekday()]
+	if p := q.Get("provider"); p != "" {
+		data.Here = "./?" + url.Values{"provider": {p}}.Encode()
 	}
 	render(w, page, http.StatusOK, data)
+}
+
+// commuteReport is one commute's report at /c/{id}. A trip with a return trip shows both
+// directions in the header.
+func (s *Server) commuteReport(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	q := r.URL.Query()
+	owner, signedIn := s.subject(r)
+	commutes, err := s.Store.CommutesOf(ctx, owner)
+	if err != nil {
+		slog.Error("report", "err", err)
+		http.Error(w, "report failed", http.StatusInternalServerError)
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var row *navRow
+	rows := fold(commutes)
+	for i := range rows {
+		if rows[i].Has(id) {
+			row = &rows[i]
+		}
+	}
+	if row == nil { // deleted, or someone else's
+		http.Redirect(w, r, "../", http.StatusFound)
+		return
+	}
+	data, err := s.build(ctx, commutes, id, q.Get("provider"), signedIn)
+	if err != nil {
+		slog.Error("report", "err", err)
+		http.Error(w, "report failed", http.StatusInternalServerError)
+		return
+	}
+	data.provAsked = q.Get("provider")
+	data.shell = s.frameFor(r, "report", id)
+	data.Base = "../"
+	data.Here = data.Query(data.provAsked)
+	data.RouteKey = row.Key()
+	data.Reverse = len(row.Trips) > 1
+	data.Title = data.C.Name
+	if len(row.Trips) > 1 { // a pair is named after the place; the header names the directions
+		data.Place = row.Name
+		data.Title = data.Place
+		for _, c := range row.Trips {
+			data.Dirs = append(data.Dirs, tab{c.ID, c.Name, c.ID == id})
+		}
+	}
+	// chart gradients are referenced by url(#id); under <base> some browsers resolve that against the
+	// base, so the charts name this page in full
+	here := "c/" + strconv.FormatInt(id, 10)
+	if r.URL.RawQuery != "" {
+		here += "?" + r.URL.RawQuery
+	}
+	for _, h := range []*template.HTML{&data.C.Observed, &data.C.Predicted, &data.C.Months} {
+		*h = template.HTML(strings.ReplaceAll(string(*h), `url(#`, `url(`+template.HTMLEscapeString(here)+`#`))
+	}
+	data.Works = s.routeWorks(ctx, row.IDs())
+	data.Flash = flash{Saved: q.Get("saved") != "", New: q.Get("new") != "", Notes: q["note"], Deleted: q.Get("deleted")}
+	render(w, page, http.StatusOK, data)
+}
+
+// routeWorks counts the roadworks on the routes of the given commutes, seen in the last two days.
+func (s *Server) routeWorks(ctx context.Context, ids []int64) int {
+	rws, err := s.Store.Roadworks(ctx, time.Now().Add(-48*time.Hour))
+	if err != nil {
+		return 0
+	}
+	on, err := s.Store.RoadworkRoutes(ctx)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, rw := range rws {
+		for _, c := range on[rw.Identifier] {
+			if slices.Contains(ids, c) {
+				n++
+				break
+			}
+		}
+	}
+	return n
 }
 
 // targetOn is the arrive-by time on weekday d, or nil.
@@ -432,7 +605,7 @@ func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int
 	}
 	d.Samples = len(obs)
 	v := &commuteView{ID: cm.ID, Name: cm.Name, Window: windowText(cm), Target: targetText(cm),
-		Days: daysText(cm.Weekdays), Paused: pausedReason(cfg, cm)}
+		Days: daysText(cm.Weekdays), Paused: pausedReason(cfg, cm), Enabled: cm.Enabled}
 	if signedIn {
 		v.Route = routeText(cm)
 	}

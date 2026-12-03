@@ -10,7 +10,7 @@ import (
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
 
-// overviewCard is one commute on the "All commutes" overview.
+// overviewCard is one commute on the Today page.
 type overviewCard struct {
 	ID         int64
 	Name       string
@@ -22,6 +22,7 @@ type overviewCard struct {
 	Typical    float64 // median observed drive, minutes
 	Best       *Recommendation
 	Today      *Recommendation // today's pick, when the commute runs today
+	Leave      string          // when to leave today (the pick, else the window's start); "" without a trip today
 	Spark      template.HTML
 	WeekMin    float64 // median minutes per week on the road, at the best times
 	WeekSavedM float64 // minutes a week saved against each day's worst slot
@@ -48,7 +49,7 @@ func fmtHours(m float64) string {
 	return strconv.Itoa(h) + " h " + strconv.Itoa(int(m)-h*60) + " min"
 }
 
-// overview fills the report's "All commutes" view: one card per commute and totals.
+// overview fills the Today page: one card per commute and totals.
 func (s *Server) overview(ctx context.Context, d *pageData, commutes []store.Commute, prov string, signedIn bool) error {
 	cfg := s.Live.Get()
 	today := time.Now().In(cfg.Location).Weekday()

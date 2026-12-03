@@ -25,16 +25,19 @@ func TestCommuteFlow(t *testing.T) {
 	anon := client(t)
 	c := client(t)
 	register(t, c, srv)
-	if code, loc := do(t, anon, srv, "GET", "/commutes", nil); code != http.StatusSeeOther || loc != "/login" {
-		t.Fatalf("anon list: %d %s", code, loc)
+	if code, loc := do(t, anon, srv, "GET", "/c/1", nil); code != http.StatusSeeOther || loc != "/login" {
+		t.Fatalf("anon report: %d %s", code, loc)
+	}
+	if code, loc := do(t, c, srv, "GET", "/commutes", nil); code != http.StatusMovedPermanently || loc != "/" {
+		t.Fatalf("retired list: %d %s", code, loc)
 	}
 	if code, _ := do(t, anon, srv, "POST", "/commute", commuteValues()); code != http.StatusUnauthorized {
 		t.Fatalf("anon save: %d", code)
 	}
 
 	// no key yet: the form says so before anyone types an address
-	code, body := do(t, c, srv, "GET", "/commutes", nil)
-	if code != 200 || !strings.Contains(body, "No commutes yet") || !strings.Contains(body, "Nothing is sampled until an API key is set") {
+	code, body := do(t, c, srv, "GET", "/", nil)
+	if code != 200 || !strings.Contains(body, "No commutes yet") || !strings.Contains(body, "Route sampling is paused") {
 		t.Fatalf("empty list: %d", code)
 	}
 	if _, body := do(t, c, srv, "GET", "/commute", nil); !strings.Contains(body, "No traffic data key yet") || !strings.Contains(body, `value="Mon" checked`) {
@@ -61,7 +64,7 @@ func TestCommuteFlow(t *testing.T) {
 	}
 
 	code, loc := do(t, c, srv, "POST", "/commute", commuteValues())
-	if code != http.StatusSeeOther || !strings.HasPrefix(loc, "/commutes?") {
+	if code != http.StatusSeeOther || !strings.HasPrefix(loc, "/c/1?") {
 		t.Fatalf("add: %d %s", code, loc)
 	}
 	cs, _ := st.Commutes(ctx)
@@ -77,8 +80,8 @@ func TestCommuteFlow(t *testing.T) {
 	if code != 200 || !strings.Contains(body, "Added To work.") || !strings.Contains(body, "commute?reverse=1") || !strings.Contains(body, "matched Resolved Some Street 2, Town") {
 		t.Fatalf("after add: %d", code)
 	}
-	if !strings.Contains(body, "tomtom</b>") || !strings.Contains(body, "18 of 600 on the busiest day") {
-		t.Fatal("budget missing: 9 slots at 15 min, live + forecast")
+	if _, body := do(t, c, srv, "GET", "/settings", nil); !strings.Contains(body, "tomtom</b>") || !strings.Contains(body, "18 of 600 on the busiest day") {
+		t.Fatal("budget missing from settings: 9 slots at 15 min, live + forecast")
 	}
 
 	// return trip: start and destination swapped, no target
@@ -90,12 +93,37 @@ func TestCommuteFlow(t *testing.T) {
 	back := url.Values{"name": {"Back home"}, "origin_q": {"Resolved Some Street 2, Town"}, "origin_label": {"Resolved Some Street 2, Town"},
 		"origin_coords": {"52.400000,13.400000"}, "dest_q": {"Picked Home"}, "dest_label": {"Picked Home"}, "dest_coords": {"52.500000,13.400000"},
 		"weekday": {"Mon", "Wed"}, "from": {"16:00"}, "to": {"18:00"}, "provider": {"tomtom"}, "enabled": {"1"}}
-	if code, _ := do(t, c, srv, "POST", "/commute", back); code != http.StatusSeeOther {
-		t.Fatalf("add back: %d", code)
+	if code, loc := do(t, c, srv, "POST", "/commute", back); code != http.StatusSeeOther || !strings.HasPrefix(loc, "/c/2?") {
+		t.Fatalf("add back: %d %s", code, loc)
 	}
-	if _, body := do(t, c, srv, "GET", "/commutes?saved=1&new=1", nil); strings.Contains(body, "commute?reverse=1") {
+	if _, body := do(t, c, srv, "GET", "/c/1?saved=1&new=1", nil); strings.Contains(body, "commute?reverse=1") {
 		t.Fatal("return trip offered although it exists")
 	}
+
+	// a trip and its return trip are one route, named after the place; the header switches direction
+	_, body = do(t, c, srv, "GET", "/c/2", nil)
+	for _, want := range []string{"<h1>Work</h1>", `aria-label="Direction"`, `href="c/1">To work</a>`, `href="c/2" aria-current="page">Back home</a>`,
+		"commute-pause", `href="roadworks"`, "Add a commute", "<title>Work · Commute</title>", `class="side__subitem" href="c/2#trends"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("pair: missing %q", want)
+		}
+	}
+	if strings.Contains(body, `class="side__row`) || strings.Contains(body, "Today</a>") {
+		t.Fatal("one route lists no commutes and has no Today page")
+	}
+	if code, loc := do(t, c, srv, "GET", "/", nil); code != http.StatusFound || !strings.HasPrefix(loc, "/c/") {
+		t.Fatalf("one route opens its report: %d %s", code, loc)
+	}
+	// a stored place name renames the route
+	named := back
+	named.Set("id", "2")
+	named.Set("place", "Office")
+	do(t, c, srv, "POST", "/commute", named)
+	if _, body := do(t, c, srv, "GET", "/c/1", nil); !strings.Contains(body, "<h1>Office</h1>") {
+		t.Fatal("place name not used")
+	}
+	named.Set("place", "")
+	do(t, c, srv, "POST", "/commute", named)
 
 	// moving the start warns that the report starts fresh; an unchanged destination label needs no lookup
 	edit := commuteValues()
@@ -113,21 +141,40 @@ func TestCommuteFlow(t *testing.T) {
 		t.Fatalf("edited %+v", w)
 	}
 
-	// the report opens on all commutes; a picked one stays picked across the report and roadworks
-	if _, body := do(t, c, srv, "GET", "/", nil); !strings.Contains(body, "<h1>All commutes</h1>") || !strings.Contains(body, `href="?commute=2"`) {
-		t.Fatal("overview")
+	// two routes now: Today lists both, each commute has its own link, old links move there
+	if _, body := do(t, c, srv, "GET", "/", nil); !strings.Contains(body, "<h1>Today</h1>") || !strings.Contains(body, `href="c/2"`) ||
+		!strings.Contains(body, `<span class="side__name">Back home</span>`) || !strings.Contains(body, `href="commute"`) {
+		t.Fatal("today")
 	}
-	if _, body := do(t, c, srv, "GET", "/?commute=2", nil); !strings.Contains(body, "<h1>Back home</h1>") || !strings.Contains(body, `aria-current="true">Back home`) {
-		t.Fatal("picker")
+	if code, loc := do(t, c, srv, "GET", "/?commute=2&provider=tomtom", nil); code != http.StatusMovedPermanently || loc != "/c/2?provider=tomtom" {
+		t.Fatalf("old link: %d %s", code, loc)
 	}
-	if _, body := do(t, c, srv, "GET", "/roadworks", nil); !strings.Contains(body, `class="picker__name">Back home<`) {
-		t.Fatal("pick not kept on roadworks")
+	for _, old := range []string{"/?commute=all", "/?commute=99"} {
+		if code, loc := do(t, c, srv, "GET", old, nil); code != http.StatusMovedPermanently || loc != "/" {
+			t.Fatalf("old link %s: %d %s", old, code, loc)
+		}
 	}
-	if _, body := do(t, c, srv, "GET", "/", nil); !strings.Contains(body, "<h1>Back home</h1>") {
-		t.Fatal("pick not kept on the report")
+	if _, body := do(t, c, srv, "GET", "/c/2", nil); !strings.Contains(body, "<h1>Back home</h1>") || !strings.Contains(body, `aria-current="page"><span class="side__name">Back home</span>`) ||
+		strings.Contains(body, `aria-label="Direction"`) || !strings.Contains(body, `href="roadworks?route=2"`) {
+		t.Fatal("commute page")
 	}
-	if _, body := do(t, c, srv, "GET", "/?commute=all", nil); !strings.Contains(body, "<h1>All commutes</h1>") {
-		t.Fatal("back to all")
+	if code, loc := do(t, c, srv, "GET", "/c/99", nil); code != http.StatusFound || loc != "/" {
+		t.Fatalf("unknown commute: %d %s", code, loc)
+	}
+	// roadworks have their own filter, not the report's
+	if _, body := do(t, c, srv, "GET", "/roadworks?route=2", nil); !strings.Contains(body, `href="roadworks?route=2" aria-current="true">Back home`) ||
+		!strings.Contains(body, `href="roadworks">All</a>`) {
+		t.Fatal("roadworks chips")
+	}
+	if _, body := do(t, c, srv, "GET", "/roadworks", nil); !strings.Contains(body, `href="roadworks" aria-current="true">All`) {
+		t.Fatal("roadworks default")
+	}
+	// pause from the ⋯ menu
+	if code, loc := do(t, c, srv, "POST", "/commute-pause", url.Values{"id": {"2"}, "enabled": {"0"}}); code != http.StatusSeeOther || loc != "/c/2" {
+		t.Fatalf("pause: %d %s", code, loc)
+	}
+	if b, _ := st.CommuteOf(ctx, 1, 2); b.Enabled {
+		t.Fatal("not paused")
 	}
 
 	if code, loc := do(t, c, srv, "POST", "/commute-delete", url.Values{"id": {"1"}}); code != http.StatusSeeOther || !strings.Contains(loc, "deleted=To+work") {
@@ -136,7 +183,7 @@ func TestCommuteFlow(t *testing.T) {
 	if cs, _ := st.Commutes(ctx); len(cs) != 1 || cs[0].Name != "Back home" {
 		t.Fatalf("after delete %+v", cs)
 	}
-	if code, loc := do(t, c, srv, "GET", "/commute?id=1", nil); code != http.StatusSeeOther || loc != "/commutes" {
+	if code, loc := do(t, c, srv, "GET", "/commute?id=1", nil); code != http.StatusSeeOther || loc != "/" {
 		t.Fatalf("deleted id: %d %s", code, loc)
 	}
 }
@@ -189,9 +236,9 @@ func TestCommutePerDayTimes(t *testing.T) {
 	if n := collector.Calls(cfg, cm, time.Friday); n != 3+3 { // 09:00, 09:15, 09:30, live and forecast
 		t.Fatalf("friday calls %d", n)
 	}
-	_, body := do(t, c, srv, "GET", "/commutes", nil)
+	_, body := do(t, c, srv, "GET", "/c/1", nil)
 	if !strings.Contains(body, "06:00–08:00 Mon, 09:00–09:30 Fri") || !strings.Contains(body, "08:30 Mon") {
-		t.Fatal("list doesn't show the per-day times")
+		t.Fatal("report doesn't show the per-day times")
 	}
 	if _, body := do(t, c, srv, "GET", "/commute?id=1", nil); !strings.Contains(body, `name="per_day" value="1" data-perday checked`) || !strings.Contains(body, `name="d_Fri_from" value="09:00"`) {
 		t.Fatal("form doesn't show the per-day times")

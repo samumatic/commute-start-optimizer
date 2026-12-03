@@ -160,7 +160,7 @@ func TestMigrateV4Users(t *testing.T) {
 		`DROP TABLE users`,
 		`CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
 			password_hash TEXT NOT NULL, created_at TEXT NOT NULL)`,
-		`ALTER TABLE commutes DROP COLUMN user_id`, `ALTER TABLE api_tokens DROP COLUMN user_id`,
+		`ALTER TABLE commutes DROP COLUMN user_id`, `ALTER TABLE commutes DROP COLUMN place`, `ALTER TABLE api_tokens DROP COLUMN user_id`,
 		`DROP TABLE commute_days`,
 		`CREATE TABLE profiles (user TEXT PRIMARY KEY, display_name TEXT NOT NULL)`,
 		`PRAGMA user_version = 3`,
@@ -195,8 +195,17 @@ func TestMigrateV4Users(t *testing.T) {
 		(SELECT COUNT(*) FROM api_tokens WHERE COALESCE(user_id,0) != ?)`, u.ID, u.ID).Scan(&orphans); err != nil || orphans != 0 {
 		t.Fatalf("rows not owned by the admin: %d %v", orphans, err)
 	}
-	if cs, _ := st.CommutesOf(ctx, u.ID); len(cs) != 2 {
+	cs, _ := st.CommutesOf(ctx, u.ID)
+	if len(cs) != 2 {
 		t.Fatalf("commutes %+v", cs)
+	}
+	// v5: the place name column is added and saved
+	cs[0].Place = "Office"
+	if _, err := st.SaveCommute(ctx, cs[0]); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := st.CommuteOf(ctx, u.ID, cs[0].ID); err != nil || c.Place != "Office" {
+		t.Fatalf("place %+v %v", c, err)
 	}
 	var profiles int
 	st.db.QueryRow(`SELECT COUNT(*) FROM sqlite_schema WHERE name='profiles'`).Scan(&profiles)
