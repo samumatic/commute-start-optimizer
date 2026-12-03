@@ -46,10 +46,22 @@ func (h *heatmap) GridStyle() template.CSS {
 	return template.CSS(fmt.Sprintf("grid-template-columns: 36px repeat(%d, minmax(6px, 1fr))", len(h.Cols)))
 }
 
-// Every reports whether column i gets a time label (about one per hour on wide windows).
+// Every reports whether column i gets a time label: about five per row, so they fit on a phone.
 func (h *heatmap) Every(i int) bool {
-	n := int(math.Ceil(float64(len(h.Cols)) / 8))
+	n := int(math.Ceil(float64(len(h.Cols)) / 4))
 	return i%n == 0
+}
+
+// Edge is "start" or "end" for the first and last column, whose labels align inward instead of
+// overflowing the card.
+func (h *heatmap) Edge(i int) string {
+	switch i {
+	case 0:
+		return "start"
+	case len(h.Cols) - 1:
+		return "end"
+	}
+	return ""
 }
 
 func newHeatmap(series []Series, xs []string) *heatmap {

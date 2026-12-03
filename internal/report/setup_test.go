@@ -209,7 +209,7 @@ func TestDisplayNameAndRoadworksPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, body := do(t, c, srv, "GET", "/roadworks", nil)
-	for _, want := range []string{"Northtown - Southtown", "Northtown → Southtown", "<li>Lane closed</li>", "2.5 km", "2 &#43; 1 lanes, 1 lane closed",
+	for _, want := range []string{"Northtown – Southtown", "Northtown → Southtown", "<li>Lane closed</li>", "2.5 km", "2 &#43; 1 lanes, 1 lane closed",
 		"3.25 m", "60 km/h", "30 Jun 2029", "Morning run", "Nearby, not on your route", "m from route", `aria-current="page">`, "1 new", `id="rw-data"`} {
 		if code != 200 || !strings.Contains(body, want) {
 			t.Fatalf("roadworks page lacks %q (%d)", want, code)

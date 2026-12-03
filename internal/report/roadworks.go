@@ -273,12 +273,13 @@ func (r rwView) Direction() string {
 	return strings.ReplaceAll(strings.TrimSpace(r.Subtitle), "->", "→")
 }
 
-// Section is the title without the road prefix ("A1 | A - B" → "A - B").
+// Section is the title without the road prefix, with an en dash between places ("A1 | A - B" → "A – B").
 func (r rwView) Section() string {
-	if _, rest, ok := strings.Cut(r.Title, "|"); ok {
-		return strings.TrimSpace(rest)
+	t := r.Title
+	if _, rest, ok := strings.Cut(t, "|"); ok {
+		t = strings.TrimSpace(rest)
 	}
-	return r.Title
+	return strings.ReplaceAll(t, " - ", " – ")
 }
 
 // rwSummary is what roadworks added to one commute's trips on average.

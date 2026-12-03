@@ -37,10 +37,10 @@ func TestCommuteFlow(t *testing.T) {
 
 	// no key yet: the form says so before anyone types an address
 	code, body := do(t, c, srv, "GET", "/", nil)
-	if code != 200 || !strings.Contains(body, "No commutes yet") || !strings.Contains(body, "Route sampling is paused") {
+	if code != 200 || !strings.Contains(body, "No commutes yet") || !strings.Contains(body, "Sampling paused: no traffic data key.") {
 		t.Fatalf("empty list: %d", code)
 	}
-	if _, body := do(t, c, srv, "GET", "/commute", nil); !strings.Contains(body, "No traffic data key yet") || !strings.Contains(body, `value="Mon" checked`) {
+	if _, body := do(t, c, srv, "GET", "/commute", nil); !strings.Contains(body, "Sampling paused: no traffic data key.") || !strings.Contains(body, `value="Mon" checked`) {
 		t.Fatal("new form: key hint or default days missing")
 	}
 	if code, _ := do(t, c, srv, "POST", "/settings", baseForm()); code != 200 { // sets a TomTom key

@@ -204,7 +204,7 @@
 <div class="field"{{with .Provider}} data-keycheck data-provider="{{.}}"{{end}}{{if .Set}} data-saved="1"{{end}}>
   <label for="{{.Name}}">{{icon "key"}} {{.Title}} {{if .Set}}<span class="badge badge--success">set {{.Hint}} · {{.Source}}</span>{{else}}<span class="badge">not set</span>{{end}}</label>
   <div class="inline inline--grow">
-    <input type="password" id="{{.Name}}" name="{{.Name}}"{{if .Provider}} data-key{{end}} placeholder="{{if .Set}}leave blank to keep the current key{{else}}paste key{{end}}" autocomplete="new-password">
+    <input type="password" id="{{.Name}}" name="{{.Name}}"{{if .Provider}} data-key{{end}} placeholder="{{if .Set}}leave blank to keep the current key{{else}}Paste your key{{end}}" autocomplete="new-password">
     {{if and .Set (eq .Source "saved")}}<label class="btn btn--outline keyremove" data-keyremove title="Remove the saved key when you save"><input type="checkbox" name="{{.Name}}_clear" value="1"><span class="keyremove__on">{{icon "trash"}}</span><span class="keyremove__off">{{icon "arrow-back-up"}}</span><span class="sr-only">Remove saved key</span></label>{{end}}
     {{if .Provider}}<button type="button" class="btn btn--outline" data-check title="{{if .Set}}Checks the pasted key, or the saved one when the box is empty{{else}}Checks the pasted key{{end}}">Check</button>{{end}}
   </div>

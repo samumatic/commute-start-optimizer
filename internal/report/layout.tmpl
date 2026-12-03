@@ -27,6 +27,7 @@
 {{define "brand"}}<span class="brand__mark"><svg class="ico ico--lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M19 7a2 2 0 1 0 0 -4a2 2 0 0 0 0 4"/><path d="M11 19h5.5a3.5 3.5 0 0 0 0 -7h-8a3.5 3.5 0 0 1 0 -7h4.5"/></svg></span>{{end}}
 
 {{define "top"}}
+<a class="skip" href="#main">Skip to content</a>
 <div class="app">
   <input type="checkbox" id="nav" class="sr" aria-hidden="true" tabindex="-1">
   <aside class="side" aria-label="Main navigation">
@@ -90,7 +91,7 @@
         <button type="button" class="btn btn--ghost btn--icon theme-toggle" aria-label="Toggle dark mode" title="Toggle dark mode"><span class="when-light">{{icon "moon"}}</span><span class="when-dark">{{icon "sun"}}</span></button>
       </div>
     </header>
-    <main class="content">
+    <main class="content" id="main" tabindex="-1">
 {{if and .Multi (eq .Active "report")}}{{template "sheet" .}}{{end}}
 {{end}}
 
@@ -359,7 +360,7 @@ document.querySelectorAll('.theme-toggle').forEach(function (b) {
       <span class="rw__title"><b>{{.Section}}</b><span>{{with .Direction}}{{.}} · {{end}}{{.When}}</span></span>
       {{if eq .Status "planned"}}<span class="badge badge--info">Planned</span>{{else if eq .Status "paused"}}<span class="badge">Between shifts</span>{{else if eq .Status "ended"}}<span class="badge">Ended</span>{{end}}
       {{if .New}}<span class="badge badge--warning">New</span>{{end}}
-      {{if .OnRoute}}{{if .Delay.Slowed}}<span class="badge badge--{{.Delay.Severity}}" title="Added when it slowed a trip: {{.Delay.Slowed}} of {{.Delay.Trips}} trips">{{.Delay.WhenSlowed}} · {{.Delay.SlowedPct}} %</span>{{end}}{{else}}<span class="rw__meta">{{.DistanceM}} m from route</span>{{end}}
+      {{if .OnRoute}}{{if .Delay.Slowed}}<span class="badge badge--{{.Delay.Severity}}" title="Added when it slowed a trip: {{.Delay.Slowed}} of {{.Delay.Trips}} trips">{{.Delay.WhenSlowed}} on {{.Delay.SlowedPct}}% of trips</span>{{end}}{{else}}<span class="rw__meta">{{.DistanceM}} m from route</span>{{end}}
       <span class="rw__chev">{{icon "chevron-down"}}</span>
     </summary>
     <div class="rw__body">

@@ -32,7 +32,7 @@ var tmplFS embed.FS
 //go:embed static
 var staticFS embed.FS
 
-var funcs = template.FuncMap{"icon": icon, "asset": asset, "last": func(v any) int { return reflect.ValueOf(v).Len() - 1 },
+var funcs = template.FuncMap{"icon": icon, "asset": asset, "provider": providerName, "last": func(v any) int { return reflect.ValueOf(v).Len() - 1 },
 	"rowIn": func(r navRow, here string) rowCtx { return rowCtx{r, here} }}
 
 // rowCtx is a sidebar row with the link of the report page shown, for its section links.
@@ -186,8 +186,7 @@ type commuteView struct {
 	ID          int64
 	Name        string
 	Route       string // "from → to" labels; only shown to signed-in users
-	Window      string
-	Days        string
+	Window      string // when and which days: "06:30–08:30, Mon–Fri"
 	Target      string // arrive-by time, if set
 	Observed    template.HTML
 	Heat        *heatmap
@@ -238,6 +237,7 @@ type pageData struct {
 	Totals     overviewTotals
 	TargetNote string
 	Setup      string // why sampling is paused, if it is
+	NoKey      bool   // no traffic data key at all: one banner says so, cards don't repeat it
 	SignedIn   bool
 	Weekday    string // today, on the Today page
 	Place      string // the route's name when it is a pair (the header shows the directions under it)
@@ -504,6 +504,16 @@ func windowText(cm store.Commute) string {
 	return byDays(cm, func(t store.DayTimes) string { return t.Window.From.String() + "–" + t.Window.To.String() })
 }
 
+// scheduleText is the window with its days: "06:30–08:30, Mon–Fri", or when days differ just the
+// grouped form "15:30–18:30 Mon–Thu, 13:00–16:00 Fri", which already names every day.
+func scheduleText(cm store.Commute) string {
+	w := windowText(cm)
+	if strings.Contains(w, " ") {
+		return w
+	}
+	return w + ", " + daysText(cm.Weekdays)
+}
+
 func targetText(cm store.Commute) string {
 	return byDays(cm, func(t store.DayTimes) string {
 		if !t.HasTarget {
@@ -546,9 +556,20 @@ func pausedReason(cfg *config.Config, c store.Commute) string {
 	case !c.Enabled:
 		return "paused"
 	case c.Provider != "" && len(collector.For(collector.Providers(cfg), c)) == 0:
-		return "no " + c.Provider + " API key"
+		return "no " + providerName(c.Provider) + " key"
 	}
 	return ""
+}
+
+// providerName is how a data source is written on pages.
+func providerName(p string) string {
+	switch p {
+	case "google":
+		return "Google"
+	case "tomtom":
+		return "TomTom"
+	}
+	return p
 }
 
 // pickProvider is the asked-for provider, else google when it has data (most accurate), else the one with most samples.
@@ -578,7 +599,7 @@ func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int
 	if n, err := s.Store.UserCount(ctx); err == nil && n == 0 {
 		d.Setup = "no account yet"
 	} else if err := cfg.Validate(); err != nil {
-		d.Setup = err.Error()
+		d.Setup, d.NoKey = err.Error(), cfg.GoogleKey == "" && cfg.TomTomKey == ""
 	} else if len(collector.Active(commutes)) == 0 {
 		d.Setup = "no active commute yet"
 	}
@@ -604,8 +625,8 @@ func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int
 		return nil, err
 	}
 	d.Samples = len(obs)
-	v := &commuteView{ID: cm.ID, Name: cm.Name, Window: windowText(cm), Target: targetText(cm),
-		Days: daysText(cm.Weekdays), Paused: pausedReason(cfg, cm), Enabled: cm.Enabled}
+	v := &commuteView{ID: cm.ID, Name: cm.Name, Window: scheduleText(cm), Target: targetText(cm),
+		Paused: pausedReason(cfg, cm), Enabled: cm.Enabled}
 	if signedIn {
 		v.Route = routeText(cm)
 	}

@@ -15,7 +15,7 @@
   </div>
 
   {{if not .CanSearch}}
-  <div class="alert alert--warning" role="status">{{icon "key"}}<div><b>No traffic data key yet</b>Address search and sampling both need a Google or TomTom key. {{if .Admin}}<a href="settings#keys">Add a key in settings</a>, then come back here.{{else}}An admin of this app needs to add one.{{end}} Until then you can enter coordinates as lat,lon.</div></div>
+  <div class="alert alert--warning alert--act" role="status">{{icon "key"}}<div><b>Sampling paused: no traffic data key.</b>Address search needs one too; until then enter places as lat,lon.{{if not .Admin}} An admin of this app needs to add a key.{{end}}</div>{{if .Admin}}<a class="btn btn--outline btn--sm" href="settings#keys">Add a key</a>{{end}}</div>
   {{end}}
   {{if .Errors}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div><b>Not saved.</b>Fix the fields marked below.</div></div>{{end}}
 
