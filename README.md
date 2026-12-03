@@ -2,7 +2,7 @@
 
 Find the best time to leave for the drives you make every week.
 
-![The report: best departure per weekday, drive time by departure time, heatmap](docs/screenshot.jpg)
+![The report: when to leave to arrive on time, drive time by departure time, heatmap](docs/screenshot.jpg)
 
 **Why it exists.** Map apps show how long a drive takes right now, or a vague range for one chosen time. They don't show how the drive time changes across the morning, which weekday is quickest, or whether your route got slower this month.
 
@@ -31,5 +31,17 @@ Find the best time to leave for the drives you make every week.
 Everything you enter stays in the SQLite file on the `/data` volume.
 
 Several people can share one instance: each has their own commutes, report and API tokens. The admin adds accounts on the Users page, or opens sign-up (off by default); single sign-on (OIDC) creates an account for each allowed person at their first sign-in.
+
+![Roadworks: the routes on a map, the roadworks on them with the delay they cause](docs/roadworks.jpg)
+
+To look around before you have a key, fill an empty database with made-up data and sign in as `admin` / `demo-password`:
+
+```sh
+docker compose run --rm commute demo
+```
+
+The screenshots show that demo data.
+
+On a phone, add the page to your home screen to use it like an app.
 
 More docs can be found in [docs/](docs/).

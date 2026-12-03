@@ -98,6 +98,18 @@ func (r rwView) StartFmt() string    { return r.date(r.Start()) }
 func (r rwView) EndFmt() string      { return r.date(r.End()) }
 func (r rwView) TotalEndFmt() string { return r.date(r.TotalEnd) }
 
+// EndShort is the end date without the year when it is this year or within the next months.
+func (r rwView) EndShort() string {
+	e := r.End()
+	if e.IsZero() {
+		return ""
+	}
+	if e.Sub(r.now) < 300*24*time.Hour {
+		return e.In(r.loc).Format("2 Jan")
+	}
+	return r.date(e)
+}
+
 // TotalLater reports whether the whole project runs past the current phase.
 func (r rwView) TotalLater() bool {
 	return !r.TotalEnd.IsZero() && r.TotalEnd.Sub(r.End()) > 24*time.Hour

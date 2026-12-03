@@ -50,7 +50,7 @@
         <div><dt>On your routes</dt><dd>{{len .OnRoute}}</dd></div>
         <div><dt>Planned</dt><dd>{{len .Planned}}</dd></div>
         <div title="{{range $i, $s := .Summaries}}{{if $i}} · {{end}}{{$s.Commute}} {{$s.Avg}}{{end}}"><dt>Added per trip</dt><dd>{{if .Summaries}}{{(index .Summaries 0).Avg}}{{else}}<span class="subtle">–</span>{{end}}</dd></div>
-        <div{{with .Ending}} title="{{.Road}} · {{.Section}}"{{end}}><dt>Ends next</dt><dd>{{with .Ending}}{{.EndFmt}}{{else}}<span class="subtle">–</span>{{end}}</dd></div>
+        <div{{with .Ending}} title="{{.Road}} · {{.Section}}"{{end}}><dt>Ends next</dt><dd>{{with .Ending}}{{.EndShort}}{{else}}<span class="subtle">–</span>{{end}}</dd></div>
       </dl>
       <div class="rw-side__head">
         <span><b id="rw-count">{{len .OnRoute}}</b> <span class="help" id="rw-count-label">on the map</span></span>
