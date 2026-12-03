@@ -145,7 +145,7 @@
           </tr>{{end}}</tbody>
         </table></div>{{else}}<p class="help">No tokens yet.</p>{{end}}
         <div class="form-grid"><div class="field wide"><span class="field__label">Example</span><code>curl -H "Authorization: Bearer $TOKEN" {{.APIBase}}/status</code>
-          <p class="help">Endpoints: <code>/status</code>, <code>/report?commute=ID&amp;provider=tomtom</code>, <code>/query?sql=SELECT …</code> (or POST the SQL). See the README.</p></div></div>
+          <p class="help">Endpoints: <code>/status</code>, <code>/report?commute=ID&amp;provider=tomtom</code>, <code>/query?sql=SELECT …</code> (or POST the SQL). Details: <a href="https://github.com/samumatic/commute-start-optimizer/blob/main/docs/api.md" target="_blank" rel="noopener">docs/api.md</a>.</p></div></div>
       </section>
 
       <div class="savebar{{if .Saved}} is-saved{{end}}">

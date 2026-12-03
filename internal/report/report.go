@@ -49,7 +49,7 @@ var (
 // shell is what the page frame (layout.tmpl) needs: the signed-in user and the active nav item.
 type shell struct {
 	User     string // sign-in name
-	Name     string // display name, falls back to the sign-in name
+	Who      string // display name, falls back to the sign-in name (not "Name": pages embed shell and have their own)
 	Active   string // report | roadworks | commutes | settings | setup
 	NewWorks int    // roadworks first seen this week, for the nav badge
 	Here     string // query of the report page being shown, so section links keep the commute
@@ -58,7 +58,7 @@ type shell struct {
 // Initials for the avatar: first letters of the first two words of the display name.
 func (sh shell) Initials() string {
 	var out []rune
-	for _, w := range strings.Fields(sh.Name) {
+	for _, w := range strings.Fields(sh.Who) {
 		out = append(out, []rune(strings.ToUpper(w))[0])
 		if len(out) == 2 {
 			break
@@ -75,9 +75,9 @@ func (s *Server) frame(r *http.Request, active string) shell {
 		if err != nil {
 			slog.Error("display name", "err", err)
 		}
-		sh.Name = name
-		if sh.Name == "" {
-			sh.Name = strings.TrimSuffix(sh.User, " (SSO)")
+		sh.Who = name
+		if sh.Who == "" {
+			sh.Who = strings.TrimSuffix(sh.User, " (SSO)")
 		}
 	}
 	if n, err := s.Store.NewRoadworks(r.Context(), time.Now().Add(-48*time.Hour), time.Now().Add(-7*24*time.Hour)); err == nil {

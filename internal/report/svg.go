@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"fmt"
 	"html"
 	"html/template"
@@ -141,13 +142,39 @@ func LineChart(sz Size, label string, xs []string, series []Series) template.HTM
 			}
 		}
 		fmt.Fprintf(&b, `<path class="line %s" d="%s" style="stroke:var(--c)"/>`, s.Class, d)
+		// a value with no neighbour has no line segment: draw it as a small dot so it stays visible
 		for i, lbl := range xs {
+			v, ok := s.Values[lbl]
+			if !ok || (i > 0 && has(s, xs[i-1])) || (i < len(xs)-1 && has(s, xs[i+1])) {
+				continue
+			}
+			fmt.Fprintf(&b, `<circle class="lone %s" cx="%.1f" cy="%.1f" r="2.5" style="fill:var(--c)"/>`, s.Class, x(i), y(v))
+		}
+	}
+	// One hover column per departure time, as wide as the gap between times, so the pointer snaps to
+	// the nearest time anywhere in the plot. It lists every series' value there; the script in
+	// layout.tmpl turns that into one tooltip and keyboard steps. <title> is the no-script fallback.
+	colW := pw
+	if len(xs) > 1 {
+		colW = pw / float64(len(xs)-1)
+	}
+	for i, lbl := range xs {
+		var rows [][3]string
+		var dots, lines strings.Builder
+		for _, s := range series {
 			if v, ok := s.Values[lbl]; ok {
-				// marker shows on hover, inside a larger invisible hit target
-				fmt.Fprintf(&b, `<g class="pt %s"><circle class="hit" cx="%.1f" cy="%.1f" r="10"/><circle class="dot" cx="%.1f" cy="%.1f" r="4" style="fill:var(--c)"/><title>%s · leave %s · %s</title></g>`,
-					s.Class, x(i), y(v), x(i), y(v), html.EscapeString(s.Name), lbl, fmtMin(v))
+				rows = append(rows, [3]string{s.Class, s.Name, fmtMin(v)})
+				fmt.Fprintf(&dots, `<circle class="dot %s" cx="%.1f" cy="%.1f" r="4" style="fill:var(--c)"/>`, s.Class, x(i), y(v))
+				fmt.Fprintf(&lines, "\n%s: %s", s.Name, fmtMin(v))
 			}
 		}
+		if len(rows) == 0 {
+			continue
+		}
+		head := "Leave " + lbl
+		fmt.Fprintf(&b, `<g class="col" data-x="%s" data-rows="%s"><rect class="hit" x="%.1f" y="%d" width="%.1f" height="%.1f"/><line class="guide" x1="%.1f" x2="%.1f" y1="%d" y2="%.1f"/>%s<title>%s</title></g>`,
+			html.EscapeString(head), html.EscapeString(tipRows(rows)), x(i)-colW/2, padT, colW, ph, x(i), x(i), padT, padT+ph,
+			dots.String(), html.EscapeString(head+lines.String()))
 	}
 	b.WriteString(`</svg>`)
 	return template.HTML(b.String())
@@ -183,8 +210,8 @@ func BarChart(sz Size, label string, cats []string, vals []float64, tips []strin
 		top := y(vals[i])
 		h := y(ymin) - top
 		r := math.Min(4, h/2)
-		// rounded data-end, square baseline
-		fmt.Fprintf(&b, `<g class="pt"><rect class="hit" x="%.1f" y="%d" width="%.1f" height="%.1f"/>`, cx-slot/2, padT, slot, ph)
+		// rounded data-end, square baseline; the whole slot is the hover target
+		fmt.Fprintf(&b, `<g class="col" data-x="%s" data-rows="[]"><rect class="hit" x="%.1f" y="%d" width="%.1f" height="%.1f"/>`, html.EscapeString(tips[i]), cx-slot/2, padT, slot, ph)
 		fmt.Fprintf(&b, `<path class="bar" d="M%.1f %.1f V%.1f Q%.1f %.1f %.1f %.1f H%.1f Q%.1f %.1f %.1f %.1f V%.1f Z"/>`,
 			cx-bw/2, y(ymin), top+r, cx-bw/2, top, cx-bw/2+r, top, cx+bw/2-r, cx+bw/2, top, cx+bw/2, top+r, y(ymin))
 		fmt.Fprintf(&b, `<title>%s</title></g>`, html.EscapeString(tips[i]))
@@ -194,6 +221,14 @@ func BarChart(sz Size, label string, cats []string, vals []float64, tips []strin
 	}
 	b.WriteString(`</svg>`)
 	return template.HTML(b.String())
+}
+
+func has(s Series, x string) bool { _, ok := s.Values[x]; return ok }
+
+// tipRows encodes tooltip rows (colour class, series name, value) as JSON for data-rows.
+func tipRows(rows [][3]string) string {
+	b, _ := json.Marshal(rows)
+	return string(b)
 }
 
 // chartSeq keeps gradient ids unique within a page.

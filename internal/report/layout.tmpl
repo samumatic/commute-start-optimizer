@@ -24,12 +24,15 @@
   <input type="checkbox" id="nav" class="sr" aria-hidden="true" tabindex="-1">
   <aside class="side" aria-label="Main navigation">
     <div class="brand">{{template "brand"}}<div><div class="brand__name">Commute</div><div class="brand__sub">Departure optimizer</div></div></div>
-    <div class="side__label">Report</div>
-    <a class="side__item" href="./{{.Here}}#overview" data-spy="overview"{{if eq .Active "report"}} aria-current="page"{{end}}>{{icon "layout-dashboard"}} Overview</a>
-    <a class="side__item" href="./{{.Here}}#departures" data-spy="departures">{{icon "clock"}} Departures</a>
-    <a class="side__item" href="./{{.Here}}#trends" data-spy="trends">{{icon "chart-bar"}} Trends</a>
+    <div class="side__label">Pages</div>
+    <a class="side__item" href="./{{.Here}}"{{if eq .Active "report"}} aria-current="page"{{end}}>{{icon "chart-line"}} Report</a>
+    <nav class="side__sub" aria-label="Sections of the report page">
+      <a class="side__subitem" href="./{{.Here}}#overview" data-spy="overview">Overview</a>
+      <a class="side__subitem" href="./{{.Here}}#departures" data-spy="departures">Departures</a>
+      <a class="side__subitem" href="./{{.Here}}#trends" data-spy="trends">Trends</a>
+    </nav>
     <a class="side__item" href="roadworks"{{if eq .Active "roadworks"}} aria-current="page"{{end}}>{{icon "barrier-block"}} Roadworks{{with .NewWorks}} <span class="badge badge--warning">{{.}} new</span>{{end}}</a>
-    <div class="side__label">Admin</div>
+    <div class="side__label side__label--divided">Admin</div>
     <a class="side__item" href="commutes"{{if eq .Active "commutes"}} aria-current="page"{{end}}>{{icon "route"}} Commutes</a>
     <a class="side__item" href="settings"{{if eq .Active "settings"}} aria-current="page"{{end}}>{{icon "settings"}} Settings</a>
     <div class="side__spacer"></div>
@@ -37,7 +40,7 @@
     <form method="post" action="logout" class="side__user">
       <a class="side__me" href="settings#profile" title="Change your display name">
         <span class="avatar" aria-hidden="true">{{.Initials}}</span>
-        <span class="side__who"><b>{{.Name}}</b><span>{{.User}}</span></span>
+        <span class="side__who"><b>{{.Who}}</b><span>{{.User}}</span></span>
       </a>
       <button type="submit" class="btn btn--ghost btn--icon" aria-label="Sign out" title="Sign out">{{icon "logout"}}</button>
     </form>
@@ -65,14 +68,14 @@
 <script>
 // Report sections: the sidebar follows the section in view, so a click always shows where you are.
 (function () {
-  var links = [].slice.call(document.querySelectorAll('.side__item[data-spy]'));
+  var links = [].slice.call(document.querySelectorAll('.side__subitem[data-spy]'));
   var secs = links.map(function (a) { return document.getElementById(a.dataset.spy); });
   if (!secs.every(Boolean)) return;
   function spy() {
     var cur = 0, atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
     secs.forEach(function (s, i) { if (s.getBoundingClientRect().top < 140) cur = i; });
     if (atEnd && location.hash) { var h = links.findIndex(function (a) { return a.hash === location.hash; }); if (h >= 0 && h > cur) cur = h; }
-    links.forEach(function (a, i) { if (i === cur) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    links.forEach(function (a, i) { if (i === cur) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current'); });
   }
   addEventListener('scroll', spy, { passive: true }); addEventListener('hashchange', spy); spy();
 })();
@@ -111,6 +114,89 @@ document.querySelectorAll('.theme-toggle').forEach(function (b) {
     }
   });
 });
+</script>
+<script>
+// Chart tooltips: hovering anywhere in a chart snaps to the nearest departure time (or bar, or
+// heatmap cell) and one tooltip lists every series there. Charts take keyboard focus: arrow keys
+// step through the times (up/down move between heatmap rows), Home/End jump, Escape hides.
+(function () {
+  var tip = document.createElement('div');
+  tip.className = 'chart-tip'; tip.hidden = true;
+  tip.setAttribute('role', 'status'); tip.setAttribute('aria-live', 'polite');
+  document.body.appendChild(tip);
+  var owner = null;
+
+  function fill(head, rows) {
+    tip.textContent = '';
+    var h = document.createElement('div'); h.className = 'chart-tip__head'; h.textContent = head; tip.appendChild(h);
+    rows.forEach(function (r) {
+      var row = document.createElement('div'); row.className = 'chart-tip__row';
+      var dot = document.createElement('i'); dot.className = r[0];
+      var name = document.createElement('span'); name.textContent = r[1];
+      var val = document.createElement('b'); val.textContent = r[2];
+      row.append(dot, name, val); tip.appendChild(row);
+    });
+  }
+  function place(target, box) {
+    var t = target.getBoundingClientRect(), b = box.getBoundingClientRect();
+    tip.hidden = false;
+    var w = tip.offsetWidth, h = tip.offsetHeight, x = t.left + t.width / 2;
+    var left = x + 14;
+    if (left + w > window.innerWidth - 8) left = x - 14 - w;
+    var top = target.classList.contains('heat__cell') ? t.top - h - 8 : b.top + 8;
+    if (top < 8) top = t.bottom + 8;
+    tip.style.left = Math.max(8, left) + 'px'; tip.style.top = top + 'px';
+  }
+  function activate(box, items, i) {
+    i = Math.max(0, Math.min(items.length - 1, i));
+    if (box._i != null && items[box._i]) items[box._i].classList.remove('is-active');
+    box._i = i; owner = box;
+    var it = items[i]; it.classList.add('is-active');
+    var rows = []; try { rows = JSON.parse(it.getAttribute('data-rows') || '[]'); } catch (e) {}
+    fill(it.getAttribute('data-x'), rows);
+    place(it, box);
+  }
+  function deactivate(box, items) {
+    if (box._i != null && items[box._i]) items[box._i].classList.remove('is-active');
+    if (owner === box) { tip.hidden = true; owner = null; }
+  }
+  function wire(box, items, rowLen) {
+    if (!items.length) return;
+    box._items = items;
+    box.setAttribute('tabindex', '0');
+    items.forEach(function (it, i) {
+      var t = it.querySelector('title');
+      if (t) t.remove();
+      if (it.hasAttribute('title')) { it.setAttribute('data-x', it.getAttribute('title')); it.removeAttribute('title'); }
+      it.addEventListener('pointerenter', function () { activate(box, items, i); });
+    });
+    box.addEventListener('pointerleave', function () { if (document.activeElement !== box) deactivate(box, items); });
+    box.addEventListener('focus', function () { activate(box, items, box._i != null ? box._i : 0); });
+    box.addEventListener('blur', function () { deactivate(box, items); });
+    box.addEventListener('keydown', function (e) {
+      var i = box._i != null ? box._i : 0, n = null;
+      if (e.key === 'ArrowRight') n = i + 1;
+      else if (e.key === 'ArrowLeft') n = i - 1;
+      else if (e.key === 'ArrowDown' && rowLen) n = i + rowLen;
+      else if (e.key === 'ArrowUp' && rowLen) n = i - rowLen;
+      else if (e.key === 'Home') n = 0;
+      else if (e.key === 'End') n = items.length - 1;
+      else if (e.key === 'Escape') { deactivate(box, items); return; }
+      if (n === null || n < 0 || n >= items.length) return;
+      e.preventDefault(); activate(box, items, n);
+    });
+  }
+  document.querySelectorAll('svg.chart').forEach(function (svg) {
+    wire(svg, [].slice.call(svg.querySelectorAll('.col')), 0);
+  });
+  document.querySelectorAll('.heat').forEach(function (heat) {
+    var cells = [].slice.call(heat.querySelectorAll('.heat__cell'));
+    heat.setAttribute('aria-label', 'Heatmap: minutes above each day\'s fastest departure');
+    wire(heat, cells, heat.querySelectorAll('.heat__col').length);
+  });
+  // the tooltip is fixed to the viewport: keep it next to its chart while the page scrolls
+  window.addEventListener('scroll', function () { if (owner && owner._i != null) place(owner._items[owner._i], owner); }, { passive: true });
+})();
 </script>
 <div id="page-end" hidden></div>
 {{end}}

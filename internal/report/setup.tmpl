@@ -9,7 +9,7 @@
   <div class="auth__box">
     <div class="auth__head">
       {{template "brand"}}
-      <h1>{{if eq .Reached "done"}}You're all set{{else}}Welcome{{with .Name}}, {{.}}{{end}}{{end}}</h1>
+      <h1>{{if eq .Reached "done"}}You're all set{{else}}Welcome{{with .Who}}, {{.}}{{end}}{{end}}</h1>
       <p>Three steps, about two minutes. You can change everything later in settings.</p>
     </div>
 
