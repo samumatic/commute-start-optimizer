@@ -13,7 +13,7 @@
     </div>
   </div>
 
-  {{if .Saved}}<div class="alert alert--success" role="status">{{icon "circle-check"}}<div><b>Saved.</b>{{range .Notes}}{{.}}<br>{{end}}</div></div>{{end}}
+  {{if .Saved}}<div class="toast" role="status" data-toast{{if .Notes}} data-sticky{{end}}>{{icon "circle-check"}}<div><b>Saved.</b>{{range .Notes}}{{.}}<br>{{end}}</div><button type="button" class="btn btn--ghost btn--icon btn--sm" data-toast-close aria-label="Dismiss">{{icon "x"}}</button></div>{{end}}
   {{if .Errors}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div><b>Not saved.</b>Fix the fields marked below.{{with index .Errors "form"}}<br>{{.}}{{end}}</div></div>{{end}}
 
   <div class="settings">
@@ -148,9 +148,9 @@
           <p class="help">Endpoints: <code>/status</code>, <code>/report?commute=ID&amp;provider=tomtom</code>, <code>/query?sql=SELECT …</code> (or POST the SQL). See the README.</p></div></div>
       </section>
 
-      <div class="savebar">
-        <span class="help savebar__state" data-clean="Changes apply as soon as they are saved." data-dirty="Unsaved changes">Changes apply as soon as they are saved.</span>
-        <button type="submit" class="btn btn--primary">{{icon "circle-check"}} Save settings</button>
+      <div class="savebar{{if .Saved}} is-saved{{end}}">
+        <span class="help savebar__state" data-clean="Changes apply as soon as they are saved." data-dirty="Unsaved changes">{{if .Saved}}{{icon "circle-check"}} Saved just now{{else}}Changes apply as soon as they are saved.{{end}}</span>
+        <button type="submit" class="btn btn--brand">{{icon "circle-check"}} Save settings</button>
       </div>
     </form>
     <form id="token-new" method="post" action="settings/tokens"></form>
@@ -187,7 +187,35 @@
   });
   // A required field on another tab: open that tab so the browser can point at the field.
   form.addEventListener('invalid', function (e) { const p = e.target.closest('.settings__pane'); if (p && p.hidden) show(p, false); }, true);
-  form.addEventListener('input', function (e) { if (e.target.form !== form) return; bar.classList.add('is-dirty'); state.textContent = state.dataset.dirty; });
+  function dirty() { bar.classList.remove('is-saved'); bar.classList.add('is-dirty'); state.textContent = state.dataset.dirty; }
+  form.addEventListener('input', function (e) { if (e.target.form === form) dirty(); });
+
+  // Remove a saved key: marks it for removal on save, with Undo. Without JavaScript it is a plain toggle.
+  root.querySelectorAll('[data-keyremove]').forEach(function (lbl) {
+    const box = lbl.querySelector('input'), field = lbl.closest('.field'), input = field.querySelector('input[type=password]');
+    const check = field.querySelector('[data-check]'), badge = field.querySelector('label .badge'), text = lbl.querySelector('.sr-only');
+    const ph = input.placeholder, badgeText = badge.textContent, badgeClass = badge.className;
+    box.addEventListener('change', function () {
+      const on = box.checked;
+      input.disabled = on; if (on) input.value = '';
+      input.placeholder = on ? 'Removed when you save' : ph;
+      if (check) check.disabled = on;
+      badge.textContent = on ? 'will be removed' : badgeText;
+      badge.className = on ? 'badge badge--danger' : badgeClass;
+      text.textContent = on ? 'Undo, keep the saved key' : 'Remove saved key';
+      lbl.title = on ? 'Keep the saved key' : 'Remove the saved key when you save';
+      const st = field.querySelector('.keystatus'); if (st) { st.dataset.state = ''; st.innerHTML = ''; }
+      dirty();
+    });
+  });
+
+  // Saved notice floats over the page, so nothing moves. It fades on its own unless it carries notes.
+  const toast = document.querySelector('[data-toast]');
+  if (toast) {
+    const hide = function () { toast.classList.add('is-leaving'); setTimeout(function () { toast.remove(); }, 200); };
+    toast.querySelector('[data-toast-close]').addEventListener('click', hide);
+    if (!toast.hasAttribute('data-sticky')) setTimeout(hide, 4000);
+  }
 })();
 </script>
 </body>
@@ -196,13 +224,12 @@
 {{define "key"}}
 <div class="field"{{with .Provider}} data-keycheck data-provider="{{.}}"{{end}}{{if .Set}} data-saved="1"{{end}}>
   <label for="{{.Name}}">{{icon "key"}} {{.Title}} {{if .Set}}<span class="badge badge--success">set {{.Hint}} · {{.Source}}</span>{{else}}<span class="badge">not set</span>{{end}}</label>
-  {{if .Provider}}<div class="inline inline--grow">
-    <input type="password" id="{{.Name}}" name="{{.Name}}" data-key placeholder="{{if .Set}}leave blank to keep the current key{{else}}paste key{{end}}" autocomplete="new-password">
-    <button type="button" class="btn btn--outline" data-check title="{{if .Set}}Checks the pasted key, or the saved one when the box is empty{{else}}Checks the pasted key{{end}}">Check</button>
+  <div class="inline inline--grow">
+    <input type="password" id="{{.Name}}" name="{{.Name}}"{{if .Provider}} data-key{{end}} placeholder="{{if .Set}}leave blank to keep the current key{{else}}paste key{{end}}" autocomplete="new-password">
+    {{if .Provider}}<button type="button" class="btn btn--outline" data-check title="{{if .Set}}Checks the pasted key, or the saved one when the box is empty{{else}}Checks the pasted key{{end}}">Check</button>{{end}}
+    {{if and .Set (eq .Source "saved")}}<label class="btn btn--outline keyremove" data-keyremove title="Remove the saved key when you save"><input type="checkbox" name="{{.Name}}_clear" value="1"><span class="keyremove__on">{{icon "trash"}}</span><span class="keyremove__off">{{icon "arrow-back-up"}}</span><span class="sr-only">Remove saved key</span></label>{{end}}
   </div>
-  <p class="keystatus" aria-live="polite"></p>
-  {{else}}<input type="password" id="{{.Name}}" name="{{.Name}}" placeholder="{{if .Set}}leave blank to keep the current key{{else}}paste key{{end}}" autocomplete="new-password">{{end}}
+  {{if .Provider}}<p class="keystatus" aria-live="polite"></p>{{end}}
   <p class="help">{{.Help}}</p>
-  {{if and .Set (eq .Source "saved")}}<label class="check"><input type="checkbox" name="{{.Name}}_clear" value="1"> remove saved key</label>{{end}}
 </div>
 {{end}}
