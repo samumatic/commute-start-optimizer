@@ -54,6 +54,7 @@ body {
 a { color: inherit; }
 h1, h2, h3, p { margin: 0; }
 code { font-family: var(--font-mono); font-size: 12px; background: var(--color-bg-subtle); border-radius: var(--radius-xs); padding: 1px 4px; overflow-wrap: anywhere; }
+.token { display: block; margin-top: var(--space-8, 8px); font-size: 13px; user-select: all; }
 .muted { color: var(--color-fg-muted); }
 .subtle { color: var(--color-fg-subtle); }
 .num { font-variant-numeric: tabular-nums; }

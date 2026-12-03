@@ -11,9 +11,11 @@ import (
 
 // Stat summarises durations (minutes) of one bucket.
 type Stat struct {
-	N                int
-	Median, P10, P90 float64
-	Mean             float64
+	N      int     `json:"n"`
+	Median float64 `json:"median_min"`
+	P10    float64 `json:"p10_min"`
+	P90    float64 `json:"p90_min"`
+	Mean   float64 `json:"mean_min"`
 }
 
 func summarize(secs []int) Stat {
@@ -115,7 +117,7 @@ func Recommend(c Curve, target *slots.Clock) (Recommendation, bool) {
 
 // MonthStat is the mean observed duration of one calendar month.
 type MonthStat struct {
-	Month string // YYYY-MM
+	Month string `json:"month"` // YYYY-MM
 	Stat
 }
 

@@ -52,6 +52,16 @@ type settingsView struct {
 	OIDCName     string
 	CallbackURL  string
 	PublicReport bool
+
+	Tokens   []tokenRow
+	NewToken string // shown once, right after creation
+	APIBase  string // where the API is reached, for the curl example
+}
+
+type tokenRow struct {
+	ID                int64
+	Name, Hint        string
+	Created, LastUsed string
 }
 
 // view renders effective raw values (saved over env over default).
@@ -101,6 +111,20 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, code int
 		v.DisplayName, _ = s.Store.DisplayName(r.Context(), v.User)
 	}
 	v.CallbackURL = CallbackURL(r)
+	v.APIBase = strings.TrimSuffix(v.CallbackURL, "/auth/oidc/callback") + "/api/v1"
+	v.NewToken = s.sm.PopString(r.Context(), "new_token")
+	toks, err := s.Store.Tokens(r.Context())
+	if err != nil {
+		slog.Error("tokens", "err", err)
+	}
+	loc := s.Live.Get().Location
+	for _, t := range toks {
+		row := tokenRow{ID: t.ID, Name: t.Name, Hint: t.Hint, Created: t.CreatedAt.In(loc).Format("02 Jan 2006"), LastUsed: "never"}
+		if !t.LastUsed.IsZero() {
+			row.LastUsed = t.LastUsed.In(loc).Format("02 Jan 2006 15:04")
+		}
+		v.Tokens = append(v.Tokens, row)
+	}
 	render(w, settingsPage, code, v)
 }
 

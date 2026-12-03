@@ -98,9 +98,22 @@ CREATE TABLE IF NOT EXISTS sessions (
 	expiry REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expiry);
+
+-- read-only API tokens; only the SHA-256 of a token is kept
+CREATE TABLE IF NOT EXISTS api_tokens (
+	id         INTEGER PRIMARY KEY,
+	name       TEXT NOT NULL,
+	hash       TEXT NOT NULL UNIQUE, -- hex SHA-256 of the token
+	hint       TEXT NOT NULL,        -- last characters, to tell tokens apart
+	created_at TEXT NOT NULL,        -- UTC RFC3339
+	last_used  TEXT                  -- UTC RFC3339
+);
 `
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db *sql.DB
+	ro *sql.DB // read-only handle for API queries, see query.go
+}
 
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
@@ -112,15 +125,22 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("schema: %w", err)
 	}
-	st := &Store{db}
+	st := &Store{db: db}
 	if err := st.migrate(context.Background()); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
+	if st.ro, err = openReadOnly(path); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("read-only handle: %w", err)
+	}
 	return st, nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	s.ro.Close()
+	return s.db.Close()
+}
 
 // DB exposes the handle for the session store.
 func (s *Store) DB() *sql.DB { return s.db }

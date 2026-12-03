@@ -103,6 +103,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /roadworks", s.viewer(http.HandlerFunc(s.roadworksPage)))
 	mux.Handle("GET /samples.csv", s.viewer(http.HandlerFunc(s.csv)))
 	mux.Handle("GET /static/", staticFiles())
+	mux.Handle("GET /api/v1/status", s.api(http.HandlerFunc(s.apiStatus)))
+	mux.Handle("GET /api/v1/report", s.api(http.HandlerFunc(s.apiReport)))
+	mux.Handle("GET /api/v1/query", s.api(http.HandlerFunc(s.apiQuery)))
+	mux.Handle("POST /api/v1/query", s.api(http.HandlerFunc(s.apiQuery)))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
 	mux.HandleFunc("GET /register", s.registerGet)
 	mux.HandleFunc("POST /register", s.registerPost)
@@ -122,6 +126,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /commute", s.admin(http.HandlerFunc(s.commutePost)))
 	mux.Handle("POST /commute-delete", s.admin(http.HandlerFunc(s.commuteDelete)))
 	mux.Handle("POST /commute-test", s.admin(http.HandlerFunc(s.commuteTest)))
+	mux.Handle("POST /settings/tokens", s.admin(http.HandlerFunc(s.tokenCreate)))
+	mux.Handle("POST /settings/token-delete", s.admin(http.HandlerFunc(s.tokenDelete)))
 	// Reject cross-origin writes (login CSRF, settings changes from other sites).
 	return http.NewCrossOriginProtection().Handler(s.sm.LoadAndSave(mux))
 }
@@ -278,20 +284,26 @@ func pausedReason(cfg *config.Config, c store.Commute) string {
 	return ""
 }
 
+// pickProvider is the asked-for provider, else google when it has data (most accurate), else the one with most samples.
+func pickProvider(provs []string, prov string) string {
+	if prov == "" && len(provs) > 0 {
+		prov = provs[0]
+		for _, p := range provs {
+			if p == "google" {
+				prov = p
+			}
+		}
+	}
+	return prov
+}
+
 func (s *Server) build(ctx context.Context, commuteID int64, prov string, signedIn bool) (*pageData, error) {
 	cfg := s.Live.Get()
 	provs, err := s.Store.Providers(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if prov == "" && len(provs) > 0 {
-		prov = provs[0]
-		for _, p := range provs {
-			if p == "google" { // most accurate source wins by default
-				prov = p
-			}
-		}
-	}
+	prov = pickProvider(provs, prov)
 	d := &pageData{
 		Generated: time.Now().In(cfg.Location).Format("Mon 02 Jan 2006 15:04"),
 		Provider:  prov, Providers: provs, SignedIn: signedIn,

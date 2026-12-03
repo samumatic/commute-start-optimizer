@@ -23,6 +23,7 @@
       <a href="#schedule">{{icon "clock"}}<span><b>Sampling</b><span>Step and time zone</span></span></a>
       <a href="#jobs">{{icon "barrier-block"}}<span><b>Roadworks</b><span>Daily jobs</span></span></a>
       <a href="#access">{{icon "shield-lock"}}<span><b>Access</b><span>Public report, single sign-on</span></span></a>
+      <a href="#api">{{icon "lock"}}<span><b>API tokens</b><span>Read-only data access</span></span></a>
     </nav>
 
     <form method="post" action="settings" autocomplete="off" class="settings__body">
@@ -124,11 +125,36 @@
         </div>
       </section>
 
+      <section class="card settings__pane" id="api">
+        <div class="card__head"><div><h2>API tokens</h2><p>Read-only access to the collected data for scripts and assistants, without your password. A token can read samples, commutes, roadworks and request counts, never accounts, keys or settings. Revoking takes effect at once.</p></div></div>
+        {{with .NewToken}}<div class="alert alert--success" role="status">{{icon "circle-check"}}<div><b>Copy this token now. It is not shown again.</b><code class="token" id="new-token">{{.}}</code></div></div>{{end}}
+        <div class="form-grid">
+          <div class="field wide">
+            <label for="token_name">New token name</label>
+            <div class="inline inline--grow">
+              <input type="text" id="token_name" name="token_name" form="token-new" maxlength="64" placeholder="e.g. Laptop">
+              <button type="submit" class="btn btn--outline" form="token-new">{{icon "plus"}} Create token</button>
+            </div>
+          </div>
+        </div>
+        {{if .Tokens}}<div class="table-wrap"><table>
+          <thead><tr><th>Name</th><th>Token</th><th>Created</th><th>Last used</th><th></th></tr></thead>
+          <tbody>{{range .Tokens}}<tr>
+            <td><b>{{.Name}}</b></td><td><code>{{.Hint}}</code></td><td>{{.Created}}</td><td>{{.LastUsed}}</td>
+            <td class="num"><button type="submit" class="btn btn--danger btn--sm" form="token-delete" name="id" value="{{.ID}}">{{icon "trash"}} Revoke</button></td>
+          </tr>{{end}}</tbody>
+        </table></div>{{else}}<p class="help">No tokens yet.</p>{{end}}
+        <div class="form-grid"><div class="field wide"><span class="field__label">Example</span><code>curl -H "Authorization: Bearer $TOKEN" {{.APIBase}}/status</code>
+          <p class="help">Endpoints: <code>/status</code>, <code>/report?commute=ID&amp;provider=tomtom</code>, <code>/query?sql=SELECT …</code> (or POST the SQL). See the README.</p></div></div>
+      </section>
+
       <div class="savebar">
         <span class="help savebar__state" data-clean="Changes apply as soon as they are saved." data-dirty="Unsaved changes">Changes apply as soon as they are saved.</span>
         <button type="submit" class="btn btn--primary">{{icon "circle-check"}} Save settings</button>
       </div>
     </form>
+    <form id="token-new" method="post" action="settings/tokens"></form>
+    <form id="token-delete" method="post" action="settings/token-delete"></form>
   </div>
 {{template "keyguide"}}
 {{template "bottom" .}}
@@ -140,12 +166,14 @@
   const root = document.querySelector('.settings'), form = root.querySelector('form');
   const panes = [].slice.call(root.querySelectorAll('.settings__pane'));
   const links = [].slice.call(root.querySelectorAll('.settings__nav a'));
+  const state = form.querySelector('.savebar__state'), bar = form.querySelector('.savebar');
   root.classList.add('is-tabbed');
   function paneFor(id) { const el = id && document.getElementById(id); return el ? (el.closest('.settings__pane') || null) : null; }
   function show(p, animate) {
     panes.forEach(function (x) { x.hidden = x !== p; });
     links.forEach(function (a) { if (a.hash === '#' + p.id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     form.action = 'settings#' + p.id;
+    bar.style.display = p.id === 'api' ? 'none' : ''; // tokens are saved by their own buttons
     if (animate) { p.classList.remove('pane-in'); void p.offsetWidth; p.classList.add('pane-in'); }
   }
   const err = root.querySelector('.field--error, .err');
@@ -159,8 +187,7 @@
   });
   // A required field on another tab: open that tab so the browser can point at the field.
   form.addEventListener('invalid', function (e) { const p = e.target.closest('.settings__pane'); if (p && p.hidden) show(p, false); }, true);
-  const state = form.querySelector('.savebar__state'), bar = form.querySelector('.savebar');
-  form.addEventListener('input', function () { bar.classList.add('is-dirty'); state.textContent = state.dataset.dirty; });
+  form.addEventListener('input', function (e) { if (e.target.form !== form) return; bar.classList.add('is-dirty'); state.textContent = state.dataset.dirty; });
 })();
 </script>
 </body>
