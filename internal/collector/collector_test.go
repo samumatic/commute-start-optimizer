@@ -60,7 +60,7 @@ func homeWork(t *testing.T) []store.Commute {
 
 func setup(t *testing.T, now time.Time) (*Collector, *fake, *store.Store) {
 	t.Helper()
-	cfg, err := config.LoadWith(map[string]string{"GOOGLE_MAPS_API_KEY": "k"})
+	cfg, err := config.LoadWith(map[string]string{"GOOGLE_MAPS_API_KEY": "k", "COMMUTE_TZ": "Europe/Berlin"})
 	if err != nil {
 		t.Fatal(err)
 	}

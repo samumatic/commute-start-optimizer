@@ -155,7 +155,7 @@ func (s *Store) SampleCounts(ctx context.Context) (map[int64]int, error) {
 }
 
 // schemaVersion is bumped with each migration in migrate.
-const schemaVersion = 1
+const schemaVersion = 2
 
 // legacyRoute holds the settings keys of the single home <-> work route used before commutes,
 // with the defaults they had, so a database that never saved them migrates like the app behaved.
@@ -178,8 +178,41 @@ func (s *Store) migrate(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
+	if v < 1 {
+		if err := migrateV1(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if v < 2 {
+		if err := migrateV2(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
-	// v1: samples are tagged with their commute and route; the home <-> work settings become two commutes.
+// legacyTZ was the built-in time zone before it was taken from the browser at sign-up.
+const legacyTZ = "Europe/Berlin"
+
+// v2: the time zone no longer has a built-in default. An install that already has an account or
+// samples keeps the zone it ran with, so its slots and local dates don't shift.
+func migrateV2(ctx context.Context, tx *sql.Tx) error {
+	var used int
+	if err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM users) + (SELECT COUNT(*) FROM samples)`).Scan(&used); err != nil {
+		return err
+	}
+	if used == 0 {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES ('COMMUTE_TZ', ?) ON CONFLICT(key) DO NOTHING`, legacyTZ)
+	return err
+}
+
+// v1: samples are tagged with their commute and route; the home <-> work settings become two commutes.
+func migrateV1(ctx context.Context, tx *sql.Tx) error {
 	have := map[string]bool{}
 	rows, err := tx.QueryContext(ctx, `SELECT name FROM pragma_table_info('samples')`)
 	if err != nil {
@@ -261,8 +294,5 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return nil
 }

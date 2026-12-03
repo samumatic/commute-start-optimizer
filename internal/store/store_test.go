@@ -80,10 +80,22 @@ func TestMigrateLegacyRoute(t *testing.T) {
 			t.Fatalf("counts %v", n)
 		}
 		saved, _ := st.Settings(ctx)
-		if len(saved) != 1 || saved["COMMUTE_STEP"] != "15m" {
+		// an install with data keeps the time zone it ran with (v2)
+		if len(saved) != 2 || saved["COMMUTE_STEP"] != "15m" || saved["COMMUTE_TZ"] != "Europe/Berlin" {
 			t.Fatalf("settings left %v", saved)
 		}
 		st.Close()
+	}
+}
+
+func TestFreshDatabaseHasNoTimeZone(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if saved, _ := st.Settings(context.Background()); saved["COMMUTE_TZ"] != "" {
+		t.Fatalf("fresh install got a zone: %v", saved)
 	}
 }
 

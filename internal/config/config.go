@@ -44,7 +44,7 @@ type Config struct {
 
 // Editable lists the keys the settings page may save, with their built-in defaults.
 var Editable = []struct{ Key, Default string }{
-	{"COMMUTE_TZ", "Europe/Berlin"},
+	{"COMMUTE_TZ", "UTC"}, // a new install takes the browser's zone at sign-up
 	{"COMMUTE_STEP", "10m"},
 	{"COMMUTE_PREDICT_AT", "03:00"},
 	{"COMMUTE_ROADWORKS_AT", "04:00"},

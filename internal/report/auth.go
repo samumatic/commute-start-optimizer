@@ -152,6 +152,9 @@ func (s *Server) registerPost(w http.ResponseWriter, r *http.Request) {
 		err = s.Store.SetDisplayName(r.Context(), user, name)
 	}
 	if err == nil {
+		s.browserTZ(r)
+	}
+	if err == nil {
 		err = s.signIn(r, user)
 	}
 	if err != nil {
@@ -161,6 +164,25 @@ func (s *Server) registerPost(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("admin account created", "user", user)
 	http.Redirect(w, r, "/setup", http.StatusSeeOther)
+}
+
+// browserTZ makes the time zone the browser reported at sign-up the app's zone, unless one is saved.
+// A missing or unknown zone leaves the default (UTC); it can be changed in Settings → Sampling.
+func (s *Server) browserTZ(r *http.Request) {
+	tz := strings.TrimSpace(r.PostFormValue("tz"))
+	if tz == "" || len(tz) > 64 {
+		return
+	}
+	if _, err := time.LoadLocation(tz); err != nil {
+		return
+	}
+	saved, err := s.Store.Settings(r.Context())
+	if err != nil || saved["COMMUTE_TZ"] != "" {
+		return
+	}
+	if err := s.saveSetting(r.Context(), "COMMUTE_TZ", tz); err != nil {
+		slog.Error("save browser time zone", "err", err)
+	}
 }
 
 func (s *Server) loginGet(w http.ResponseWriter, r *http.Request) {

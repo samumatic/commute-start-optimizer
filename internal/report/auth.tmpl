@@ -20,6 +20,8 @@
       {{end}}
       <form method="post" action="{{if .Register}}register{{else}}login{{end}}">
         {{if .Register}}
+        <input type="hidden" name="tz" id="tz">
+        <script>try { document.getElementById('tz').value = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}</script>
         <div class="field">
           <label for="name">Your name</label>
           <input type="text" id="name" name="name" value="{{.Name}}" autocomplete="name" maxlength="64" placeholder="e.g. Alex" autofocus>

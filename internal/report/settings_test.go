@@ -75,9 +75,21 @@ func do(t *testing.T, c *http.Client, srv *httptest.Server, method, path string,
 
 func register(t *testing.T, c *http.Client, srv *httptest.Server) {
 	t.Helper()
-	code, loc := do(t, c, srv, "POST", "/register", url.Values{"name": {"Sam Admin"}, "username": {"admin"}, "password": {"correct horse"}, "password2": {"correct horse"}})
+	code, loc := do(t, c, srv, "POST", "/register", url.Values{"name": {"Sam Admin"}, "username": {"admin"}, "password": {"correct horse"}, "password2": {"correct horse"},
+		"tz": {"Europe/Berlin"}}) // what the sign-up page reads from the browser
 	if code != http.StatusSeeOther || loc != "/setup" {
 		t.Fatalf("register: %d %s", code, loc)
+	}
+}
+
+func TestRegisterTakesBrowserTimeZone(t *testing.T) {
+	for _, tc := range []struct{ sent, want string }{{"America/New_York", "America/New_York"}, {"Not/AZone", "UTC"}, {"", "UTC"}} {
+		srv, live, _ := settingsServer(t)
+		c := client(t)
+		do(t, c, srv, "POST", "/register", url.Values{"username": {"admin"}, "password": {"correct horse"}, "password2": {"correct horse"}, "tz": {tc.sent}})
+		if got := live.Get().Location.String(); got != tc.want {
+			t.Fatalf("sent %q: zone %s, want %s", tc.sent, got, tc.want)
+		}
 	}
 }
 
