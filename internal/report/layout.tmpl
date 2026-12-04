@@ -476,13 +476,15 @@ document.querySelectorAll('.theme-toggle').forEach(function (b) {
   <details class="rw">
     <summary>
       <span class="badge badge--accent">{{.Road}}</span>
-      <span class="rw__title"><b>{{.Section}}</b><span>{{with .Direction}}{{.}} · {{end}}{{.When}}</span></span>
-      {{if eq .Status "planned"}}<span class="badge badge--info">Planned</span>{{else if eq .Status "paused"}}<span class="badge">Between shifts</span>{{else if eq .Status "ended"}}<span class="badge">Ended</span>{{end}}
-      {{if .New}}<span class="badge badge--warning">New</span>{{end}}
-      {{if .OnRoute}}{{if .Delay.Slowed}}<span class="badge badge--{{.Delay.Severity}}" title="Added when it slowed a trip: {{.Delay.Slowed}} of {{.Delay.Trips}} trips">{{.Delay.WhenSlowed}} on {{.Delay.SlowedPct}}% of trips</span>{{end}}{{else}}<span class="rw__meta">{{.DistanceM}} m from route</span>{{end}}
-      <span class="rw__chev">{{icon "chevron-down"}}</span>
+      <span class="rw__title"><b>{{.Section}}</b><span>{{if .OnRoute}}{{with .Direction}}{{.}}{{end}}{{else}}{{.DistanceM}} m from route{{end}}{{if .New}} · <span class="rw__new">new</span>{{end}}</span></span>
+      <span class="rw__nums">
+        {{if .OnRoute}}{{if .Delay.Slowed}}<span class="rw__num rw__num--{{.Delay.Severity}}" title="Added when it slowed a trip: {{.Delay.Slowed}} of {{.Delay.Trips}} trips"><b>{{.Delay.WhenSlowed}}</b><small>on {{.Delay.SlowedPct}}%</small></span>{{else if .Delay.Known}}<span class="rw__num rw__num--success"><b>0&nbsp;min</b><small>no jams</small></span>{{end}}{{end}}
+        {{with .TimeVal}}<span class="rw__num"><b>{{.}}</b><small>{{$.TimeLabel}}</small></span>{{end}}
+      </span>
+      <span class="rw__chev" aria-hidden="true"><span class="rw__more">Details</span>{{icon "chevron-down"}}</span>
     </summary>
     <div class="rw__body">
+      <p class="rw__when">{{if eq .Status "planned"}}Planned · {{else if eq .Status "paused"}}Between shifts · {{end}}{{.When}}</p>
       {{with .Clash}}<p class="rw__clash">{{icon "alert-triangle"}} {{.}}</p>{{end}}
       {{if ge .Progress 0}}
       <div class="rw__time">

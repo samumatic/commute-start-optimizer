@@ -127,6 +127,9 @@ code { font-family: var(--font-mono); font-size: 12px; background: var(--color-b
 .content { width: 100%; padding: var(--space-24); display: flex; flex-direction: column; gap: var(--space-20); }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-12); }
 .page-head h1 { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -.01em; }
+/* The head says where the route goes; the bookkeeping (window, drives, source) sits smaller below. */
+.page-head__route { display: block; color: var(--color-fg-default); }
+.page-head__meta { display: block; font-size: 13px; color: var(--color-fg-muted); }
 .page-head p { color: var(--color-fg-muted); margin-top: var(--space-2); }
 .section-title { font-size: 16px; font-weight: 600; margin-top: var(--space-12); scroll-margin-top: 72px; }
 
@@ -461,8 +464,34 @@ input[type=time] { max-width: 9em; }
 .rw__title b { font-weight: 500; }
 .rw__title span { font-size: 12px; color: var(--color-fg-muted); }
 .rw__meta { font-size: 12px; color: var(--color-fg-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.rw__chev { display: grid; color: var(--color-fg-subtle); transition: transform var(--transition-base); }
-.rw[open] .rw__chev { transform: rotate(180deg); }
+.rw__chev { display: flex; align-items: center; gap: var(--space-4); color: var(--color-fg-subtle); font-size: 12px; }
+.rw__chev svg { transition: transform var(--transition-base); }
+.rw[open] .rw__chev svg { transform: rotate(180deg); }
+.rw__new { color: var(--color-warning-fg, var(--color-fg-default)); font-weight: 500; }
+/* A row's key numbers: what it costs and how long it stays. Everything else is under Details. */
+.rw__nums { display: flex; gap: var(--space-12); flex: none; }
+.rw__num { display: flex; flex-direction: column; align-items: flex-end; min-width: 48px; line-height: 1.2; }
+.rw__num b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rw__num small { font-size: 11px; color: var(--color-fg-muted); white-space: nowrap; }
+.rw__num--danger b { color: var(--color-danger-fg, var(--color-danger-solid)); }
+.rw__num--warning b { color: var(--color-warning-fg, var(--color-warning-solid)); }
+.rw__num--success b { color: var(--color-success-fg, var(--color-success-solid)); }
+.rw__when { font-size: 13px; color: var(--color-fg-muted); }
+/* Playback: the roadwork ahead is marked, the ones behind step back; nothing reflows. */
+.rw-list > li { transition: opacity var(--transition-base), background-color var(--transition-base); border-radius: var(--radius-md); }
+.rw-list > li.is-passed { opacity: .45; }
+.is-driving #rw-inview-wrap { visibility: hidden; } /* the drive list ignores the map view */
+.rw-list > li.is-current summary { background: color-mix(in srgb, var(--color-accent-default) 14%, transparent); }
+.rw-mapwrap { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.rw-now { position: absolute; left: var(--space-12); right: var(--space-12); bottom: 28px; /* clear of the map credits */ z-index: 500; display: flex; align-items: center; gap: var(--space-12);
+  padding: var(--space-10) var(--space-12); border-radius: var(--radius-lg); background: var(--color-bg-surface); border: var(--border-width-100) solid var(--color-border-default); box-shadow: var(--shadow-lg);
+  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
+.rw-now[hidden] { display: flex; opacity: 0; transform: translateY(8px); pointer-events: none; }
+.rw-now.is-swap { opacity: .25; }
+.rw-now__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rw-now__text b { font-weight: 500; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; }
+.rw-now__text span { font-size: 12px; color: var(--color-fg-muted); }
+@media (max-width: 420px) { .rw-now .rw__num:nth-child(n+2) { display: none; } }
 .rw__body { padding: 0 0 var(--space-16) 0; display: flex; flex-direction: column; gap: var(--space-12); animation: pane-in 200ms var(--ease-out); }
 .rw__lines { margin: 0; padding: var(--space-12) var(--space-16); list-style: none; background: var(--color-bg-subtle); border-radius: var(--radius-md); font-size: 13px; display: flex; flex-direction: column; gap: var(--space-4); }
 .rw__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); }
@@ -690,6 +719,9 @@ input[type=time] { max-width: 9em; }
 .cmcard:hover { border-color: var(--color-border-focus); box-shadow: var(--shadow-sm); }
 .cmcard__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); }
 .cmcard__head h3 { margin: 0; }
+.cmcard__lead { display: flex; flex-direction: column; gap: 2px; margin-top: var(--space-4); }
+.cmcard__time { font-size: 32px; line-height: 1.1; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.cmcard__time--none { color: var(--color-fg-subtle); }
 .cmcard__facts { display: grid; gap: 6px; margin: var(--space-8) 0 0; }
 .cmcard__facts div { display: flex; justify-content: space-between; gap: var(--space-12); font-size: 14px; }
 .cmcard__facts dt { color: var(--color-fg-muted); }
@@ -742,11 +774,8 @@ input[type=time] { max-width: 9em; }
 .rw-side { container: rwside / inline-size; }
 @container rwside (max-width: 460px) {
   .rw-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .rw summary { flex-wrap: wrap; row-gap: var(--space-4); }
-  .rw summary > .rw__title { order: 1; flex-basis: calc(100% - 96px); }
-  .rw summary > .rw__chev { order: 2; }
-  .rw summary > .rw__title ~ .badge, .rw summary > .rw__meta { order: 3; }
-  .rw summary > .rw__title + .badge, .rw summary > .rw__title + .rw__meta { margin-left: 52px; }
+  .rw__more { display: none; }
+  .rw summary { gap: var(--space-10); }
 }
 @media (max-width: 900px) {
   .rw-split { grid-template-columns: 1fr; }
