@@ -57,3 +57,28 @@ func TestOthersAndTrend(t *testing.T) {
 		t.Errorf("month: %q", got)
 	}
 }
+
+func TestNextMovesOnOncePickPassed(t *testing.T) {
+	days, _ := slots.ParseWeekdays("Mon,Tue,Wed,Thu,Fri")
+	w, _ := slots.ParseWindow("06:30-08:30")
+	cm := store.Commute{Weekdays: days, Window: w}
+	var recs []Recommendation
+	for d := time.Monday; d <= time.Friday; d++ {
+		recs = append(recs, Recommendation{Weekday: d, Slot: "07:10", Median: 40})
+	}
+	loc := time.UTC
+	for _, c := range []struct {
+		now      time.Time
+		want, at string
+	}{
+		{time.Date(2026, 12, 3, 6, 50, 0, 0, loc), "today, Thu 3 Dec", "2026-12-03T07:10:00Z"},
+		{time.Date(2026, 12, 3, 7, 10, 30, 0, loc), "today, Thu 3 Dec", "2026-12-03T07:10:00Z"},   // the minute itself
+		{time.Date(2026, 12, 3, 7, 40, 0, 0, loc), "tomorrow, Fri 4 Dec", "2026-12-04T07:10:00Z"}, // window open, pick passed
+		{time.Date(2026, 12, 4, 7, 40, 0, 0, loc), "Mon 7 Dec", "2026-12-07T07:10:00Z"},           // Friday: Monday next
+	} {
+		n := newNext(cm, recs, nil, c.now)
+		if n == nil || n.When != c.want || n.LeaveAt() != c.at {
+			t.Errorf("%v: %+v, want %q at %s", c.now, n, c.want, c.at)
+		}
+	}
+}
