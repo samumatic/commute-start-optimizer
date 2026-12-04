@@ -10,7 +10,7 @@
   <div class="page-head" id="overview" data-autorefresh>
     <div>
       <h1>{{with .C}}{{or $.Place .Name}}{{else}}{{if .Today}}Today{{else}}Overview{{end}}{{end}}</h1>
-      <p>{{with .C}}{{if .Route}}<span class="page-head__route">{{.Route}}</span>{{end}}{{end}}<span class="page-head__meta">{{with .C}}leaves {{.Window}} · {{end}}{{if .Today}}{{.Weekday}} · {{len .All}} commutes · {{end}}{{.Samples}} observed drives{{with .Totals.Saved}} · the best start times save about {{$.Totals.SavedFmt}} a week{{end}} · source {{with .Provider}}{{provider .}}{{else}}none yet{{end}}{{with .LastDrive}} · last drive {{.}}{{end}}</span></p>
+      <p>{{with .C}}{{if .Route}}<span class="page-head__route">{{.Route}}</span>{{end}}{{end}}<span class="page-head__meta">{{with .C}}leaves {{.Window}}{{with .Target}}, arrive by {{.}}{{end}} · {{end}}{{if .Today}}{{.Weekday}} · {{len .All}} commutes · {{end}}{{.Samples}} observed drives{{with .Totals.Saved}} · the best start times save about {{$.Totals.SavedFmt}} a week{{end}} · source {{with .Provider}}{{provider .}}{{else}}none yet{{end}}{{with .LastDrive}} · last drive {{.}}{{end}}</span></p>
     </div>
     {{with .C}}{{if or $.Dirs $.SignedIn}}<div class="page-head__acts">
       {{with $.Dirs}}<nav class="seg" aria-label="Direction">{{range .}}<a href="{{$.DirHref .ID}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
@@ -62,18 +62,19 @@
       <div><dt>Drive takes</dt><dd><b>{{.Rec.MedianFmt}}</b> typical, {{.Rec.P90Fmt}} on a bad day</dd></div>
       {{with .Others}}<div><dt>Other days</dt><dd>{{.}}</dd></div>{{end}}
       <div><dt>Based on</dt><dd>{{$.Samples}} drives{{with .Since}} since {{.}}{{end}}</dd></div>
+      <div><dt>Roadworks on this trip</dt><dd><a class="next__link" href="roadworks{{if gt $.Routes 1}}?route={{$.RouteKey}}{{end}}">{{$.Works}} {{icon "arrow-right"}}</a></dd></div>
     </dl>
   </section>
   {{else}}
-  <section class="card" aria-label="Next trip"><div class="next--empty"><span class="stat__icon">{{icon "clock"}}</span><p><b>No recommendation yet.</b> The time to leave appears after the first drives in this window.</p></div></section>
-  {{end}}
-
+  <section class="card" aria-label="Next trip"><div class="next--empty"><span class="stat__icon">{{icon "clock"}}</span><p><b>No recommendation yet.</b> {{if $.Samples}}The time to leave appears after the first drives in this window.{{else}}Nothing sampled in this window so far: the time to leave, drive times and trends appear after the first drives.{{end}}</p></div></section>
   <a class="card linkcard" href="roadworks{{if gt $.Routes 1}}?route={{$.RouteKey}}{{end}}">
     <span class="stat__icon">{{icon "barrier-block"}}</span>
     <span class="linkcard__text"><b>Roadworks on this trip</b><span class="help">{{$.Works}}</span></span>
     {{icon "arrow-right"}}
   </a>
+  {{end}}
 
+  {{if $.Samples}}
   <div class="dir" id="departures">
     <div class="toolbar">
       <h2 class="section-title" style="margin:0">Departures</h2>
@@ -163,6 +164,7 @@
       {{end}}
     </div>
   </section>
+  {{end}}
   {{if and $.SignedIn (eq $.Routes 1)}}<p class="addmore"><a class="btn btn--outline btn--sm" href="commute">{{icon "plus"}} Add a commute</a></p>{{end}}
   {{end}}{{else if .All}}
   <div class="grid grid--cards" id="departures">

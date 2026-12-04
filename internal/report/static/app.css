@@ -124,7 +124,7 @@ code { font-family: var(--font-mono); font-size: 12px; background: var(--color-b
 .topbar__title .ico { color: var(--color-fg-muted); }
 .topbar__right { margin-left: auto; display: flex; align-items: center; gap: var(--space-8); }
 .scrim, .topbar .nav-toggle { display: none; }
-.content { width: 100%; padding: var(--space-24); display: flex; flex-direction: column; gap: var(--space-20); }
+.content { width: 100%; padding: var(--space-24); display: flex; flex-direction: column; gap: var(--space-16); }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-12); }
 .page-head h1 { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -.01em; }
 /* The head says where the route goes; the bookkeeping (window, drives, source) sits smaller below. */
@@ -162,7 +162,7 @@ code { font-family: var(--font-mono); font-size: 12px; background: var(--color-b
 .card__head h2, .card__head h3 { font-size: 15px; font-weight: 500; line-height: 22px; }
 .card__head p { color: var(--color-fg-muted); font-size: 13px; }
 /* Blocks inside a card (alerts, field grids, tables, notes) keep one rhythm; the head brings its own margin. */
-.card > :not(.card__head, script, template, [hidden]) + :not(.card__head--sub, .card__foot, script, template, [hidden]) { margin-top: var(--space-20); }
+.card:not(.cmcard) > :not(.card__head, script, template, [hidden]) + :not(.card__head--sub, .card__foot, script, template, [hidden]) { margin-top: var(--space-20); }
 .card__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12); margin-top: var(--space-16); padding-top: var(--space-16); border-top: var(--border-width-100) solid var(--color-border-subtle); }
 .grid { display: grid; gap: var(--space-16); }
 .grid--stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -207,7 +207,7 @@ code { font-family: var(--font-mono); font-size: 12px; background: var(--color-b
 .table-wrap { overflow-x: auto; border: var(--border-width-100) solid var(--color-border-subtle); border-radius: var(--radius-lg); }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { padding: var(--space-10) var(--space-12); text-align: left; font-size: 12px; font-weight: 500; color: var(--color-fg-muted); background: var(--color-bg-subtle); white-space: nowrap; }
-td { padding: var(--space-12); border-top: var(--border-width-100) solid var(--color-border-subtle); vertical-align: middle; }
+td { padding: var(--space-8) var(--space-12); border-top: var(--border-width-100) solid var(--color-border-subtle); vertical-align: middle; }
 tbody tr:hover td { background: color-mix(in srgb, var(--color-bg-subtle) 50%, transparent); }
 th.num, td.num { text-align: right; white-space: nowrap; }
 td .sub { display: block; color: var(--color-fg-muted); font-size: 12px; }
@@ -480,7 +480,7 @@ input[type=time] { max-width: 9em; }
 /* Playback: the roadwork ahead is marked, the ones behind step back; nothing reflows. */
 .rw-list > li { transition: opacity var(--transition-base), background-color var(--transition-base); border-radius: var(--radius-md); }
 .rw-list > li.is-passed { opacity: .45; }
-.is-driving #rw-inview-wrap { visibility: hidden; } /* the drive list ignores the map view */
+.is-driving #rw-inview-wrap { display: none; } /* the drive list ignores the map view */
 .rw-list > li.is-current summary { background: color-mix(in srgb, var(--color-accent-default) 14%, transparent); }
 .rw-mapwrap { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .rw-now { position: absolute; left: var(--space-12); right: var(--space-12); bottom: 28px; /* clear of the map credits */ z-index: 500; display: flex; align-items: center; gap: var(--space-12);
@@ -714,7 +714,7 @@ input[type=time] { max-width: 9em; }
 .menu__body--list a[aria-current] { font-weight: 600; }
 
 /* Overview of all commutes: one card each. */
-.grid--cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.grid--cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 256px), 1fr)); }
 .cmcard { display: flex; flex-direction: column; gap: var(--space-8); color: inherit; text-decoration: none; transition: border-color var(--transition-base), box-shadow var(--transition-base); }
 .cmcard:hover { border-color: var(--color-border-focus); box-shadow: var(--shadow-sm); }
 .cmcard__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); }
@@ -726,7 +726,7 @@ input[type=time] { max-width: 9em; }
 .cmcard__facts div { display: flex; justify-content: space-between; gap: var(--space-12); font-size: 14px; }
 .cmcard__facts dt { color: var(--color-fg-muted); }
 .cmcard__facts dd { margin: 0; text-align: right; }
-.cmcard__spark svg { width: 100%; height: 36px; }
+.cmcard__spark svg { width: 100%; height: 28px; }
 .cmcard__go { margin-top: auto; align-self: flex-end; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 500; color: var(--color-fg-muted); }
 .stat__of { font-size: 16px; font-weight: 500; color: var(--color-fg-muted); }
 
@@ -796,7 +796,7 @@ input[type=time] { max-width: 9em; }
 @media (display-mode: standalone) { body { overscroll-behavior-y: none; } }
 
 /* ---------- report head: the next trip ---------- */
-.next { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--space-8) var(--space-40, 40px); padding: var(--space-24, 24px); }
+.next { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--space-8) var(--space-40, 40px); padding: var(--space-20); }
 .next__lead { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-12); margin-top: var(--space-12); color: var(--color-fg-muted); font-size: 15px; }
 .next__time { font-size: clamp(44px, 7vw, 56px); line-height: 1; font-weight: 600; letter-spacing: -.03em; color: var(--color-fg-default); font-variant-numeric: tabular-nums; }
 .next__sub { margin-top: var(--space-12); font-size: 15px; }
@@ -806,9 +806,17 @@ input[type=time] { max-width: 9em; }
 .next--empty p { margin: 0; } .next--empty b { color: var(--color-fg-default); font-weight: 600; }
 .next__strip .ontime__strip { height: 28px; }
 .next__facts { display: grid; align-content: start; margin: 0; }
-.next__facts > div { padding: var(--space-10) 0; border-bottom: var(--border-width-100) solid var(--color-border-subtle); }
+.next__facts > div { padding: var(--space-8) 0; border-bottom: var(--border-width-100) solid var(--color-border-subtle); }
 .next__facts dt { font-size: 12px; color: var(--color-fg-muted); }
 .next__facts dd { margin: 2px 0 0; font-size: 14px; }
+.next__facts > div:last-child { border-bottom: 0; }
+/* Wide hero: the facts sit two by two, so the card is as tall as the leave time, not the list. */
+.next { container-type: inline-size; }
+@container (min-width: 720px) {
+  .next__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-12) var(--space-24); padding-top: var(--space-8); }
+  .next__facts > div { padding: 0; border: 0; }
+}
+.next__link { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; color: inherit; } .next__link .ico { width: 14px; height: 14px; color: var(--color-fg-muted); }
 
 /* ---------- report on phones ---------- */
 @media (max-width: 560px) {

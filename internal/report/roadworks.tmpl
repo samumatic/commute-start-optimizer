@@ -267,7 +267,6 @@
     // the list and shown in a small card on the map with its key numbers; Details opens the rest.
     const card = document.getElementById('rw-now');
     const scroller = document.getElementById('rw-scroll');
-    const km = m => m < 950 ? Math.max(100, Math.round(m / 100) * 100) + ' m' : (m / 1000).toFixed(m < 9500 ? 1 : 0) + ' km';
     function startDrive(r, cum) {
       endDrive();
       const at = q => {
@@ -337,6 +336,28 @@
       b.addEventListener('click', () => { pause(); reveal(a.id); });
       card.append(b);
     }
+    // Coarse distance steps, so the card changes calmly: whole km far out, half km near, then "under 1 km",
+    // "just ahead" and "passing now".
+    function ahead(m) {
+      if (m <= 50) return 'passing now';
+      if (m < 500) return 'just ahead';
+      if (m < 1000) return 'under 1 km';
+      if (m < 2000) return 'in ' + (Math.ceil(m / 500) / 2).toFixed(1).replace('.0', '') + ' km';
+      return 'in ' + Math.round(m / 1000) + ' km';
+    }
+    // Keep the car in the part of the map the card doesn't cover: pan once it nears an edge
+    // or slides under the card, and put it back in the middle of the free area.
+    let panning = false;
+    function keepClear(p) {
+      if (panning) return;
+      const s = map.getSize(), pt = map.latLngToContainerPoint(p), m = Math.min(60, s.x * .15, s.y * .15);
+      let free = s.y - m;
+      if (!card.hidden) free = Math.min(free, card.getBoundingClientRect().top - map.getContainer().getBoundingClientRect().top - 24);
+      if (pt.x >= m && pt.x <= s.x - m && pt.y >= m && pt.y <= free) return;
+      panning = true;
+      map.once('moveend', () => { panning = false; });
+      map.panBy([pt.x - s.x / 2, pt.y - Math.max(m, free / 2)], { animate: true, duration: .5 });
+    }
     function follow(d) {
       if (!drive) return;
       let i = drive.ahead.findIndex(a => a.to >= d - 50);
@@ -357,7 +378,10 @@
         }
       }
       const out = document.getElementById('rw-now-dist');
-      if (out && a) out.textContent = a.from - d > 50 ? 'in ' + km(a.from - d) : 'passing now';
+      if (out && a) {
+        const t = ahead(a.from - d);
+        if (out.textContent !== t) out.textContent = t;
+      }
     }
     function play() {
       const r = routes[+pick.value || 0];
@@ -385,10 +409,10 @@
         const f = c[i] > c[i - 1] ? Math.min(1, (d - c[i - 1]) / (c[i] - c[i - 1])) : 0;
         const p = [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * f, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * f];
         car.setLatLng(p);
-        if (!map.getBounds().pad(-0.2).contains(p)) map.panTo(p, { animate: true, duration: .5 });
         follow(d);
+        keepClear(p);
         clock.textContent = min(run.t) + ' of ' + min(run.secs) + ' driven · ' + SPEED + '× speed';
-        if (run.t >= run.secs) { run = null; pause(); const done = drive; setTimeout(() => { if (drive === done && !playing) endDrive(); }, 2500); return; }
+        if (run.t >= run.secs) { run = null; pause(); const done = drive; setTimeout(() => { if (drive === done && !playing) { endDrive(); if (fitAll) fitAll(); } }, 2500); return; }
         frame = requestAnimationFrame(step);
       };
       frame = requestAnimationFrame(step);
