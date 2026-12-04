@@ -29,9 +29,9 @@ type Series struct {
 type Size struct{ W, H int }
 
 var (
-	SizeWide = Size{1120, 260} // full-width card
-	SizeMain = Size{680, 300}  // the wide column of a two-column row
-	SizeHalf = Size{540, 240}  // half-width card
+	SizeWide = Size{900, 190} // full-width card
+	SizeMain = Size{560, 220} // the wide column of a two-column row
+	SizeHalf = Size{540, 240} // half-width card
 )
 
 const (

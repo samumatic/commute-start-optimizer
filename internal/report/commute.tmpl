@@ -25,12 +25,12 @@
     {{if .FromSetup}}<input type="hidden" name="guide" value="1">{{end}}
     <section class="card">
       <div class="form-grid">
-        <div class="field wide{{if index .Errors "name"}} field--error{{end}}">
+        <div class="field{{if index .Errors "name"}} field--error{{end}}">
           <label for="name">Name</label>
           <input type="text" id="name" name="name" value="{{.Name}}" placeholder="To work, Back home, Football …" maxlength="60" required>
           {{with index .Errors "name"}}<p class="err">{{.}}</p>{{end}}
         </div>
-        <div class="field wide{{if index .Errors "place"}} field--error{{end}}">
+        <div class="field{{if index .Errors "place"}} field--error{{end}}">
           <label for="place">Place name in the list <span class="badge">optional</span></label>
           <input type="text" id="place" name="place" value="{{.Place}}" placeholder="Work, Football …" maxlength="40">
           {{with index .Errors "place"}}<p class="err">{{.}}</p>{{else}}<p class="help">A trip and its return trip share one row, named after the place. Leave empty to use this commute's name without “To”.</p>{{end}}
@@ -54,7 +54,7 @@
     <section class="card">
       <div class="card__head"><div><h2>When</h2><p>Departure times inside the window are sampled live, and once a day the provider's forecast for them is stored.</p></div></div>
       <div class="form-grid">
-        <div class="field wide{{if index .Errors "weekdays"}} field--error{{end}}">
+        <div class="field{{if index .Errors "weekdays"}} field--error{{end}}">
           <span class="field__label">Days</span>
           <div class="chips">{{range .Days}}<label class="chip"><input type="checkbox" name="weekday" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Name}}</span></label>{{end}}</div>
           {{with index .Errors "weekdays"}}<p class="err">{{.}}</p>{{end}}
