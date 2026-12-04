@@ -10,7 +10,7 @@
   <div class="page-head" id="overview" data-autorefresh>
     <div>
       <h1>{{with .C}}{{or $.Place .Name}}{{else}}{{if .Today}}Today{{else}}Overview{{end}}{{end}}</h1>
-      <p>{{with .C}}{{if .Route}}{{.Route}} · {{end}}leaves {{.Window}} · {{end}}{{if .Today}}{{.Weekday}} · {{len .All}} commutes · {{end}}{{.Samples}} observed drives{{with .Totals.Saved}} · the best start times save about {{$.Totals.SavedFmt}} a week{{end}} · source {{with .Provider}}{{provider .}}{{else}}none yet{{end}}{{with .LastDrive}} · last drive {{.}}{{end}}</p>
+      <p>{{with .C}}{{if .Route}}<span class="page-head__route">{{.Route}}</span>{{end}}{{end}}<span class="page-head__meta">{{with .C}}leaves {{.Window}} · {{end}}{{if .Today}}{{.Weekday}} · {{len .All}} commutes · {{end}}{{.Samples}} observed drives{{with .Totals.Saved}} · the best start times save about {{$.Totals.SavedFmt}} a week{{end}} · source {{with .Provider}}{{provider .}}{{else}}none yet{{end}}{{with .LastDrive}} · last drive {{.}}{{end}}</span></p>
     </div>
     {{with .C}}{{if or $.Dirs $.SignedIn}}<div class="page-head__acts">
       {{with $.Dirs}}<nav class="seg" aria-label="Direction">{{range .}}<a href="{{$.DirHref .ID}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
@@ -170,8 +170,11 @@
     <a class="card cmcard" href="c/{{.ID}}{{with $.ProvQ}}?{{.}}{{end}}">
       <div class="cmcard__head"><h3>{{.Name}}</h3>{{if and .Paused (not $.NoKey)}}<span class="badge badge--warning">{{.Paused}}</span>{{end}}</div>
       <p class="help">{{with .Route}}{{.}} · {{end}}{{.Times}}</p>
+      {{with .Next}}<div class="cmcard__lead"><span class="help">{{if .Rec.ArrivalLimit}}Leave by{{else}}Best time to leave{{end}} · {{.When}}</span>
+        <span class="cmcard__time">{{.Rec.Slot}}</span>
+        <span class="help">{{if .Rec.ArrivalLimit}}on time {{.Rec.Pct}}% of {{.Rec.Day}}s{{else}}{{.Rec.MedianFmt}} on the road{{end}}{{with .From}} · {{.}}'s pick{{end}}</span></div>
+      {{else}}<div class="cmcard__lead"><span class="help">Next trip</span><span class="cmcard__time cmcard__time--none">–</span><span class="help">No recommendation yet</span></div>{{end}}
       <dl class="cmcard__facts">
-        <div><dt>Today</dt><dd>{{with .Today}}leave <b>{{.Slot}}</b> · {{if .ArrivalLimit}}{{.Pct}}% on time{{else}}{{.MedianFmt}}{{end}}{{else}}{{with .Leave}}window from <b>{{.}}</b>{{else}}<span class="subtle">no trip today</span>{{end}}{{end}}</dd></div>
         <div><dt>Best</dt><dd>{{with .Best}}<b>{{.Slot}}</b> {{.Day}} · {{.MedianFmt}}{{else}}<span class="subtle">not enough data</span>{{end}}</dd></div>
         <div><dt>Typical drive</dt><dd>{{if .N}}{{.TypicalFmt}} <span class="subtle">· {{.N}} drives</span>{{else}}<span class="subtle">–</span>{{end}}</dd></div>
       </dl>

@@ -35,7 +35,10 @@
           </details>
         </div>
       </div>
-      <div class="rw-map" id="rw-map" data-tiles="{{.Tiles}}" role="region" aria-label="Map of routes and roadworks"></div>
+      <div class="rw-mapwrap">
+        <div class="rw-map" id="rw-map" data-tiles="{{.Tiles}}" role="region" aria-label="Map of routes and roadworks"></div>
+        <div class="rw-now" id="rw-now" role="status" aria-live="polite" hidden></div>
+      </div>
       <div class="rw-mapfoot">
         <ul class="rw-legend">
           <li><i class="rw-key rw-key--route"></i>Route</li>
@@ -59,7 +62,7 @@
       </dl>
       <div class="rw-side__head">
         <span><b id="rw-count">{{len .OnRoute}}</b> <span class="help" id="rw-count-label">on the map</span></span>
-        <label class="switch switch--sm"><input type="checkbox" id="rw-inview" checked><span>Only what the map shows</span></label>
+        <label class="switch switch--sm" id="rw-inview-wrap"><input type="checkbox" id="rw-inview" checked><span>Only what the map shows</span></label>
       </div>
       <div class="rw-scroll" id="rw-scroll">
         {{if .OnRoute}}<div class="rw-group" data-group>
@@ -158,8 +161,9 @@
 
   // The list follows the map: only what the map shows, unless switched off.
   const onlyInView = document.getElementById('rw-inview');
+  let drive = null; // the playback's own list while a drive plays; the list then ignores the map
   function sync() {
-    if (!map) return;
+    if (!map || drive) return;
     const b = map.getBounds();
     let n = 0;
     for (const [id, li] of Object.entries(items)) {
@@ -251,10 +255,109 @@
     }
     function reset() {
       pause();
+      endDrive();
       if (car) car.remove();
       car = null; run = null;
       text.textContent = 'Play';
       clock.textContent = '';
+    }
+
+    // While a drive plays, the list holds only the roadworks on that route, in the order the car
+    // meets them, and stops following the map: nothing reflows or jumps. The one ahead is marked in
+    // the list and shown in a small card on the map with its key numbers; Details opens the rest.
+    const card = document.getElementById('rw-now');
+    const scroller = document.getElementById('rw-scroll');
+    const km = m => m < 950 ? Math.max(100, Math.round(m / 100) * 100) + ' m' : (m / 1000).toFixed(m < 9500 ? 1 : 0) + ' km';
+    function startDrive(r, cum) {
+      endDrive();
+      const at = q => {
+        let best = Infinity, along = 0;
+        for (let i = 0; i < r.line.length; i++) { const d = dist(q, r.line[i]); if (d < best) { best = d; along = cum[i]; } }
+        return [best, along];
+      };
+      const ahead = [];
+      for (const w of data.works) {
+        if (w.near || !(w.on || []).includes(r.name) || !items[w.id]) continue;
+        const [d1, a1] = at(w.line[0]), [d2, a2] = at(w.line[w.line.length - 1]);
+        if (Math.min(d1, d2) > 300) continue;
+        ahead.push({ id: w.id, from: Math.min(a1, a2), to: Math.max(a1, a2) });
+      }
+      ahead.sort((a, b) => a.from - b.from);
+      const group = document.createElement('div');
+      group.className = 'rw-group';
+      group.innerHTML = '<h3>Along this drive <span class="help">in the order you meet them</span></h3><ul class="rw-list"></ul>';
+      const ul = group.querySelector('ul');
+      const back = ahead.map(a => {
+        const li = items[a.id], mark = document.createComment('rw');
+        li.before(mark);
+        ul.append(li);
+        li.hidden = false;
+        li.querySelector('details').open = false;
+        return [li, mark];
+      });
+      scroller.querySelectorAll('[data-group]').forEach(g => { g.hidden = true; });
+      scroller.prepend(group);
+      group.dataset.group = '';
+      scroller.scrollTop = 0;
+      document.getElementById('rw-none').hidden = true;
+      document.getElementById('rw-count').textContent = ahead.length;
+      document.getElementById('rw-count-label').textContent = (ahead.length === 1 ? 'roadwork' : 'roadworks') + ' on this drive';
+      drive = { ahead, back, group, cur: null };
+      split.classList.add('is-driving');
+    }
+    function endDrive() {
+      if (!drive) return;
+      for (const [li, mark] of drive.back) { mark.replaceWith(li); li.classList.remove('is-current', 'is-passed'); }
+      drive.group.remove();
+      drive = null;
+      split.classList.remove('is-driving');
+      card.hidden = true;
+      sync();
+    }
+    function fill(a) {
+      if (!a) {
+        card.innerHTML = '<span class="rw-now__text"><b>No more roadworks on this drive</b><span>Clear road to the end</span></span>';
+        return;
+      }
+      const li = items[a.id];
+      card.innerHTML = '';
+      const road = li.querySelector('summary > .badge');
+      if (road) card.append(road.cloneNode(true));
+      const t = document.createElement('span');
+      t.className = 'rw-now__text';
+      t.innerHTML = '<b></b><span id="rw-now-dist"></span>';
+      t.querySelector('b').textContent = li.querySelector('.rw__title b').textContent;
+      card.append(t);
+      const nums = li.querySelector('.rw__nums');
+      if (nums) card.append(nums.cloneNode(true));
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn btn--outline btn--sm';
+      b.textContent = 'Details';
+      b.addEventListener('click', () => { pause(); reveal(a.id); });
+      card.append(b);
+    }
+    function follow(d) {
+      if (!drive) return;
+      let i = drive.ahead.findIndex(a => a.to >= d - 50);
+      const a = i < 0 ? null : drive.ahead[i];
+      if (i !== drive.cur) {
+        drive.cur = i;
+        drive.ahead.forEach((x, k) => {
+          items[x.id].classList.toggle('is-passed', i < 0 || k < i);
+          items[x.id].classList.toggle('is-current', k === i);
+        });
+        const swap = () => { fill(a); card.classList.remove('is-swap'); };
+        if (card.hidden || still) { swap(); card.hidden = false; } else { card.classList.add('is-swap'); setTimeout(swap, 150); }
+        // keep the marked row in view inside the list; on phones the list isn't a scroller, the card is enough
+        if (a && getComputedStyle(scroller).overflowY === 'auto' && scroller.scrollHeight > scroller.clientHeight + 1) {
+          const li = items[a.id];
+          const top = li.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 40;
+          scroller.scrollTo({ top, behavior: still ? 'auto' : 'smooth' });
+        }
+      }
+      const out = document.getElementById('rw-now-dist');
+      if (out && a) out.textContent = a.from - d > 50 ? 'in ' + km(a.from - d) : 'passing now';
     }
     function play() {
       const r = routes[+pick.value || 0];
@@ -262,7 +365,8 @@
         const cum = [0];
         for (let i = 1; i < r.line.length; i++) cum.push(cum[i - 1] + dist(r.line[i - 1], r.line[i]));
         const total = cum[cum.length - 1];
-        run = { line: r.line, cum, total, secs: r.duration_s || total / (80 / 3.6), t: 0, seen: {} };
+        run = { line: r.line, cum, total, secs: r.duration_s || total / (80 / 3.6), t: 0 };
+        startDrive(r, cum);
         if (car) car.remove();
         car = L.circleMarker(r.line[0], { radius: 8, weight: 3, color: '#fff', fillColor: css('--color-accent-default') || '#3e63dd', fillOpacity: 1 }).addTo(map);
         map.setView(r.line[0], Math.max(map.getZoom(), 13));
@@ -282,13 +386,9 @@
         const p = [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * f, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * f];
         car.setLatLng(p);
         if (!map.getBounds().pad(-0.2).contains(p)) map.panTo(p, { animate: true, duration: .5 });
-        // Show each roadwork in the list as the car reaches it.
-        for (const w of data.works) {
-          if (w.near || run.seen[w.id]) continue;
-          if (w.line.some(q => dist(q, p) < 150)) { run.seen[w.id] = true; reveal(w.id); }
-        }
+        follow(d);
         clock.textContent = min(run.t) + ' of ' + min(run.secs) + ' driven · ' + SPEED + '× speed';
-        if (run.t >= run.secs) { run = null; pause(); return; }
+        if (run.t >= run.secs) { run = null; pause(); const done = drive; setTimeout(() => { if (drive === done && !playing) endDrive(); }, 2500); return; }
         frame = requestAnimationFrame(step);
       };
       frame = requestAnimationFrame(step);

@@ -184,6 +184,45 @@ func (r rwView) nextWindow() *roadworks.Window {
 	return nil
 }
 
+// TimeNum is the roadwork's time as one short number and its label, for the list row: "6 wk" "left",
+// "12 Jan" "starts", "today" "ends". Empty when nothing is published.
+func (r rwView) TimeNum() (num, label string) {
+	switch r.Status {
+	case "planned":
+		if next := r.nextWindow(); next != nil {
+			return next.From.In(r.loc).Format("2 Jan"), "starts"
+		}
+		return "", ""
+	case "paused":
+		if next := r.nextWindow(); next != nil {
+			return next.From.In(r.loc).Format("2 Jan"), "next"
+		}
+		return "", ""
+	case "ended":
+		return "ended", ""
+	}
+	end := r.End()
+	if end.IsZero() {
+		return "", ""
+	}
+	days := int(end.Sub(r.now).Hours() / 24)
+	switch {
+	case days < 1:
+		return "today", "ends"
+	case days < 14:
+		return fmt.Sprintf("%d\u00a0d", days), "left"
+	case days < 61:
+		return fmt.Sprintf("%d\u00a0wk", days/7), "left"
+	case days < 730:
+		return fmt.Sprintf("%d\u00a0mo", int(math.Round(float64(days)/30.4))), "left"
+	}
+	return fmt.Sprintf("%.0f\u00a0yr", float64(days)/365), "left"
+}
+
+// TimeVal and TimeLabel are TimeNum's parts, for templates.
+func (r rwView) TimeVal() string   { n, _ := r.TimeNum(); return n }
+func (r rwView) TimeLabel() string { _, l := r.TimeNum(); return l }
+
 // left phrases a remaining duration roughly: "3 days left", "5 months left", "2.4 years left".
 func left(d time.Duration) string {
 	days := int(d.Hours() / 24)
@@ -628,14 +667,15 @@ func mapData(d roadworksData, commutes []store.Commute, routes map[int64]string,
 		DurationS float64 `json:"duration_s,omitempty"` // average drive, for the playback
 	}
 	type work struct {
-		ID     string `json:"id"`
-		Title  string `json:"title"`
-		Status string `json:"status"`
-		Sev    string `json:"sev,omitempty"`
-		Delay  string `json:"delay,omitempty"`
-		When   string `json:"when"`
-		Line   line   `json:"line"`
-		Near   bool   `json:"near,omitempty"`
+		ID     string   `json:"id"`
+		Title  string   `json:"title"`
+		Status string   `json:"status"`
+		Sev    string   `json:"sev,omitempty"`
+		Delay  string   `json:"delay,omitempty"`
+		When   string   `json:"when"`
+		Line   line     `json:"line"`
+		Near   bool     `json:"near,omitempty"`
+		On     []string `json:"on,omitempty"` // commutes it lies on, in their driving direction
 	}
 	out := struct {
 		Routes []route `json:"routes"`
@@ -652,7 +692,7 @@ func mapData(d roadworksData, commutes []store.Commute, routes map[int64]string,
 			if len(pts) == 0 {
 				pts = []geo.Point{{Lat: v.Lat, Lon: v.Lon}}
 			}
-			wk := work{ID: v.Identifier, Title: v.Road + " · " + v.Section(), Status: v.Status, When: v.When(), Line: conv(pts), Near: near}
+			wk := work{ID: v.Identifier, Title: v.Road + " · " + v.Section(), Status: v.Status, When: v.When(), Line: conv(pts), Near: near, On: v.Commutes}
 			if v.Delay.Known() {
 				wk.Sev = v.Delay.Severity()
 				if v.Delay.Slowed > 0 {
