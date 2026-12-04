@@ -20,7 +20,10 @@
 <script>
 // Sakani themes with a .dark class: the saved choice, else the system setting. Runs before first paint.
 (function () { var t = null; try { t = localStorage.getItem('theme'); } catch (e) {}
-  if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark'); })();
+  if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark');
+  if (t) themeColor(t === 'dark'); })();
+// A saved choice overrides the system setting, so the browser bar follows the page, not the system.
+function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').forEach(function (m) { m.removeAttribute('media'); m.content = dark ? '#141414' : '#ffffff'; }); }
 </script>
 {{end}}
 
@@ -364,6 +367,7 @@ document.querySelectorAll('.theme-toggle').forEach(function (b) {
     function flip() {
       var dark = root.classList.toggle('dark');
       try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (e) {}
+      themeColor(dark);
     }
     root.classList.add('theme-switching');
     var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;

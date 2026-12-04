@@ -62,8 +62,16 @@ func TestHeatmapCapsColumnsAndKeepsEmptyDays(t *testing.T) {
 func TestLineChartAltTicks(t *testing.T) {
 	xs := []string{"05:00", "05:30", "06:00", "06:30", "07:00"}
 	out := string(LineChart(Size{W: 600, H: 300}, "t", xs, []Series{{Class: "c1", Values: map[string]float64{"05:00": 50, "07:00": 55}}}))
-	if !strings.Contains(out, `class="tick" x="52.0" y="286" text-anchor="start">05:00<`) || !strings.Contains(out, `class="tick tick--alt"`) ||
-		!strings.Contains(out, `text-anchor="end">07:00<`) {
+	if !strings.Contains(out, `class="tick tick--alt" x="52.0" y="286" text-anchor="middle">05:00<`) || !strings.Contains(out, `class="tick" x="`) {
 		t.Fatal(out)
+	}
+}
+
+func TestFmtMinKeepsUnit(t *testing.T) {
+	if got := fmtMin(76.2); got != "76 min" {
+		t.Fatalf("%q", got)
+	}
+	if got := fmtMin(125); got != "2:05 h" {
+		t.Fatalf("%q", got)
 	}
 }

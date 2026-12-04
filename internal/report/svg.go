@@ -70,9 +70,9 @@ func fmtMin(m float64) string {
 		h, mm = h+1, 0
 	}
 	if h < 2 { // durations under two hours read better in minutes: "61 min", not "1:01 h"
-		return fmt.Sprintf("%d min", h*60+mm)
+		return fmt.Sprintf("%d\u00a0min", h*60+mm) // no-break space: "76" and "min" never part on a line break
 	}
-	return fmt.Sprintf("%d:%02d h", h, mm)
+	return fmt.Sprintf("%d:%02d\u00a0h", h, mm)
 }
 
 // LineChart draws duration (y, minutes) over departure slots (x).
@@ -152,22 +152,14 @@ func LineChart(sz Size, label string, xs []string, series []Series) template.HTM
 	n := 0
 	for i, lbl := range xs {
 		if show[i] {
-			// every other label is "alt": phones, with their larger ticks, print only the others
+			// every other label is "alt": phones, with their larger ticks, print only the others. The
+			// first label is alt, so on a phone it can't run into the lowest y label.
 			cls := "tick"
-			if n%2 == 1 {
+			if n%2 == 0 {
 				cls += " tick--alt"
 			}
 			n++
-			// the end labels align inward, clear of the y labels and the card's edge
-			anchor := "middle"
-			switch {
-			case len(xs) == 1:
-			case i == 0:
-				anchor = "start"
-			case i == len(xs)-1:
-				anchor = "end"
-			}
-			fmt.Fprintf(&b, `<text class="%s" x="%.1f" y="%d" text-anchor="%s">%s</text>`, cls, x(i), chartH-padB+18, anchor, html.EscapeString(lbl))
+			fmt.Fprintf(&b, `<text class="%s" x="%.1f" y="%d" text-anchor="middle">%s</text>`, cls, x(i), chartH-padB+18, html.EscapeString(lbl))
 		}
 	}
 	for _, s := range series {
