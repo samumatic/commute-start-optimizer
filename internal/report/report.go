@@ -700,6 +700,31 @@ func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int
 			v.Recs = append(v.Recs, rec)
 		}
 	}
+	// Colour for meaning: the day the next-trip card is about stays in full colour, the others step
+	// back, so five weekday lines don't need the legend to be read.
+	if n := newNext(cm, v.Recs, nil, s.now().In(cfg.Location)); n != nil {
+		focus := weekdayNames[n.Rec.Weekday]
+		shown := 0
+		for _, sr := range series {
+			if len(sr.Values) > 0 {
+				shown++
+			}
+		}
+		if shown > 1 {
+			for i := range series {
+				if series[i].Name != focus {
+					series[i].Class += " is-muted"
+				}
+			}
+			for i := range d.Legend {
+				if d.Legend[i].Name != focus {
+					d.Legend[i].Class += " is-muted"
+				}
+			}
+			// draw the focus line last, on top of the others
+			sort.SliceStable(series, func(i, j int) bool { return series[i].Name != focus && series[j].Name == focus })
+		}
+	}
 	v.Observed = LineChart(SizeMain, cm.Name+": median observed drive time by departure", xs, series)
 	var dayNames []string
 	for _, wd := range days {

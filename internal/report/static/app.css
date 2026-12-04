@@ -67,6 +67,7 @@ body {
 }
 a { color: inherit; }
 h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { text-wrap: balance; } p { text-wrap: pretty; }
 code { font-family: var(--font-mono); font-size: 12px; background: var(--color-bg-subtle); border-radius: var(--radius-xs); padding: 1px 4px; overflow-wrap: anywhere; }
 .token { display: block; margin-top: var(--space-8, 8px); font-size: 13px; user-select: all; }
 .muted { color: var(--color-fg-muted); }
@@ -245,6 +246,11 @@ td .sub { display: block; color: var(--color-fg-muted); font-size: 12px; }
 .c1 { --c: var(--color-chart-1); } .c2 { --c: var(--color-chart-2); } .c3 { --c: var(--color-chart-3); } .c4 { --c: var(--color-chart-4); }
 .c5 { --c: var(--color-chart-5); } .c6 { --c: var(--color-chart-6); } .c7 { --c: var(--color-primary-300); }
 .legend li { color: var(--color-fg-muted); } .legend i { background: var(--c); }
+/* A chart in a narrow card (half of a two-column row, or a phone) prints every other time label. */
+.card:has(> .chart) { container-type: inline-size; }
+@container (max-width: 560px) { .chart .tick--alt { display: none; } }
+.chart .line.is-muted { opacity: .35; stroke-width: 1.5; } .chart .lone.is-muted { opacity: .35; }
+.legend li.is-muted { opacity: .6; } .legend:has(.is-muted) li:not(.is-muted) { color: var(--color-fg-default); }
 
 /* Heatmap */
 .heat { display: grid; gap: 3px; align-items: center; font-size: 11px; color: var(--color-fg-subtle); }
@@ -514,7 +520,7 @@ input[type=time] { max-width: 9em; }
 .budget__day--over .budget__bar i { background: var(--color-danger-solid); }
 .row-actions { display: inline-flex; gap: var(--space-4); }
 .stack { display: flex; flex-direction: column; gap: var(--space-16); }
-.danger-zone summary { cursor: pointer; color: var(--color-fg-muted); font-weight: 500; }
+.danger-zone summary { cursor: pointer; color: var(--color-fg-muted); font-weight: 500; padding-block: 4px; }
 .danger-zone[open] summary { margin-bottom: var(--space-12); }
 .btn--danger { background: var(--color-danger-600); color: #fff; border-color: transparent; }
 .btn--danger:hover:not(:disabled) { filter: brightness(.92); }
@@ -694,9 +700,10 @@ input[type=time] { max-width: 9em; }
 
 /* On-time chance per departure: one cell per slot, from red (late) to green (on time). */
 .ontime td { vertical-align: top; }
-.ontime__strip { display: flex; gap: 2px; min-width: 140px; height: 18px; }
+.ontime__strip { display: flex; gap: 2px; min-width: 140px; height: 24px; }
 .ontime__cell { flex: 1; border-radius: 3px;
-  background: color-mix(in oklab, var(--color-success-solid) calc(var(--p) * 1%), var(--color-danger-solid)); }
+  background: color-mix(in oklab, var(--color-success-solid) calc(var(--p) * 1%), var(--color-danger-solid));
+  opacity: calc(.4 + var(--p) * .006); } /* late starts also fade: readable without telling red from green */
 .ontime__ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--color-fg-muted); margin-top: 2px; }
 
 /* Roadworks: map left, list right; on wide screens both fill the window and scroll on their own */
@@ -717,7 +724,7 @@ input[type=time] { max-width: 9em; }
 #rw-play.is-playing .rw-play__off { display: contents; }
 .seg--sm span { padding: 3px var(--space-10); font-size: 12px; }
 .select--sm { width: auto; max-width: 14em; padding-top: 4px; padding-bottom: 4px; font-size: 13px; }
-.switch--sm { font-size: 12px; color: var(--color-fg-muted); align-items: center; }
+.switch--sm { font-size: 12px; color: var(--color-fg-muted); align-items: center; min-height: 24px; }
 .switch--sm input { --sw-w: 28px; --sw-h: 16px; margin: 0; }
 .rw-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-8); margin: 0; }
 .rw-kpis > div { padding: var(--space-8) var(--space-10); border-radius: var(--radius-md); background: var(--color-bg-subtle); min-width: 0; }
@@ -768,7 +775,7 @@ input[type=time] { max-width: 9em; }
 .next__note { margin-top: var(--space-6); font-size: 13px; color: var(--color-fg-muted); }
 .next--empty { display: flex; align-items: center; gap: var(--space-12); color: var(--color-fg-muted); font-size: 14px; }
 .next--empty p { margin: 0; } .next--empty b { color: var(--color-fg-default); font-weight: 600; }
-.next__strip .ontime__strip { height: 22px; }
+.next__strip .ontime__strip { height: 28px; }
 .next__facts { display: grid; align-content: start; margin: 0; }
 .next__facts > div { padding: var(--space-10) 0; border-bottom: var(--border-width-100) solid var(--color-border-subtle); }
 .next__facts dt { font-size: 12px; color: var(--color-fg-muted); }
