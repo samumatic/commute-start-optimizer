@@ -149,9 +149,25 @@ func LineChart(sz Size, label string, xs []string, series []Series) template.HTM
 		fmt.Fprintf(&b, `<text class="tick" x="%d" y="%.1f" text-anchor="end" dy="0.32em">%s</text>`, padL-6, y(v), fmtMin(v))
 	}
 	show := tickLabels(xs)
+	n := 0
 	for i, lbl := range xs {
 		if show[i] {
-			fmt.Fprintf(&b, `<text class="tick" x="%.1f" y="%d" text-anchor="middle">%s</text>`, x(i), chartH-padB+18, html.EscapeString(lbl))
+			// every other label is "alt": phones, with their larger ticks, print only the others
+			cls := "tick"
+			if n%2 == 1 {
+				cls += " tick--alt"
+			}
+			n++
+			// the end labels align inward, clear of the y labels and the card's edge
+			anchor := "middle"
+			switch {
+			case len(xs) == 1:
+			case i == 0:
+				anchor = "start"
+			case i == len(xs)-1:
+				anchor = "end"
+			}
+			fmt.Fprintf(&b, `<text class="%s" x="%.1f" y="%d" text-anchor="%s">%s</text>`, cls, x(i), chartH-padB+18, anchor, html.EscapeString(lbl))
 		}
 	}
 	for _, s := range series {

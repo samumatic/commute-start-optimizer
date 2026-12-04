@@ -82,3 +82,23 @@ func TestNextMovesOnOncePickPassed(t *testing.T) {
 		}
 	}
 }
+
+func TestNextBorrowsNearestSampledDay(t *testing.T) {
+	// A fresh commute sampled on Thursday and Friday only: on Friday afternoon the next trip is Monday,
+	// which has no drives yet, so Friday's pick stands in and says so.
+	days, _ := slots.ParseWeekdays("Mon,Tue,Wed,Thu,Fri")
+	w, _ := slots.ParseWindow("05:00-09:00")
+	cm := store.Commute{Weekdays: days, Window: w}
+	recs := []Recommendation{{Weekday: time.Thursday, Slot: "07:10", Median: 70}, {Weekday: time.Friday, Slot: "07:20", Median: 68}}
+	n := newNext(cm, recs, nil, time.Date(2026, 12, 4, 15, 9, 0, 0, time.UTC))
+	if n == nil || n.When != "Mon 7 Dec" || n.Day != "Monday" || n.From != "Friday" || n.Rec.Slot != "07:20" || n.LeaveAt() != "2026-12-07T07:20:00Z" {
+		t.Fatalf("%+v", n)
+	}
+	// Thursday morning uses Thursday's own pick
+	if n := newNext(cm, recs, nil, time.Date(2026, 12, 3, 6, 0, 0, 0, time.UTC)); n == nil || n.From != "" || n.Rec.Slot != "07:10" {
+		t.Fatalf("own day: %+v", n)
+	}
+	if n := newNext(cm, nil, nil, time.Date(2026, 12, 3, 6, 0, 0, 0, time.UTC)); n != nil {
+		t.Fatalf("no data: %+v", n)
+	}
+}

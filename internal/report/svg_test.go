@@ -1,6 +1,7 @@
 package report
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -25,5 +26,44 @@ func TestLineChartBridgesNewSlots(t *testing.T) {
 	}
 	if strings.Contains(out, `text-anchor="middle">05:25<`) {
 		t.Fatal("odd tick 05:25")
+	}
+}
+
+func TestHeatmapCapsColumnsAndKeepsEmptyDays(t *testing.T) {
+	// 5-minute sampling over four hours: 49 slots, Thursday only on the 10-minute times
+	var xs []string
+	thu, fri := map[string]float64{}, map[string]float64{}
+	for m := 5 * 60; m <= 9*60; m += 5 {
+		x := fmt.Sprintf("%02d:%02d", m/60, m%60)
+		xs = append(xs, x)
+		fri[x] = 60 + float64(m%60)/10
+		if m%10 == 0 {
+			thu[x] = 60
+		}
+	}
+	h := newHeatmap([]Series{{Name: "Thursday", Values: thu}, {Name: "Friday", Values: fri}}, xs,
+		[]string{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday"})
+	if len(h.Cols) > maxHeatCols || len(h.Cols) < maxHeatCols/2 {
+		t.Fatalf("%d columns", len(h.Cols))
+	}
+	if len(h.Rows) != 5 || h.Rows[0].Name != "Mon" || h.Rows[0].Cells[0].Has || h.Rows[0].Cells[0].Title != "Monday: no drives yet" {
+		t.Fatalf("rows %+v", h.Rows[0])
+	}
+	for _, c := range h.Rows[3].Cells { // merged columns leave no holes in Thursday's row
+		if !c.Has {
+			t.Fatalf("Thursday hole: %+v", c)
+		}
+	}
+	if !strings.Contains(string(h.GridStyle()), "minmax(0, 1fr)") {
+		t.Fatal("cells must be able to shrink")
+	}
+}
+
+func TestLineChartAltTicks(t *testing.T) {
+	xs := []string{"05:00", "05:30", "06:00", "06:30", "07:00"}
+	out := string(LineChart(Size{W: 600, H: 300}, "t", xs, []Series{{Class: "c1", Values: map[string]float64{"05:00": 50, "07:00": 55}}}))
+	if !strings.Contains(out, `class="tick" x="52.0" y="286" text-anchor="start">05:00<`) || !strings.Contains(out, `class="tick tick--alt"`) ||
+		!strings.Contains(out, `text-anchor="end">07:00<`) {
+		t.Fatal(out)
 	}
 }

@@ -43,7 +43,7 @@ func (c heatCell) Style() template.CSS { return template.CSS(fmt.Sprintf("--v:%.
 
 // GridStyle sizes the columns: a label column, then one per slot.
 func (h *heatmap) GridStyle() template.CSS {
-	return template.CSS(fmt.Sprintf("grid-template-columns: 36px repeat(%d, minmax(6px, 1fr))", len(h.Cols)))
+	return template.CSS(fmt.Sprintf("grid-template-columns: 36px repeat(%d, minmax(0, 1fr))", len(h.Cols)))
 }
 
 // Every reports whether column i gets a time label: about five per row, so they fit on a phone.
@@ -64,7 +64,13 @@ func (h *heatmap) Edge(i int) string {
 	return ""
 }
 
-func newHeatmap(series []Series, xs []string) *heatmap {
+// maxHeatCols is the most columns the heatmap draws: with 5-minute sampling a four-hour window has
+// 49 slots, too many to fit a half-width card, so neighbouring slots are merged.
+const maxHeatCols = 24
+
+// newHeatmap builds the heatmap with one row per day in days (weekday names, in order), so a day
+// without drives yet shows as an empty row instead of going missing.
+func newHeatmap(series []Series, xs []string, days []string) *heatmap {
 	h := &heatmap{}
 	used := map[string]bool{}
 	for _, s := range series {
@@ -72,46 +78,65 @@ func newHeatmap(series []Series, xs []string) *heatmap {
 			used[k] = true
 		}
 	}
+	var cols []string
 	for _, x := range xs {
 		if used[x] {
-			h.Cols = append(h.Cols, x)
+			cols = append(cols, x)
 		}
 	}
-	if len(h.Cols) == 0 {
+	if len(cols) == 0 {
 		return nil
 	}
-	type raw struct {
-		name   string
-		delays map[string]float64
+	// merge runs of k neighbouring slots into one column, named by its first slot
+	k := (len(cols) + maxHeatCols - 1) / maxHeatCols
+	var groups [][]string
+	for i := 0; i < len(cols); i += k {
+		groups = append(groups, cols[i:min(i+k, len(cols))])
 	}
-	var rows []raw
+	for _, g := range groups {
+		h.Cols = append(h.Cols, g[0])
+	}
+	byName := map[string]map[string]float64{}
 	for _, s := range series {
 		if len(s.Values) == 0 {
 			continue
 		}
 		lo := math.Inf(1)
-		for _, v := range s.Values {
-			lo = math.Min(lo, v)
+		vals := map[string]float64{}
+		for _, g := range groups {
+			sum, n := 0.0, 0
+			for _, c := range g {
+				if v, ok := s.Values[c]; ok {
+					sum, n = sum+v, n+1
+				}
+			}
+			if n > 0 {
+				vals[g[0]] = sum / float64(n)
+				lo = math.Min(lo, sum/float64(n))
+			}
 		}
-		r := raw{s.Name, map[string]float64{}}
-		for k, v := range s.Values {
-			r.delays[k] = v - lo
+		for c, v := range vals {
+			vals[c] = v - lo
 			h.Max = math.Max(h.Max, v-lo)
 		}
-		rows = append(rows, r)
+		byName[s.Name] = vals
 	}
-	for _, r := range rows {
-		row := heatRow{Name: r.name[:3]}
+	for _, name := range days {
+		delays, has := byName[name]
+		row := heatRow{Name: name[:3]}
 		for _, c := range h.Cols {
-			d, ok := r.delays[c]
-			cell := heatCell{Has: ok, Title: r.name + " " + c + ": no data"}
+			d, ok := delays[c]
+			cell := heatCell{Has: ok, Title: name + " " + c + ": no data"}
+			if !has {
+				cell.Title = name + ": no drives yet"
+			}
 			if ok {
 				if h.Max > 0 {
 					cell.V = d / h.Max
 				}
-				cell.Title = fmt.Sprintf("%s %s: +%s vs the day's best", r.name, c, fmtMin(d))
+				cell.Title = fmt.Sprintf("%s %s: +%s vs the day's best", name, c, fmtMin(d))
 				if d < 0.5 {
-					cell.Title = fmt.Sprintf("%s %s: the day's best", r.name, c)
+					cell.Title = fmt.Sprintf("%s %s: the day's best", name, c)
 				}
 			}
 			row.Cells = append(row.Cells, cell)

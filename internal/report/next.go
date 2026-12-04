@@ -17,6 +17,8 @@ type nextView struct {
 	Others string         // how the commute's other days compare
 	Since  string         // month of the first observed drive: "Oct 2026"
 	At     time.Time      // the pick as an instant, for the "in 25 min" countdown
+	Day    string         // the trip's weekday, "Monday"
+	From   string         // the weekday whose pick stands in while the trip's own weekday has no drives
 }
 
 // LeaveAt is At for a <time datetime> and the page's countdown; empty when unknown.
@@ -81,14 +83,18 @@ func shortDayLabel(d, now time.Time) string {
 	return d.Format("Mon")
 }
 
-// pickFor is the recommendation of weekday wd in recs.
-func pickFor(recs []Recommendation, wd time.Weekday) (Recommendation, bool) {
-	for _, r := range recs {
-		if r.Weekday == wd {
-			return r, true
+// pickFor is the recommendation of weekday wd in recs. While wd has no drives yet, the nearest earlier
+// weekday that has stands in (Friday's for a Monday), and borrowed is true: a fresh commute then
+// still answers "when do I leave" from its first days.
+func pickFor(recs []Recommendation, wd time.Weekday) (r Recommendation, borrowed, ok bool) {
+	for i := 0; i < 7; i++ {
+		for _, r := range recs {
+			if r.Weekday == (wd+7-time.Weekday(i))%7 {
+				return r, i > 0, true
+			}
 		}
 	}
-	return Recommendation{}, false
+	return Recommendation{}, false, false
 }
 
 // othersText compares the pick's drive with the other days' picks: "Mon–Thu take 3–5 min longer".
@@ -142,7 +148,7 @@ func newNext(cm store.Commute, recs []Recommendation, months []MonthStat, now ti
 	if !ok {
 		return nil
 	}
-	rec, ok := pickFor(recs, d.Weekday())
+	rec, borrowed, ok := pickFor(recs, d.Weekday())
 	if !ok {
 		return nil
 	}
@@ -152,12 +158,13 @@ func newNext(cm store.Commute, recs []Recommendation, months []MonthStat, now ti
 		if d, ok = nextDay(cm, time.Date(y, m, dd+1, 0, 0, 0, 0, now.Location())); !ok {
 			return nil
 		}
-		if rec, ok = pickFor(recs, d.Weekday()); !ok {
-			return nil
-		}
+		rec, borrowed, _ = pickFor(recs, d.Weekday())
 		at = leaveAt(d, rec.Slot)
 	}
-	n := &nextView{When: dayLabel(d, now), Rec: rec, Others: othersText(rec, recs), At: at}
+	n := &nextView{When: dayLabel(d, now), Rec: rec, Others: othersText(rec, recs), At: at, Day: weekdayNames[d.Weekday()]}
+	if borrowed {
+		n.From = weekdayNames[rec.Weekday]
+	}
 	for _, s := range rec.Slots {
 		if s.Slot == rec.Slot {
 			n.Arrive = s.Arrive

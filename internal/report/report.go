@@ -20,6 +20,7 @@ import (
 	"github.com/samumatic/commute-start-optimizer/internal/collector"
 	"github.com/samumatic/commute-start-optimizer/internal/config"
 	"github.com/samumatic/commute-start-optimizer/internal/provider"
+	"github.com/samumatic/commute-start-optimizer/internal/roadworks"
 	"github.com/samumatic/commute-start-optimizer/internal/slots"
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
@@ -252,7 +253,7 @@ type pageData struct {
 	Place      string // the route's name when it is a pair (the header shows the directions under it)
 	Dirs       []tab  // the two directions of a pair
 	Reverse    bool   // the commute has a return trip
-	Works      int    // roadworks on the route, seen in the last two days
+	Works      string // the roadworks on the shown trip: "3 active now, 5 planned"
 	RouteKey   int64  // the route's id in the roadworks filter
 	Flash      flash
 }
@@ -446,31 +447,48 @@ func (s *Server) commuteReport(w http.ResponseWriter, r *http.Request) {
 	for _, h := range []*template.HTML{&data.C.Observed, &data.C.Predicted, &data.C.Months} {
 		*h = template.HTML(strings.ReplaceAll(string(*h), `url(#`, `url(`+template.HTMLEscapeString(here)+`#`))
 	}
-	data.Works = s.routeWorks(ctx, row.IDs())
+	data.Works = s.routeWorks(ctx, id, time.Now())
 	data.Flash = flash{Saved: q.Get("saved") != "", New: q.Get("new") != "", Notes: q["note"], Deleted: q.Get("deleted")}
 	render(w, page, http.StatusOK, data)
 }
 
-// routeWorks counts the roadworks on the routes of the given commutes, seen in the last two days.
-func (s *Server) routeWorks(ctx context.Context, ids []int64) int {
-	rws, err := s.Store.Roadworks(ctx, time.Now().Add(-48*time.Hour))
+// routeWorks sums up the roadworks on commute id's route in its driving direction, as the roadworks page
+// lists them: "3 active now, 5 planned". Ended ones and those only near the route don't count.
+func (s *Server) routeWorks(ctx context.Context, id int64, now time.Time) string {
+	rws, err := s.Store.Roadworks(ctx, now.Add(-48*time.Hour))
 	if err != nil {
-		return 0
+		return ""
 	}
 	on, err := s.Store.RoadworkRoutes(ctx)
 	if err != nil {
-		return 0
+		return ""
 	}
-	n := 0
+	return worksText(rws, on, id, now)
+}
+
+// worksText counts the roadworks on commute id by status.
+func worksText(rws []store.Roadwork, on map[string][]int64, id int64, now time.Time) string {
+	var active, later int
 	for _, rw := range rws {
-		for _, c := range on[rw.Identifier] {
-			if slices.Contains(ids, c) {
-				n++
-				break
-			}
+		if !slices.Contains(on[rw.Identifier], id) {
+			continue
+		}
+		switch status(roadworks.ParseDetails(rw.Raw), now) {
+		case "active":
+			active++
+		case "planned", "paused":
+			later++
 		}
 	}
-	return n
+	switch {
+	case active == 0 && later == 0:
+		return "None active or planned"
+	case later == 0:
+		return fmt.Sprintf("%d active now", active)
+	case active == 0:
+		return fmt.Sprintf("None active now, %d planned", later)
+	}
+	return fmt.Sprintf("%d active now, %d planned", active, later)
 }
 
 // targetOn is the arrive-by time on weekday d, or nil.
@@ -683,7 +701,11 @@ func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int
 		}
 	}
 	v.Observed = LineChart(SizeMain, cm.Name+": median observed drive time by departure", xs, series)
-	v.Heat = newHeatmap(series, xs)
+	var dayNames []string
+	for _, wd := range days {
+		dayNames = append(dayNames, weekdayNames[wd])
+	}
+	v.Heat = newHeatmap(series, xs, dayNames)
 
 	// most recent predicted curve
 	latest := ""

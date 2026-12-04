@@ -47,6 +47,7 @@
   <section class="card next" aria-label="Next trip">
     <div class="next__main">
       <div class="stat__title"><span class="stat__icon">{{icon "clock"}}</span>Next trip · {{.When}}</div>
+      {{with .From}}<p class="next__note">No {{$.C.Next.Day}} drives yet, so this is {{.}}'s pick. {{$.C.Next.Day}}'s own appears after its first drive.</p>{{end}}
       <p class="next__lead"><span>{{if .Rec.ArrivalLimit}}Leave by{{else}}Best time to leave{{end}}</span> {{if .LeaveAt}}<time class="next__time" datetime="{{.LeaveAt}}">{{.Rec.Slot}}</time> <span class="next__in" data-leave-at="{{.LeaveAt}}" hidden></span>{{else}}<b class="next__time">{{.Rec.Slot}}</b>{{end}}</p>
       {{if .Rec.ArrivalLimit}}
       <p class="next__sub">{{with .Arrive}}Arrive about <b>{{.}}</b>, {{end}}before {{.Rec.ArrivalLimit}} on <span class="badge badge--success">{{.Rec.Pct}}% of {{.Rec.Day}}s</span></p>
@@ -64,12 +65,12 @@
     </dl>
   </section>
   {{else}}
-  <section class="card"><div class="empty"><span class="empty__icon">{{icon "clock"}}</span><b>No recommendation yet</b><span>It appears once this window has been sampled on the next trip's weekday.</span></div></section>
+  <section class="card" aria-label="Next trip"><div class="next--empty"><span class="stat__icon">{{icon "clock"}}</span><p><b>No recommendation yet.</b> The time to leave appears after the first drives in this window.</p></div></section>
   {{end}}
 
   <a class="card linkcard" href="roadworks{{if gt $.Routes 1}}?route={{$.RouteKey}}{{end}}">
     <span class="stat__icon">{{icon "barrier-block"}}</span>
-    <span class="linkcard__text"><b>Roadworks on this route</b><span class="help">{{with $.Works}}{{.}} seen in the last two days{{else}}none seen in the last two days{{end}}</span></span>
+    <span class="linkcard__text"><b>Roadworks on this trip</b><span class="help">{{$.Works}}</span></span>
     {{icon "arrow-right"}}
   </a>
 
@@ -145,9 +146,9 @@
   <h2 class="section-title" id="trends">Trends</h2>
   <section class="card">
     <div class="card__head"><div><h3>{{.Trend}}</h3><p>Average drive per month, and the bad-day drive (1 in 10)</p></div></div>
-    {{.Months}}
-    <ul class="legend"><li class="c1"><i></i>Average</li><li class="c2"><i></i>Bad day</li></ul>
-    <div class="grid grid--half" style="margin-top:16px">
+    {{if gt (len .MonthRows) 1}}{{.Months}}
+    <ul class="legend"><li class="c1"><i></i>Average</li><li class="c2"><i></i>Bad day</li></ul>{{end}}
+    <div class="grid grid--half"{{if gt (len .MonthRows) 1}} style="margin-top:16px"{{end}}>
       {{if .MonthRows}}
       <div class="table-wrap"><table>
         <thead><tr><th>Month</th><th class="num hide-sm">Average</th><th class="num">Typical</th><th class="num">Bad day</th><th class="num">Trips</th></tr></thead>
