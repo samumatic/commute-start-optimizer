@@ -728,6 +728,17 @@ input[type=time] { max-width: 9em; }
 .rw-group h3 .help { font-weight: 400; }
 .rw-list > li.is-flash summary { background: var(--color-accent-subtle); }
 .rw-source { margin-top: var(--space-16); }
+/* The list column is narrow between the phone and wide layouts (the sidebar takes 248px): two KPIs
+   a row, and an item's badges move under its title instead of squeezing it to one word a line. */
+.rw-side { container: rwside / inline-size; }
+@container rwside (max-width: 460px) {
+  .rw-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rw summary { flex-wrap: wrap; row-gap: var(--space-4); }
+  .rw summary > .rw__title { order: 1; flex-basis: calc(100% - 96px); }
+  .rw summary > .rw__chev { order: 2; }
+  .rw summary > .rw__title ~ .badge, .rw summary > .rw__meta { order: 3; }
+  .rw summary > .rw__title + .badge, .rw summary > .rw__title + .rw__meta { margin-left: 52px; }
+}
 @media (max-width: 900px) {
   .rw-split { grid-template-columns: 1fr; }
   .rw-mapcard .rw-map { height: 55vh; flex: none; }
@@ -752,6 +763,9 @@ input[type=time] { max-width: 9em; }
 .next__time { font-size: clamp(44px, 7vw, 56px); line-height: 1; font-weight: 600; letter-spacing: -.03em; color: var(--color-fg-default); font-variant-numeric: tabular-nums; }
 .next__sub { margin-top: var(--space-12); font-size: 15px; }
 .next__strip { margin-top: var(--space-16); }
+.next__note { margin-top: var(--space-6); font-size: 13px; color: var(--color-fg-muted); }
+.next--empty { display: flex; align-items: center; gap: var(--space-12); color: var(--color-fg-muted); font-size: 14px; }
+.next--empty p { margin: 0; } .next--empty b { color: var(--color-fg-default); font-weight: 600; }
 .next__strip .ontime__strip { height: 22px; }
 .next__facts { display: grid; align-content: start; margin: 0; }
 .next__facts > div { padding: var(--space-10) 0; border-bottom: var(--border-width-100) solid var(--color-border-subtle); }
@@ -770,7 +784,8 @@ input[type=time] { max-width: 9em; }
   .ontime .ot-trade { text-align: right; }
   .ontime .ot-strip { grid-column: 1 / -1; }
   .ontime__strip { min-width: 0; }
-  .chart .tick { font-size: 20px; }
+  .chart .tick { font-size: 18px; }
+  .chart .tick--alt { display: none; }
   th, td { padding-inline: var(--space-8); }
 }
 
