@@ -7,7 +7,7 @@
 </head>
 <body>
 {{template "top" .}}
-  <div class="page-head" id="overview">
+  <div class="page-head" id="overview" data-autorefresh>
     <div>
       <h1>{{with .C}}{{or $.Place .Name}}{{else}}{{if .Today}}Today{{else}}Overview{{end}}{{end}}</h1>
       <p>{{with .C}}{{if .Route}}{{.Route}} · {{end}}leaves {{.Window}} · {{end}}{{if .Today}}{{.Weekday}} · {{len .All}} commutes · {{end}}{{.Samples}} observed drives{{with .Totals.Saved}} · the best start times save about {{$.Totals.SavedFmt}} a week{{end}} · source {{with .Provider}}{{provider .}}{{else}}none yet{{end}}{{with .LastDrive}} · last drive {{.}}{{end}}</p>
@@ -47,7 +47,7 @@
   <section class="card next" aria-label="Next trip">
     <div class="next__main">
       <div class="stat__title"><span class="stat__icon">{{icon "clock"}}</span>Next trip · {{.When}}</div>
-      <p class="next__lead"><span>{{if .Rec.ArrivalLimit}}Leave by{{else}}Best time to leave{{end}}</span> <b class="next__time">{{.Rec.Slot}}</b></p>
+      <p class="next__lead"><span>{{if .Rec.ArrivalLimit}}Leave by{{else}}Best time to leave{{end}}</span> {{if .LeaveAt}}<time class="next__time" datetime="{{.LeaveAt}}">{{.Rec.Slot}}</time> <span class="next__in" data-leave-at="{{.LeaveAt}}" hidden></span>{{else}}<b class="next__time">{{.Rec.Slot}}</b>{{end}}</p>
       {{if .Rec.ArrivalLimit}}
       <p class="next__sub">{{with .Arrive}}Arrive about <b>{{.}}</b>, {{end}}before {{.Rec.ArrivalLimit}} on <span class="badge badge--success">{{.Rec.Pct}}% of {{.Rec.Day}}s</span></p>
       {{with .Rec.Slots}}<div class="next__strip"><div class="ontime__strip" role="img" aria-label="On-time chance per start">{{range .}}<span class="ontime__cell" style="--p: {{.Pct}}" title="{{.Slot}}: {{.Pct}}% on time, arrives ~{{.Arrive}} ({{.N}} trips)"></span>{{end}}</div>

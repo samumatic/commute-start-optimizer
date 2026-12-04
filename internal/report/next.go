@@ -16,6 +16,15 @@ type nextView struct {
 	Arrive string         // typical arrival when leaving at the pick, with an arrival target
 	Others string         // how the commute's other days compare
 	Since  string         // month of the first observed drive: "Oct 2026"
+	At     time.Time      // the pick as an instant, for the "in 25 min" countdown
+}
+
+// LeaveAt is At for a <time datetime> and the page's countdown; empty when unknown.
+func (n nextView) LeaveAt() string {
+	if n.At.IsZero() {
+		return ""
+	}
+	return n.At.Format(time.RFC3339)
 }
 
 // Safer is the latest start that is on time 99 of 100 trips, when it is earlier than the pick.
@@ -126,7 +135,8 @@ func othersText(pick Recommendation, recs []Recommendation) string {
 }
 
 // newNext builds the report head for commute cm from its per-day picks; nil without data for its
-// next day.
+// next day. Once today's pick has passed, the head moves on to the next trip day: a "Leave by 07:10"
+// at 07:40 helps nobody.
 func newNext(cm store.Commute, recs []Recommendation, months []MonthStat, now time.Time) *nextView {
 	d, ok := nextDay(cm, now)
 	if !ok {
@@ -136,7 +146,18 @@ func newNext(cm store.Commute, recs []Recommendation, months []MonthStat, now ti
 	if !ok {
 		return nil
 	}
-	n := &nextView{When: dayLabel(d, now), Rec: rec, Others: othersText(rec, recs)}
+	at := leaveAt(d, rec.Slot)
+	if daysAhead(d, now) == 0 && !at.IsZero() && at.Before(now.Truncate(time.Minute)) {
+		y, m, dd := now.Date()
+		if d, ok = nextDay(cm, time.Date(y, m, dd+1, 0, 0, 0, 0, now.Location())); !ok {
+			return nil
+		}
+		if rec, ok = pickFor(recs, d.Weekday()); !ok {
+			return nil
+		}
+		at = leaveAt(d, rec.Slot)
+	}
+	n := &nextView{When: dayLabel(d, now), Rec: rec, Others: othersText(rec, recs), At: at}
 	for _, s := range rec.Slots {
 		if s.Slot == rec.Slot {
 			n.Arrive = s.Arrive
@@ -146,6 +167,15 @@ func newNext(cm store.Commute, recs []Recommendation, months []MonthStat, now ti
 		n.Since = monthName(months[0].Month)
 	}
 	return n
+}
+
+// leaveAt is clock slot ("07:10") on day d, in d's time zone; zero if slot doesn't parse.
+func leaveAt(d time.Time, slot string) time.Time {
+	c, err := slots.ParseClock(slot)
+	if err != nil {
+		return time.Time{}
+	}
+	return c.On(d, d.Location())
 }
 
 // monthName turns "2026-10" into "Oct 2026".

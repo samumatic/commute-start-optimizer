@@ -39,7 +39,7 @@
       <div class="field">
         <label for="key">{{icon "key"}} API key</label>
         <div class="inline inline--grow">
-          <input type="text" id="key" name="key" data-key autocomplete="off" spellcheck="false" class="mono" placeholder="Paste your key" required autofocus>
+          <input type="text" id="key" name="key" data-key autocomplete="off" autocapitalize="none" spellcheck="false" class="mono" placeholder="Paste your key" required autofocus>
           <button type="button" class="btn btn--outline" data-check>Check</button>
         </div>
         <p class="keystatus" aria-live="polite"></p>
@@ -82,6 +82,7 @@
 </main>
 {{template "keyguide"}}
 {{template "keycheck-script"}}
+{{template "forms-script"}}
 {{template "theme-script"}}
 </body>
 </html>

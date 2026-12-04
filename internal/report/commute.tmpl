@@ -112,7 +112,7 @@
   <section class="card" style="margin-top:16px">
     <details class="danger-zone">
       <summary>Delete this commute</summary>
-      <form method="post" action="commute-delete" class="inline">
+      <form method="post" action="commute-delete" class="inline" data-confirm="Delete {{.Name}} and all its samples? This can't be undone.">
         <input type="hidden" name="id" value="{{.ID}}">
         <span class="help">Stops sampling and deletes it with all its samples. To keep them, <a href="profile#data">download your data</a> first.</span>
         <button type="submit" class="btn btn--danger btn--sm">{{icon "trash"}} Delete {{.Name}}</button>
