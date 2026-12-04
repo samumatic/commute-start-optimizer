@@ -316,10 +316,12 @@ input[type=time] { max-width: 9em; }
 
 /* Switch and Checkbox */
 .switch { display: flex; align-items: flex-start; gap: var(--space-10); cursor: pointer; }
-.switch input { appearance: none; flex: none; width: 36px; height: 20px; margin: 1px 0 0; border-radius: var(--radius-full); background: var(--color-bg-muted); position: relative; cursor: pointer; transition: background-color var(--transition-base); }
-.switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: var(--radius-full); background: #fff; box-shadow: var(--shadow-sm); transition: transform var(--transition-base); }
+/* Track and knob sizes derive from --sw-w/--sw-h, so a smaller switch keeps its knob inside the track. */
+.switch input { --sw-w: 36px; --sw-h: 20px; --sw-pad: 2px; appearance: none; flex: none; width: var(--sw-w); height: var(--sw-h); margin: 1px 0 0; padding: 0; border: 0; border-radius: var(--radius-full); background: var(--color-border-strong); position: relative; cursor: pointer; transition: background-color var(--transition-base); }
+.switch input::after { content: ""; position: absolute; top: var(--sw-pad); left: var(--sw-pad); width: calc(var(--sw-h) - 2 * var(--sw-pad)); height: calc(var(--sw-h) - 2 * var(--sw-pad)); border-radius: var(--radius-full); background: #fff; box-shadow: var(--shadow-sm); transition: transform var(--transition-base); }
 .switch input:checked { background: var(--color-success-500); }
-.switch input:checked::after { transform: translateX(16px); }
+.switch input:checked::after { transform: translateX(calc(var(--sw-w) - var(--sw-h))); }
+.switch input:focus { box-shadow: none; } /* not the text fields' halo: keyboard focus gets the outline */
 .switch b { display: block; font-weight: 500; font-size: 14px; }
 .check { display: inline-flex; align-items: center; gap: var(--space-8); font-size: 13px; color: var(--color-fg-muted); cursor: pointer; }
 .check input { width: 16px; height: 16px; margin: 0; accent-color: var(--color-accent-default); }
@@ -716,7 +718,7 @@ input[type=time] { max-width: 9em; }
 .seg--sm span { padding: 3px var(--space-10); font-size: 12px; }
 .select--sm { width: auto; max-width: 14em; padding-top: 4px; padding-bottom: 4px; font-size: 13px; }
 .switch--sm { font-size: 12px; color: var(--color-fg-muted); align-items: center; }
-.switch--sm input { width: 28px; height: 16px; margin: 0; }
+.switch--sm input { --sw-w: 28px; --sw-h: 16px; margin: 0; }
 .rw-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-8); margin: 0; }
 .rw-kpis > div { padding: var(--space-8) var(--space-10); border-radius: var(--radius-md); background: var(--color-bg-subtle); min-width: 0; }
 .rw-kpis dt { font-size: 11px; color: var(--color-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
