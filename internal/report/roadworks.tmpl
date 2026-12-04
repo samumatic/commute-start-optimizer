@@ -8,10 +8,10 @@
 </head>
 <body>
 {{template "top" .}}
-  <div class="page-head">
+  <div class="page-head" data-autorefresh>
     <div>
       <h1>Roadworks</h1>
-      <p>Autobahn roadworks on your routes, in your driving direction: when they run, and how much they slow you down. Checked once a day.</p>
+      <p>Autobahn roadworks on your routes, in your driving direction: when they run, and how much they slow you down. Checked daily at {{.CheckAt}}.</p>
     </div>
     {{with .Chips}}<nav class="seg seg--scroll" aria-label="Route">{{range .}}<a href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
   </div>
@@ -45,7 +45,7 @@
           <li><i class="rw-key rw-key--unknown"></i>not measured yet</li>
           <li><i class="rw-key rw-key--planned"></i>Planned</li>
         </ul>
-        <span class="rw-clock" id="rw-clock" aria-live="polite"></span>
+        <span class="rw-clock" id="rw-clock"></span>
       </div>
       <script type="application/json" id="rw-data">{{.Map}}</script>
     </section>
@@ -84,7 +84,7 @@
   {{else}}
   <section class="card">
     <div class="empty"><span class="empty__icon">{{icon "barrier-block"}}</span>
-      {{if .Swept}}<b>No roadworks near your route</b><span>Nothing within {{.Radius}} m right now. The next check runs tonight.</span>
+      {{if .Swept}}<b>No roadworks near your route</b><span>Nothing within {{.Radius}} m right now. The next check runs at {{.CheckAt}}.</span>
       {{else}}<b>No route known yet</b><span>Roadworks are matched against the routes the app has queried. They show up here after the first commute window has been sampled.</span>{{end}}
     </div>
   </section>
@@ -98,6 +98,7 @@
   const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
   const split = document.getElementById('rw-split');
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const items = {};
   document.querySelectorAll('.rw-list > li[data-id]').forEach(li => { items[li.dataset.id] = li; });
   let map, base, fitAll, layers = {};
@@ -150,7 +151,7 @@
     li.closest('[data-group]').hidden = false;
     const d = li.querySelector('details');
     if (d) d.open = true;
-    li.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    li.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'nearest' });
     li.classList.add('is-flash');
     setTimeout(() => li.classList.remove('is-flash'), 1200);
   }
@@ -216,7 +217,7 @@
     const layer = layers[b.dataset.focus];
     if (!layer) return;
     const r = el.getBoundingClientRect();
-    if (r.bottom < 0 || r.top > innerHeight) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (r.bottom < 0 || r.top > innerHeight) el.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' });
     if (layer.getBounds) map.fitBounds(layer.getBounds(), { maxZoom: 15, padding: [60, 60] });
     else map.setView(layer.getLatLng(), 15);
     layer.openPopup();

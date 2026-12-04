@@ -773,3 +773,11 @@ input[type=time] { max-width: 9em; }
   .chart .tick { font-size: 20px; }
   th, td { padding-inline: var(--space-8); }
 }
+
+/* Best-practice pass: countdown next to the leave-by time, error links, busy buttons, strip focus. */
+.next__in { font-size: 15px; font-weight: 500; color: var(--color-accent-default); font-variant-numeric: tabular-nums; }
+.alert__links { margin: var(--space-6) 0 0; padding-left: 18px; }
+.alert__links a { color: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+.btn.is-busy { cursor: progress; }
+.ontime__strip:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 3px; border-radius: var(--radius-sm); }
+.ontime__cell.is-active { outline: 2px solid var(--color-fg-default); outline-offset: -1px; }

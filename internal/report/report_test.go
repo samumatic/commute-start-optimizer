@@ -145,7 +145,7 @@ func TestIndexRenders(t *testing.T) {
 		}
 	}
 	body = get("/?commute=1")
-	for _, want := range []string{"Next trip · today, Wed 2 Dec", `<b class="next__time">07:00</b>`, "% of Wednesdays", "<svg", "Dec 2026", "Winter",
+	for _, want := range []string{"Next trip · today, Wed 2 Dec", `<time class="next__time" datetime="2026-12-02T07:00:00`, `data-leave-at="2026-12-02T07:00:00`, "% of Wednesdays", "<svg", "Dec 2026", "Winter",
 		"Provider prediction", "4 observed drives", `aria-current="page"><span class="side__name">Work</span>`, `href="c/2"`, `<base href="../">`, `fill="url(c/1#fill`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q", want)
@@ -155,7 +155,7 @@ func TestIndexRenders(t *testing.T) {
 		t.Fatal("address shown on the public report to a signed-out visitor")
 	}
 	body = get("/?commute=2")
-	for _, want := range []string{"<h1>Football</h1>", "2 observed drives", `<b class="next__time">17:10</b>`, `href="c/2#trends"`} {
+	for _, want := range []string{"<h1>Football</h1>", "2 observed drives", `datetime="2026-12-02T17:10:00`, `href="c/2#trends"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("football: missing %q", want)
 		}

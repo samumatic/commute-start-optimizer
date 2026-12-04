@@ -63,12 +63,14 @@
           <div class="field{{if index .Errors "step"}} field--error{{end}}">
             <label for="step">Sample every <span class="src">{{index .Src "COMMUTE_STEP"}}</span></label>
             <div class="inline"><input type="number" id="step" name="step" min="1" max="120" value="{{.StepMin}}" required> minutes</div>
-            <p class="help">Shorter steps give finer curves but use more requests: see the budget on the Commutes page.</p>
+            <p class="help">Shorter steps give finer curves but use more requests: see <a href="#budget">Projected requests</a> under Providers.</p>
             {{with index .Errors "step"}}<p class="err">{{.}}</p>{{end}}
           </div>
           <div class="field{{if index .Errors "tz"}} field--error{{end}}">
             <label for="tz">Time zone <span class="src">{{index .Src "COMMUTE_TZ"}}</span></label>
-            <input type="text" id="tz" name="tz" value="{{.TZ}}" required>
+            <input type="text" id="tz" name="tz" value="{{.TZ}}" list="tz-list" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+            <datalist id="tz-list"></datalist>
+            <p class="help">An IANA name like Europe/Berlin. Start typing to pick one.</p>
             {{with index .Errors "tz"}}<p class="err">{{.}}</p>{{end}}
           </div>
         </div>
@@ -188,12 +190,21 @@
     });
   });
 
+  // Time zone suggestions from the browser's own list.
+  const tzl = document.getElementById('tz-list');
+  try { if (tzl && Intl.supportedValuesOf) Intl.supportedValuesOf('timeZone').forEach(function (z) { tzl.appendChild(new Option(z)); }); } catch (e) {}
+
   // Saved notice floats over the page, so nothing moves. It fades on its own unless it carries notes.
   const toast = document.querySelector('[data-toast]');
   if (toast) {
     const hide = function () { toast.classList.add('is-leaving'); setTimeout(function () { toast.remove(); }, 200); };
     toast.querySelector('[data-toast-close]').addEventListener('click', hide);
-    if (!toast.hasAttribute('data-sticky')) setTimeout(hide, 4000);
+    // It waits while the pointer or focus is on it.
+    let timer = null, held = false;
+    const arm = function () { clearTimeout(timer); if (!held && !toast.hasAttribute('data-sticky')) timer = setTimeout(hide, 4000); };
+    ['pointerenter', 'focusin'].forEach(function (ev) { toast.addEventListener(ev, function () { held = true; clearTimeout(timer); }); });
+    ['pointerleave', 'focusout'].forEach(function (ev) { toast.addEventListener(ev, function () { held = false; arm(); }); });
+    arm();
   }
 })();
 </script>
@@ -204,7 +215,7 @@
 <div class="field"{{with .Provider}} data-keycheck data-provider="{{.}}"{{end}}{{if .Set}} data-saved="1"{{end}}>
   <label for="{{.Name}}">{{icon "key"}} {{.Title}} {{if .Set}}<span class="badge badge--success">set {{.Hint}} · {{.Source}}</span>{{else}}<span class="badge">not set</span>{{end}}</label>
   <div class="inline inline--grow">
-    <input type="password" id="{{.Name}}" name="{{.Name}}"{{if .Provider}} data-key{{end}} placeholder="{{if .Set}}leave blank to keep the current key{{else}}Paste your key{{end}}" autocomplete="new-password">
+    <input type="password" id="{{.Name}}" name="{{.Name}}"{{if .Provider}} data-key{{end}} spellcheck="false" autocapitalize="none" placeholder="{{if .Set}}leave blank to keep the current key{{else}}Paste your key{{end}}" autocomplete="new-password">
     {{if and .Set (eq .Source "saved")}}<label class="btn btn--outline keyremove" data-keyremove title="Remove the saved key when you save"><input type="checkbox" name="{{.Name}}_clear" value="1"><span class="keyremove__on">{{icon "trash"}}</span><span class="keyremove__off">{{icon "arrow-back-up"}}</span><span class="sr-only">Remove saved key</span></label>{{end}}
     {{if .Provider}}<button type="button" class="btn btn--outline" data-check title="{{if .Set}}Checks the pasted key, or the saved one when the box is empty{{else}}Checks the pasted key{{end}}">Check</button>{{end}}
   </div>

@@ -30,11 +30,14 @@
         {{end}}
         <div class="field">
           <label for="username">User name</label>
-          <input type="text" id="username" name="username" value="{{.Username}}" autocomplete="username" required{{if not .Register}} autofocus{{end}}>
+          <input type="text" id="username" name="username" value="{{.Username}}" autocomplete="username" autocapitalize="none" spellcheck="false" required{{if not .Register}} autofocus{{end}}>
         </div>
         <div class="field">
           <label for="password">Password</label>
-          <input id="password" name="password" type="password" {{if .Register}}minlength="{{.Min}}" autocomplete="new-password"{{else}}autocomplete="current-password"{{end}} required>
+          <div class="inline inline--grow">
+            <input id="password" name="password" type="password" {{if .Register}}minlength="{{.Min}}" autocomplete="new-password"{{else}}autocomplete="current-password"{{end}} required>
+            <button type="button" class="btn btn--outline" data-reveal="password" aria-pressed="false" aria-label="Show password" hidden>Show</button>
+          </div>
           {{if .Register}}<p class="help">At least {{.Min}} characters.</p>{{end}}
         </div>
         {{if .Register}}
@@ -51,6 +54,7 @@
     <p class="auth__foot">{{icon "lock"}} Sessions stay signed in for 30 days after the last visit.</p>
   </div>
 </main>
+{{template "forms-script"}}
 {{template "theme-script"}}
 </body>
 </html>

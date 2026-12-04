@@ -30,7 +30,7 @@
 <a class="skip" href="#main">Skip to content</a>
 <div class="app">
   <input type="checkbox" id="nav" class="sr" aria-hidden="true" tabindex="-1">
-  <aside class="side" aria-label="Main navigation">
+  <aside class="side" id="side" aria-label="Main navigation">
     <div class="brand">{{template "brand"}}<div><div class="brand__name">Commute</div><div class="brand__sub">Departure optimizer</div></div></div>
     {{if .Multi}}
     <a class="side__item" href="./"{{if .Today}} aria-current="page"{{end}}>{{icon "calendar-stats"}} Today</a>
@@ -81,7 +81,7 @@
   <label for="nav" class="scrim" aria-hidden="true"></label>
   <div class="main">
     <header class="topbar">
-      <label for="nav" class="btn btn--ghost btn--icon nav-toggle" aria-label="Open navigation">{{icon "menu-2"}}</label>
+      <label for="nav" class="btn btn--ghost btn--icon nav-toggle" aria-label="Open navigation" aria-controls="side">{{icon "menu-2"}}</label>
       <div class="topbar__title{{if and .Multi (eq .Active "report")}} topbar__title--switchable{{end}}">{{icon "route"}} <span>{{.Title}}</span></div>
       {{if and .Multi (eq .Active "report")}}
       <button type="button" class="topbar__switch" aria-haspopup="dialog" aria-controls="switcher" data-sheet-open>{{icon "route"}}<span>{{.Title}}</span>{{icon "chevron-down"}}<span class="sr">: switch commute</span></button>
@@ -230,6 +230,46 @@
   });
   sheet.addEventListener('click', function (e) { if (e.target === sheet) sheet.close(); }); // the backdrop
 })();
+// Phone menu: the menu button opens the sidebar from the keyboard too, says whether it is open, and
+// Escape closes it. Without JavaScript the button is a plain label for the hidden checkbox.
+(function () {
+  var box = document.getElementById('nav'), btn = document.querySelector('.nav-toggle');
+  if (!box || !btn) return;
+  btn.setAttribute('role', 'button'); btn.setAttribute('tabindex', '0');
+  function sync() { btn.setAttribute('aria-expanded', box.checked ? 'true' : 'false'); btn.setAttribute('aria-label', box.checked ? 'Close navigation' : 'Open navigation'); }
+  function set(on) {
+    box.checked = on; sync();
+    if (on) { var f = document.querySelector('.side [aria-current="page"], .side a'); if (f) f.focus(); } else btn.focus();
+  }
+  btn.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); set(!box.checked); } });
+  box.addEventListener('change', sync);
+  addEventListener('keydown', function (e) { if (e.key === 'Escape' && box.checked) set(false); });
+  sync();
+})();
+// Next trip: "in 1 h 25 min" next to the leave-by time, kept current while the page is open.
+(function () {
+  var els = [].slice.call(document.querySelectorAll('[data-leave-at]'));
+  if (!els.length) return;
+  function tick() {
+    els.forEach(function (el) {
+      var mins = Math.round((Date.parse(el.dataset.leaveAt) - Date.now()) / 60000);
+      if (isNaN(mins) || mins > 18 * 60 || mins < -1) { el.hidden = true; return; }
+      var h = Math.floor(mins / 60), m = mins % 60;
+      el.textContent = mins <= 0 ? 'now' : 'in ' + (h ? h + ' h ' : '') + (m || !h ? m + ' min' : '');
+      el.hidden = false;
+    });
+  }
+  tick(); setInterval(tick, 30000);
+})();
+// Report and roadworks pages opened again after a while (a phone's home-screen app, a tab left
+// open) reload, so they never show yesterday's advice. Pages with forms never reload on their own.
+(function () {
+  if (!document.querySelector('[data-autorefresh]')) return;
+  var loaded = Date.now();
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && Date.now() - loaded > 15 * 60000) location.reload();
+  });
+})();
 // Numbers count up once, quickly, when a page opens.
 (function () {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -241,7 +281,77 @@
   });
 })();
 </script>
+{{template "forms-script"}}
 {{template "theme-script"}}
+{{end}}
+
+{{define "forms-script"}}
+<script>
+// Forms. A field marked with an error gets aria-invalid, and its error and help text are tied to the
+// input, so a screen reader reads them with it; the "Not saved" box lists links to each such field.
+// A submitted form disables its buttons until the next page, so a double tap saves once.
+// [data-reveal] buttons show or hide the password next to them.
+(function () {
+  var n = 0;
+  function idOf(el) { if (!el.id) el.id = 'fx' + (++n); return el.id; }
+  var bad = [];
+  document.querySelectorAll('.field, .perday tr').forEach(function (f) {
+    var err = f.querySelector('.err'), help = [].slice.call(f.querySelectorAll(':scope > .help, :scope > p.help'));
+    var inputs = [].slice.call(f.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea'));
+    if (!inputs.length) inputs = [].slice.call(f.querySelectorAll('input[type=checkbox], input[type=radio]'));
+    var ids = (err ? [idOf(err)] : []).concat(help.map(idOf));
+    inputs.forEach(function (i) {
+      if (ids.length) i.setAttribute('aria-describedby', ((i.getAttribute('aria-describedby') || '') + ' ' + ids.join(' ')).trim());
+      if (err && (f.classList.contains('field--error') || f.classList.contains('addrwrap'))) i.setAttribute('aria-invalid', 'true');
+    });
+    if (err && inputs[0] && f.classList.contains('field--error')) {
+      var l = f.querySelector('label, .field__label, th');
+      bad.push({ id: idOf(inputs[0]), name: l ? l.textContent.replace(/\s*optional\s*$/, '').trim() : 'Field' });
+    }
+  });
+  var box = document.querySelector('.alert--danger[role=alert]');
+  if (box && bad.length) {
+    var ul = document.createElement('ul'); ul.className = 'alert__links';
+    bad.forEach(function (b) {
+      var li = document.createElement('li'), a = document.createElement('a');
+      a.href = '#' + b.id; a.textContent = b.name;
+      a.addEventListener('click', function (e) {
+        var el = document.getElementById(b.id); if (!el) return;
+        e.preventDefault(); var p = el.closest('.settings__pane'); if (p && p.hidden) { var t = document.querySelector('.settings__nav a[href="#' + p.id + '"]'); if (t) t.click(); }
+        el.focus(); el.scrollIntoView({ block: 'center' });
+      });
+      li.appendChild(a); ul.appendChild(li);
+    });
+    box.querySelector('div').appendChild(ul);
+    if (!/^Error: /.test(document.title)) document.title = 'Error: ' + document.title;
+  }
+  document.querySelectorAll('form[method=post]').forEach(function (f) {
+    f.addEventListener('submit', function (e) {
+      setTimeout(function () {
+        if (e.defaultPrevented) return;
+        f.querySelectorAll('button[type=submit], button:not([type])').forEach(function (b) { b.disabled = true; b.classList.add('is-busy'); });
+        f.setAttribute('aria-busy', 'true');
+      }, 0);
+    });
+  });
+  // Back/forward cache: a page shown again from history gets its buttons back.
+  addEventListener('pageshow', function (e) {
+    if (!e.persisted) return;
+    document.querySelectorAll('.is-busy').forEach(function (b) { b.disabled = false; b.classList.remove('is-busy'); });
+    document.querySelectorAll('form[aria-busy]').forEach(function (f) { f.removeAttribute('aria-busy'); });
+  });
+  document.querySelectorAll('[data-reveal]').forEach(function (b) {
+    var input = document.getElementById(b.dataset.reveal); if (!input) return;
+    b.hidden = false;
+    b.addEventListener('click', function () {
+      var show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      b.setAttribute('aria-pressed', show ? 'true' : 'false');
+      b.textContent = show ? 'Hide' : 'Show';
+    });
+  });
+})();
+</script>
 {{end}}
 
 {{define "theme-script"}}
@@ -294,7 +404,7 @@ document.querySelectorAll('.theme-toggle').forEach(function (b) {
     var w = tip.offsetWidth, h = tip.offsetHeight, x = t.left + t.width / 2;
     var left = x + 14;
     if (left + w > window.innerWidth - 8) left = x - 14 - w;
-    var top = target.classList.contains('heat__cell') ? t.top - h - 8 : b.top + 8;
+    var top = target.matches('.heat__cell, .ontime__cell') ? t.top - h - 8 : b.top + 8;
     if (top < 8) top = t.bottom + 8;
     tip.style.left = Math.max(8, left) + 'px'; tip.style.top = top + 'px';
   }
@@ -337,12 +447,17 @@ document.querySelectorAll('.theme-toggle').forEach(function (b) {
       e.preventDefault(); activate(box, items, n);
     });
   }
+  // On-time strips: each start's chance, by pointer, tap or arrow keys, not only as a hover title.
+  document.querySelectorAll('.ontime__strip').forEach(function (strip) {
+    wire(strip, [].slice.call(strip.querySelectorAll('.ontime__cell')), 0);
+  });
   document.querySelectorAll('svg.chart').forEach(function (svg) {
     wire(svg, [].slice.call(svg.querySelectorAll('.col')), 0);
   });
   document.querySelectorAll('.heat').forEach(function (heat) {
     var cells = [].slice.call(heat.querySelectorAll('.heat__cell'));
-    heat.setAttribute('aria-label', 'Heatmap: minutes above each day\'s fastest departure');
+    heat.setAttribute('role', 'group');
+    heat.setAttribute('aria-label', 'Heatmap: minutes above each day\'s fastest departure. Arrow keys step through the cells.');
     wire(heat, cells, heat.querySelectorAll('.heat__col').length);
   });
   // the tooltip is fixed to the viewport: keep it next to its chart while the page scrolls

@@ -296,8 +296,9 @@ type roadworksData struct {
 	OnRoute, Planned, Nearby []rwView
 	Summaries                []rwSummary
 	Radius                   int
-	Swept                    bool // a route is known, so the daily sweep has something to match against
-	Measured                 bool // some trips carry slowdown data
+	Swept                    bool   // a route is known, so the daily sweep has something to match against
+	Measured                 bool   // some trips carry slowdown data
+	CheckAt                  string // the daily roadworks check, "03:00"
 	DelayDays                int
 	Map                      template.JS
 	Tiles                    string
@@ -377,7 +378,7 @@ func (s *Server) roadworksPage(w http.ResponseWriter, r *http.Request) {
 	}
 	rws, routes = mine(rws, on, commutes, all, routes, cfg.RoadworksRadius)
 	d := roadworksData{shell: s.frame(r, "roadworks"), Chips: chips, Radius: int(cfg.RoadworksRadius), Swept: len(routes) > 0,
-		Measured: len(samples) > 0, DelayDays: delayDays, Tiles: cfg.MapTiles}
+		Measured: len(samples) > 0, DelayDays: delayDays, Tiles: cfg.MapTiles, CheckAt: cfg.RoadworksAt.String()}
 	views, sums := analyzeRoadworks(rws, on, samples, commutes, now, cfg.Location)
 	d.Summaries = sums
 	for _, v := range views {
