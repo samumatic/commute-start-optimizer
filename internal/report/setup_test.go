@@ -222,3 +222,55 @@ func TestDisplayNameAndRoadworksPage(t *testing.T) {
 		t.Fatal("report page roadworks")
 	}
 }
+
+// The Settings overview: what each provider and job last did, without opening a tab.
+func TestSettingsOverview(t *testing.T) {
+	srv, _, st := setupServer(t)
+	c := client(t)
+	register(t, c, srv)
+	if code, _ := do(t, c, srv, "POST", "/settings", baseForm()); code != 200 {
+		t.Fatalf("save: %d", code)
+	}
+	_, body := do(t, c, srv, "GET", "/settings", nil)
+	for _, want := range []string{`href="#overview"`, "No key", "Not used yet", "Not run yet", "no active commute", `class="tabdot"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("fresh overview lacks %q", want)
+		}
+	}
+
+	// checking the saved key is remembered; checking a pasted one is not. Both count as a call.
+	do(t, c, srv, "POST", "/settings/keycheck", url.Values{"provider": {"tomtom"}, "key": {"bad"}})
+	if runs, _ := st.Runs(context.Background()); len(runs) != 0 {
+		t.Fatalf("pasted key recorded: %v", runs)
+	}
+	do(t, c, srv, "POST", "/settings/keycheck", url.Values{"provider": {"tomtom"}})
+	_, body = do(t, c, srv, "GET", "/settings", nil)
+	if !strings.Contains(body, "Works</span>") || !strings.Contains(body, "checked ") || !strings.Contains(body, "<b>2</b> of 600 calls today") {
+		t.Fatal("key check not shown")
+	}
+
+	// replacing the key forgets the check of the old one
+	f := baseForm()
+	f.Set("tomtom_key", "another-key-5678")
+	if code, _ := do(t, c, srv, "POST", "/settings", f); code != 200 {
+		t.Fatalf("resave: %d", code)
+	}
+	if runs, _ := st.Runs(context.Background()); len(runs) != 0 {
+		t.Fatalf("old check kept: %v", runs)
+	}
+
+	// a newer failed sample wins over the check; a failed roadworks sweep is named
+	ctx := context.Background()
+	now := time.Now()
+	if err := st.InsertSample(ctx, store.Sample{FetchedAt: now.Add(time.Minute), DepartureAt: now, LocalDate: "2026-12-07", Slot: "05:00",
+		Kind: "observed", Provider: "tomtom", Error: "HTTP 429: slow down"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetRun(ctx, "roadworks", store.Run{At: now, Detail: "couldn't load the list of Autobahns: timeout"}); err != nil {
+		t.Fatal(err)
+	}
+	_, body = do(t, c, srv, "GET", "/settings", nil)
+	if !strings.Contains(body, "Failing</span>") || !strings.Contains(body, "HTTP 429: slow down") || !strings.Contains(body, "Failed ") || !strings.Contains(body, "timeout") {
+		t.Fatal("failures not shown")
+	}
+}

@@ -6,113 +6,148 @@
 </head>
 <body>
 {{template "top" .}}
-  <div class="page-head">
-    <div>
-      <h1>Settings</h1>
-      <p>For the whole app and everyone on it, applied right away. Your own name and API tokens are on <a href="profile">your profile</a>.</p>
-    </div>
+  <div class="page-head page-head--inline">
+    <h1>Settings</h1>
+    <p>For the whole app and everyone on it. Your own name and API tokens are on <a href="profile">your profile</a>.</p>
   </div>
 
   {{if .Saved}}<div class="toast" role="status" data-toast{{if .Notes}} data-sticky{{end}}>{{icon "circle-check"}}<div><b>Saved.</b>{{range .Notes}}{{.}}<br>{{end}}</div><button type="button" class="btn btn--ghost btn--icon btn--sm" data-toast-close aria-label="Dismiss">{{icon "x"}}</button></div>{{end}}
   {{if .Errors}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div><b>Not saved.</b>Fix the fields marked below.{{with index .Errors "form"}}<br>{{.}}{{end}}</div></div>{{end}}
 
-  <div class="settings">
+  {{$st := .Status}}
+  <div class="settings settings--top">
     <nav class="settings__nav" aria-label="Settings sections">
-      <a href="#keys">{{icon "key"}}<span><b>Providers</b><span>Keys, limits and request budget</span></span></a>
-      <a href="#schedule">{{icon "clock"}}<span><b>Sampling</b><span>Step and time zone</span></span></a>
-      <a href="#jobs">{{icon "barrier-block"}}<span><b>Roadworks</b><span>Daily jobs</span></span></a>
-      <a href="#access">{{icon "shield-lock"}}<span><b>Access</b><span>Sign-up, public report, single sign-on</span></span></a>
+      <a href="#overview">{{icon "chart-bar"}}<span><b>Overview</b></span></a>
+      <a href="#keys">{{icon "key"}}<span><b>Providers</b></span>{{if index $st.Attention "keys"}}<i class="tabdot" title="Needs a look"></i>{{end}}</a>
+      <a href="#schedule">{{icon "clock"}}<span><b>Schedule</b></span>{{if index $st.Attention "schedule"}}<i class="tabdot" title="Needs a look"></i>{{end}}</a>
+      <a href="#access">{{icon "shield-lock"}}<span><b>Access</b></span></a>
     </nav>
 
-    <form method="post" action="settings" autocomplete="off" class="settings__body">
-      <section class="card settings__pane" id="keys">
-        <div class="card__head"><div><h2>Providers</h2><p>One key is enough. Check tests it live with one short route. Caps count route queries of all commutes together.</p></div>
+    <div class="settings__body">
+      <div class="settings__pane ov" id="overview">
+        <section class="card">
+          <div class="ov__head"><h2>{{icon "key"}} Providers</h2><a class="ov__edit" href="#keys">Edit {{icon "chevron-right"}}</a></div>
+          <div class="ov__provs">
+          {{range $st.Providers}}
+            <div class="ov__prov">
+              <div class="ov__title"><b>{{.Name}}</b>{{template "pstate" .}}</div>
+              {{if .Set}}
+              <div class="ov__big"><b>{{.Today}}</b> of {{.Cap}} calls today</div>
+              <div class="meter{{if ge .TodayPct 100}} meter--over{{else if ge .TodayPct 80}} meter--warn{{end}}" role="meter" aria-valuemin="0" aria-valuemax="{{.Cap}}" aria-valuenow="{{.Today}}" aria-label="{{.Name}} calls today"><i style="width: {{.TodayPct}}%"></i></div>
+              <p class="help">{{with .Budget}}{{if .Peak}}<span{{if .Over}} class="err"{{end}}>Busiest day {{.Peak}} of {{.Cap}}</span> · {{end}}{{end}}{{.Detail}}</p>
+              {{else}}
+              <p class="help">{{.Detail}}</p>
+              {{end}}
+            </div>
+          {{end}}
+          </div>
+        </section>
+        <div class="ov__pair">
+          <section class="card">
+            <div class="ov__head"><h2>{{icon "clock"}} Schedule</h2><a class="ov__edit" href="#schedule">Edit {{icon "chevron-right"}}</a></div>
+            <dl class="ov__rows">
+              <div><dt>Sampling</dt><dd>{{if $st.Paused}}<span class="badge badge--warning">paused</span>{{else}}every {{.Step}} min{{end}}</dd>
+                <p class="help">{{if $st.Paused}}{{$st.Paused}}{{else}}{{with $st.Next}}<span>Next {{.}}</span> · {{end}}<span>{{$st.Active}} active commute{{if ne $st.Active 1}}s{{end}}</span> · <span>{{.Live.Location}}</span>{{end}}</p></div>
+              <div><dt>Daily forecast</dt><dd>{{.Live.PredictAt}}</dd><p class="help{{if eq $st.Forecast.State "bad"}} err{{end}}">{{$st.Forecast.Detail}}</p></div>
+              <div><dt>Roadworks check</dt><dd>{{.Live.RoadworksAt}}</dd><p class="help{{if eq $st.Roadworks.State "bad"}} err{{end}}">{{$st.Roadworks.Detail}}</p></div>
+            </dl>
+          </section>
+          <section class="card">
+            <div class="ov__head"><h2>{{icon "shield-lock"}} Access</h2><a class="ov__edit" href="#access">Edit {{icon "chevron-right"}}</a></div>
+            <dl class="ov__rows">
+              <div><dt>Open sign-up</dt><dd>{{if .Live.SignUp}}On{{else}}Off{{end}}</dd><p class="help">{{if .Live.SignUp}}Anyone who reaches the app can make an account{{else}}You add people on <a href="users">Users</a>{{end}}</p></div>
+              <div><dt>Public report</dt><dd>{{if .Live.PublicReport}}On{{else}}Off{{end}}</dd><p class="help">{{if .Live.PublicReport}}The first admin's report reads without signing in{{else}}Signing in is needed to read anything{{end}}</p></div>
+              <div><dt>Single sign-on</dt><dd>{{if $st.SSO}}On · {{.Live.OIDCName}}{{else}}Off{{end}}</dd><p class="help">{{if $st.SSO}}Allowed: {{.Live.OIDCAllowed}}{{else}}Password sign-in only{{end}}</p></div>
+            </dl>
+          </section>
+        </div>
+      </div>
+
+    <form method="post" action="settings" autocomplete="off" class="settings__form">
+      <div class="settings__pane stack" id="keys">
+        <div class="pane-intro"><p>One key is enough. Check tests the key live with one short route, which counts as one call. Caps are shared by every commute of everyone on this app.</p>
           <button type="button" class="btn btn--outline btn--sm" data-open-guide="tomtom">{{icon "help-circle"}} How to get a key</button></div>
-        <div class="form-grid">
-          {{template "key" .Google}}
-          <div class="field{{if index .Errors "google_cap"}} field--error{{end}}">
-            <label for="google_cap">Google calls per day, max <span class="src">{{index .Src "GOOGLE_DAILY_CAP"}}</span></label>
-            <input type="number" id="google_cap" name="google_cap" min="0" value="{{.GoogleCap}}" required>
-            {{with index .Errors "google_cap"}}<p class="err">{{.}}</p>{{end}}
-          </div>
-          {{template "key" .TomTom}}
-          <div class="field{{if index .Errors "tomtom_cap"}} field--error{{end}}">
-            <label for="tomtom_cap">TomTom calls per day, max <span class="src">{{index .Src "TOMTOM_DAILY_CAP"}}</span></label>
-            <input type="number" id="tomtom_cap" name="tomtom_cap" min="0" value="{{.TomTomCap}}" required>
-            {{with index .Errors "tomtom_cap"}}<p class="err">{{.}}</p>{{end}}
-          </div>
-        </div>
-        <div class="card__head" id="budget"><div><h3>Projected requests per day</h3><p>All active commutes of everyone on this app together, sampled every {{.Step}} minutes: a live request per departure slot plus the daily forecast. Saved values; save to update.</p></div></div>
-        {{range .Budgets}}
-        <div class="budget">
-          <div class="budget__head"><b>{{.Provider}}</b><span class="{{if .Over}}err{{else}}help{{end}}">{{.Peak}} of {{.Cap}} on the busiest day</span></div>
-          <div class="budget__days">{{$cap := .Cap}}{{range .Days}}<span class="budget__day budget__day--{{.Level}}">
-            <span class="budget__bar" role="meter" aria-valuemin="0" aria-valuemax="{{$cap}}" aria-valuenow="{{.Calls}}" aria-label="{{.Name}}: {{.Calls}} of {{$cap}} requests"><i style="height: {{.Pct}}%"></i></span>
-            <b>{{.Calls}}</b>{{.Name}}</span>{{end}}</div>
-          <p class="help">Each bar is one day's requests against the daily cap (the full height).</p>
-          {{if .Over}}<p class="err">Over the cap: once it is used up, the rest of that day's slots are skipped. Raise the cap, sample less often, narrow a window or ask only one provider for some commutes.</p>{{end}}
-        </div>
-        {{else}}
-        <p class="help">The budget appears once a provider has a key.</p>
+        <div class="provs">
+        {{range $st.Providers}}{{$p := .}}
+          <section class="card prov">
+            <div class="ov__title"><h2>{{.Name}}</h2>{{template "pstate" .}}</div>
+            {{if eq .Key "google"}}{{template "key" $.Google}}{{else}}{{template "key" $.TomTom}}{{end}}
+            <div class="field{{if index $.Errors (print .Key "_cap")}} field--error{{end}}">
+              <label for="{{.Key}}_cap">Daily cap</label>
+              <div class="inline"><input type="number" id="{{.Key}}_cap" name="{{.Key}}_cap" min="0" value="{{if eq .Key "google"}}{{$.GoogleCap}}{{else}}{{$.TomTomCap}}{{end}}" required> calls a day</div>
+              {{with index $.Errors (print .Key "_cap")}}<p class="err">{{.}}</p>{{end}}
+            </div>
+            {{with .Budget}}{{if not .Peak}}
+            <p class="help">No active commute uses {{$p.Name}} right now{{if $p.Today}}; {{$p.Today}} of {{.Cap}} calls used today{{end}}.</p>
+            {{else}}
+            <dl class="prov__use">
+              <dt>Today</dt><dd class="meter{{if ge $p.TodayPct 100}} meter--over{{else if ge $p.TodayPct 80}} meter--warn{{end}}"><i style="width: {{$p.TodayPct}}%"></i></dd><dd><b>{{$p.Today}}</b> of {{.Cap}}</dd>
+              <dt>Busiest day</dt><dd class="meter{{if .Over}} meter--over{{end}}"><i style="width: {{$p.PeakPct}}%"></i></dd><dd class="{{if .Over}}err{{end}}"><b>{{.Peak}}</b> of {{.Cap}}</dd>
+            </dl>
+            <div class="budget__days">{{$cap := .Cap}}{{range .Days}}<span class="budget__day budget__day--{{.Level}}">
+              <span class="budget__bar" role="meter" aria-valuemin="0" aria-valuemax="{{$cap}}" aria-valuenow="{{.Calls}}" aria-label="{{.Name}}: {{.Calls}} of {{$cap}} calls"><i style="height: {{.Pct}}%"></i></span>
+              <b>{{.Calls}}</b>{{.Name}}</span>{{end}}</div>
+            {{if .Over}}<p class="err">Over the cap on the busiest day: the rest of that day's slots are skipped. Raise the cap, sample less often, narrow a window or use one provider for some commutes.</p>{{end}}
+            {{end}}{{end}}
+          </section>
         {{end}}
-      </section>
+        </div>
+        <p class="help">Projected calls: every active commute, one call per {{.Step}}-minute slot plus the daily forecast, from the saved settings.</p>
+      </div>
 
       <section class="card settings__pane" id="schedule">
-        <div class="card__head"><div><h2>Sampling</h2><p>Applies to every commute. Where, when and on which days each trip is sampled is set per commute.</p></div></div>
-        <div class="form-grid">
+        <div class="card__head"><div><h2>Sampling</h2><p>Applies to every commute. Where, when and on which days each trip runs is set per commute.</p></div></div>
+        <div class="form-grid form-grid--3">
           <div class="field{{if index .Errors "step"}} field--error{{end}}">
-            <label for="step">Sample every <span class="src">{{index .Src "COMMUTE_STEP"}}</span></label>
+            <label for="step">Sample every</label>
             <div class="inline"><input type="number" id="step" name="step" min="1" max="120" value="{{.StepMin}}" required> minutes</div>
-            <p class="help">Shorter steps give finer curves but use more requests: see <a href="#budget">Projected requests</a> under Providers.</p>
+            <p class="help">Shorter: finer curves, more calls (see <a href="#keys">Providers</a>).</p>
             {{with index .Errors "step"}}<p class="err">{{.}}</p>{{end}}
           </div>
           <div class="field{{if index .Errors "tz"}} field--error{{end}}">
-            <label for="tz">Time zone <span class="src">{{index .Src "COMMUTE_TZ"}}</span></label>
+            <label for="tz">Time zone</label>
             <input type="text" id="tz" name="tz" value="{{.TZ}}" list="tz-list" autocomplete="off" autocapitalize="none" spellcheck="false" required>
             <datalist id="tz-list"></datalist>
-            <p class="help">An IANA name like Europe/Berlin. Start typing to pick one.</p>
+            <p class="help">An IANA name like Europe/Berlin.</p>
             {{with index .Errors "tz"}}<p class="err">{{.}}</p>{{end}}
           </div>
-        </div>
-      </section>
-
-      <section class="card settings__pane" id="jobs">
-        <div class="card__head"><div><h2>Roadworks and daily jobs</h2><p>Once a day: the provider's predicted curve, and a check of all Autobahns for roadworks along your routes. Which Autobahns your routes use is worked out from the routes themselves.</p></div></div>
-        <div class="form-grid">
           <div class="field{{if index .Errors "predict_at"}} field--error{{end}}">
-            <label for="predict_at">Fetch the day's predicted curve at <span class="src">{{index .Src "COMMUTE_PREDICT_AT"}}</span></label>
+            <label for="predict_at">Daily forecast at</label>
             <input type="time" id="predict_at" name="predict_at" value="{{.PredictAt}}" required>
+            <p class="help">The providers' predicted curve for the day.</p>
             {{with index .Errors "predict_at"}}<p class="err">{{.}}</p>{{end}}
           </div>
+        </div>
+        <div class="card__head card__head--sub"><div><h2>Roadworks</h2><p>Once a day, all Autobahns are checked for roadworks along your routes. Which Autobahns your routes use is worked out from the routes.</p></div></div>
+        <div class="form-grid form-grid--3">
           <div class="field{{if index .Errors "roadworks_at"}} field--error{{end}}">
-            <label for="roadworks_at">Roadworks check at <span class="src">{{index .Src "COMMUTE_ROADWORKS_AT"}}</span></label>
+            <label for="roadworks_at">Check at</label>
             <input type="time" id="roadworks_at" name="roadworks_at" value="{{.RoadworksAt}}" required>
             {{with index .Errors "roadworks_at"}}<p class="err">{{.}}</p>{{end}}
           </div>
           <div class="field{{if index .Errors "radius"}} field--error{{end}}">
-            <label for="radius">Roadworks within <span class="src">{{index .Src "ROADWORKS_RADIUS_M"}}</span></label>
+            <label for="radius">Within</label>
             <div class="inline"><input type="number" id="radius" name="radius" min="1" value="{{.Radius}}" required> metres of the route</div>
             {{with index .Errors "radius"}}<p class="err">{{.}}</p>{{end}}
           </div>
           <div class="field{{if index .Errors "tiles"}} field--error{{end}}">
-            <label for="tiles">Map tiles <span class="src">{{index .Src "MAP_TILES"}}</span></label>
+            <label for="tiles">Map tiles</label>
             <input type="url" id="tiles" name="tiles" value="{{.Tiles}}" spellcheck="false">
-            <p class="help">Background of the roadworks map, loaded by your browser. Empty resets to OpenStreetMap.</p>
+            <p class="help">Map background. Empty resets to OpenStreetMap.</p>
             {{with index .Errors "tiles"}}<p class="err">{{.}}</p>{{end}}
           </div>
         </div>
       </section>
 
       <section class="card settings__pane" id="access">
-        <div class="card__head"><div><h2>Access</h2><p>Who can create an account and what visitors see. Accounts themselves are on the <a href="users">Users</a> page.</p></div></div>
-        <label class="switch"><input type="checkbox" name="signup" value="1"{{if .SignUp}} checked{{end}}><span><b>Open sign-up</b><span class="help">Lets anyone who can reach this app create an account. Off: only you add accounts, on the Users page. People on the single sign-on allow list get an account at their first sign-in either way.</span></span></label>
-        <label class="switch"><input type="checkbox" name="public_report" value="1"{{if .PublicReport}} checked{{end}}><span><b>Public report</b><span class="help">Lets anyone who can reach this app read the report and roadworks of the first admin's commutes without signing in. Addresses stay hidden.</span></span></label>
-        <div class="card__head card__head--sub" id="sso"><div><h2>Single sign-on <span class="badge">optional</span></h2><p>OpenID Connect, e.g. Authelia, Authentik, Keycloak, Pocket ID. Password sign-in keeps working. Each person gets their own account at their first sign-in.</p></div></div>
-        <div class="form-grid">
-          <div class="field wide"><span class="field__label">Redirect URI to register at the provider</span><code>{{.CallbackURL}}</code></div>
+        <div class="card__head"><div><h2>Access</h2><p>Who can create an account and what visitors see. Accounts themselves are on <a href="users">Users</a>.</p></div></div>
+        <label class="switch"><input type="checkbox" name="signup" value="1"{{if .SignUp}} checked{{end}}><span><b>Open sign-up</b><span class="help">Anyone who can reach this app can make an account. Off: you add accounts on Users.</span></span></label>
+        <label class="switch"><input type="checkbox" name="public_report" value="1"{{if .PublicReport}} checked{{end}}><span><b>Public report</b><span class="help">Anyone can read the first admin's report and roadworks without signing in. Addresses stay hidden.</span></span></label>
+        <div class="card__head card__head--sub" id="sso"><div><h2>Single sign-on <span class="badge">optional</span></h2><p>OpenID Connect, e.g. Authelia, Authentik, Keycloak, Pocket ID. Password sign-in keeps working.</p></div></div>
+        <div class="form-grid form-grid--3">
           <div class="field">
-            <label for="oidc_issuer">Issuer URL <span class="src">{{index .Src "OIDC_ISSUER"}}</span></label>
-            <input type="text" id="oidc_issuer" name="oidc_issuer" value="{{.OIDCIssuer}}" placeholder="https://auth.example.com (empty = off)">
+            <label for="oidc_issuer">Issuer URL</label>
+            <input type="text" id="oidc_issuer" name="oidc_issuer" value="{{.OIDCIssuer}}" placeholder="empty = off">
           </div>
           <div class="field">
             <label for="oidc_client_id">Client ID</label>
@@ -123,11 +158,12 @@
             <label for="oidc_name">Button label</label>
             <input type="text" id="oidc_name" name="oidc_name" value="{{.OIDCName}}">
           </div>
-          <div class="field wide">
+          <div class="field">
             <label for="oidc_allowed">Allowed users</label>
             <input type="text" id="oidc_allowed" name="oidc_allowed" value="{{.OIDCAllowed}}" placeholder="me@example.com, admins">
-            <p class="help">Comma-separated emails, user names or group names. Anyone else is turned away.</p>
+            <p class="help">Emails, user names or groups. They get an account at first sign-in, even with sign-up off.</p>
           </div>
+          <div class="field"><span class="field__label">Redirect URI for the provider</span><code class="clip" title="{{.CallbackURL}}">{{.CallbackURL}}</code></div>
           {{with index .Errors "oidc"}}<p class="err wide">{{.}}</p>{{end}}
         </div>
       </section>
@@ -137,6 +173,7 @@
         <button type="submit" class="btn btn--primary">{{icon "check"}} Save settings</button>
       </div>
     </form>
+    </div>
   </div>
 {{template "keyguide"}}
 {{template "bottom" .}}
@@ -211,11 +248,13 @@
 </body>
 </html>
 
+{{define "pstate"}}<span class="badge{{if eq .State "ok"}} badge--success{{else if eq .State "bad"}} badge--danger{{else if eq .State "warn"}} badge--warning{{end}}" title="{{.Detail}}">{{if eq .State "ok"}}{{icon "circle-check"}}{{else if or (eq .State "bad") (eq .State "warn")}}{{icon "alert-triangle"}}{{end}}{{.Label}}</span>{{end}}
+
 {{define "key"}}
 <div class="field"{{with .Provider}} data-keycheck data-provider="{{.}}"{{end}}{{if .Set}} data-saved="1"{{end}}>
-  <label for="{{.Name}}">{{icon "key"}} {{.Title}} {{if .Set}}<span class="badge badge--success">set {{.Hint}} · {{.Source}}</span>{{else}}<span class="badge">not set</span>{{end}}</label>
+  <label for="{{.Name}}">{{icon "key"}} {{.Title}} {{if .Set}}<span class="badge badge--success">saved {{.Hint}}</span>{{else}}<span class="badge">not set</span>{{end}}</label>
   <div class="inline inline--grow">
-    <input type="password" id="{{.Name}}" name="{{.Name}}"{{if .Provider}} data-key{{end}} spellcheck="false" autocapitalize="none" placeholder="{{if .Set}}leave blank to keep the current key{{else}}Paste your key{{end}}" autocomplete="new-password">
+    <input type="password" id="{{.Name}}" name="{{.Name}}"{{if .Provider}} data-key{{end}} spellcheck="false" autocapitalize="none" placeholder="{{if .Set}}Paste a new one to replace it{{else}}Paste your key{{end}}" autocomplete="new-password">
     {{if and .Set (eq .Source "saved")}}<label class="btn btn--outline keyremove" data-keyremove title="Remove the saved key when you save"><input type="checkbox" name="{{.Name}}_clear" value="1"><span class="keyremove__on">{{icon "trash"}}</span><span class="keyremove__off">{{icon "arrow-back-up"}}</span><span class="sr-only">Remove saved key</span></label>{{end}}
     {{if .Provider}}<button type="button" class="btn btn--outline" data-check title="{{if .Set}}Checks the pasted key, or the saved one when the box is empty{{else}}Checks the pasted key{{end}}">Check</button>{{end}}
   </div>
