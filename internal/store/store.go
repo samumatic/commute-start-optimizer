@@ -128,6 +128,14 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expiry);
 
+-- the last outcome of each background job and key check, for the Settings overview
+CREATE TABLE IF NOT EXISTS runs (
+	name   TEXT PRIMARY KEY, -- roadworks | check:google | check:tomtom
+	at     TEXT    NOT NULL, -- UTC RFC3339
+	ok     INTEGER NOT NULL,
+	detail TEXT    NOT NULL
+);
+
 -- read-only API tokens; only the SHA-256 of a token is kept
 CREATE TABLE IF NOT EXISTS api_tokens (
 	id         INTEGER PRIMARY KEY,

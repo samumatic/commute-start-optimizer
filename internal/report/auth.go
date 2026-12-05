@@ -281,7 +281,7 @@ func (s *Server) registerPost(w http.ResponseWriter, r *http.Request) {
 }
 
 // browserTZ makes the time zone the browser reported at sign-up the app's zone, unless one is saved.
-// A missing or unknown zone leaves the default (UTC); it can be changed in Settings → Sampling.
+// A missing or unknown zone leaves the default (UTC); it can be changed in Settings → Schedule.
 func (s *Server) browserTZ(r *http.Request) {
 	tz := strings.TrimSpace(r.PostFormValue("tz"))
 	if tz == "" || len(tz) > 64 {

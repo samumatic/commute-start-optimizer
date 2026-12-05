@@ -249,13 +249,20 @@ func friendly(prov, part string, err error) string {
 // keyCheckHandler checks a pasted key, or the saved one when the box is empty.
 func (s *Server) keyCheckHandler(w http.ResponseWriter, r *http.Request) {
 	prov, key := r.PostFormValue("provider"), strings.TrimSpace(r.PostFormValue("key"))
+	cfg := s.Live.Get()
+	saved := map[string]string{"google": cfg.GoogleKey, "tomtom": cfg.TomTomKey}[prov]
 	if key == "" {
-		cfg := s.Live.Get()
-		key = map[string]string{"google": cfg.GoogleKey, "tomtom": cfg.TomTomKey}[prov]
+		key = saved
 	}
 	if key == "" {
 		writeJSON(w, http.StatusOK, keyCheck{Summary: "Paste a key first."})
 		return
 	}
-	writeJSON(w, http.StatusOK, s.checkKey(r.Context(), prov, key))
+	res := s.checkKey(r.Context(), prov, key)
+	if key == saved { // the Settings overview shows the last check of the key in use
+		if err := s.Store.SetRun(r.Context(), "check:"+prov, store.Run{At: time.Now(), OK: res.OK, Detail: res.Summary}); err != nil {
+			slog.Error("record key check", "err", err)
+		}
+	}
+	writeJSON(w, http.StatusOK, res)
 }

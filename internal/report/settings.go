@@ -33,7 +33,6 @@ type settingsView struct {
 	Saved       bool
 	Notes       []string
 	Errors      map[string]string
-	Src         map[string]string
 	Google      keyView
 	TomTom      keyView
 	StepMin     int
@@ -56,6 +55,8 @@ type settingsView struct {
 
 	Budgets []budgetView // projected requests per provider and weekday, all commutes together
 	Step    int          // the saved sampling step, minutes, for the budget's note
+	Status  settingsStatus
+	Live    *config.Config // the settings in use, which the overview describes
 }
 
 type tokenRow struct {
@@ -67,21 +68,18 @@ type tokenRow struct {
 // view renders effective raw values (saved over env over default).
 func view(saved map[string]string) *settingsView {
 	get := func(k string) string { return config.Value(k, saved) }
-	v := &settingsView{Errors: map[string]string{}, Src: map[string]string{}}
-	for _, f := range config.Editable {
-		v.Src[f.Key] = config.Source(f.Key, saved)
-	}
+	v := &settingsView{Errors: map[string]string{}}
 	key := func(name, title, k, help string) keyView {
-		kv := keyView{Name: name, Title: title, Source: v.Src[k], Help: help}
+		kv := keyView{Name: name, Title: title, Source: config.Source(k, saved), Help: help}
 		if val := get(k); val != "" {
 			kv.Set = true
 			kv.Hint = "…" + val[max(0, len(val)-4):]
 		}
 		return kv
 	}
-	v.Google = key("google_key", "Google Maps API key", "GOOGLE_MAPS_API_KEY", "Routes API for travel times. Address search also needs the Geocoding API enabled on this key.")
+	v.Google = key("google_key", "API key", "GOOGLE_MAPS_API_KEY", "Needs the Routes API; address search also the Geocoding API.")
 	v.Google.Provider = "google"
-	v.TomTom = key("tomtom_key", "TomTom API key", "TOMTOM_API_KEY", "Routing + Search API (address search uses TomTom first when set).")
+	v.TomTom = key("tomtom_key", "API key", "TOMTOM_API_KEY", "Needs the Routing and Search APIs. Address search tries TomTom first.")
 	v.TomTom.Provider = "tomtom"
 	if d, err := time.ParseDuration(get("COMMUTE_STEP")); err == nil {
 		v.StepMin = int(d / time.Minute)
@@ -112,11 +110,13 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, code int
 	v.CallbackURL = CallbackURL(r)
 	cfg := s.Live.Get()
 	v.Step = int(cfg.Step / time.Minute)
-	if all, err := s.Store.Commutes(r.Context()); err == nil { // the caps are shared by everyone's commutes
-		v.Budgets = budgets(cfg, all)
-	} else {
+	all, err := s.Store.Commutes(r.Context()) // the caps are shared by everyone's commutes
+	if err != nil {
 		slog.Error("budget", "err", err)
 	}
+	v.Budgets = budgets(cfg, all)
+	v.Status = s.settingsOverview(r.Context(), cfg, all, v.Budgets, s.now())
+	v.Live = cfg
 	render(w, settingsPage, code, v)
 }
 
@@ -226,6 +226,14 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 		slog.Error("save settings", "err", err)
 		http.Error(w, "saving failed", http.StatusInternalServerError)
 		return
+	}
+	prev := s.Live.Get()
+	for prov, keys := range map[string][2]string{"google": {prev.GoogleKey, cfg.GoogleKey}, "tomtom": {prev.TomTomKey, cfg.TomTomKey}} {
+		if keys[0] != keys[1] { // the last check was of the old key
+			if err := s.Store.DeleteRun(ctx, "check:"+prov); err != nil {
+				slog.Error("forget key check", "err", err)
+			}
+		}
 	}
 	s.Live.Set(cfg)
 	slog.Info("settings saved via web UI")

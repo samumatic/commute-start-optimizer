@@ -5,6 +5,7 @@ package collector
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"sync"
@@ -292,6 +293,7 @@ func (c *Collector) SweepRoadworks(ctx context.Context) {
 	byCommute, err := c.Store.CommuteRoutes(ctx, c.Now().Add(-14*24*time.Hour))
 	if err != nil {
 		c.Log.Error("roadworks: load commute routes", "err", err)
+		c.ran(ctx, "roadworks", false, "couldn't read the routes: "+err.Error())
 		return
 	}
 	commuteRoutes := map[int64][][]geo.Point{}
@@ -305,6 +307,7 @@ func (c *Collector) SweepRoadworks(ctx context.Context) {
 	polys, err := c.Store.RecentPolylines(ctx, c.Now().Add(-14*24*time.Hour))
 	if err != nil {
 		c.Log.Error("roadworks: load routes", "err", err)
+		c.ran(ctx, "roadworks", false, "couldn't read the routes: "+err.Error())
 		return
 	}
 	var routes [][]geo.Point
@@ -315,15 +318,18 @@ func (c *Collector) SweepRoadworks(ctx context.Context) {
 	}
 	if len(routes) == 0 {
 		c.Log.Info("roadworks: no route known yet, skipping")
+		c.ran(ctx, "roadworks", true, "skipped: no route sampled yet")
 		return
 	}
 	roads, err := c.Roadworks.Roads(ctx)
 	if err != nil {
 		c.Log.Error("roadworks", "err", err)
+		c.ran(ctx, "roadworks", false, "couldn't load the list of Autobahns: "+err.Error())
 		return
 	}
 	// Every Autobahn is checked, a few at a time; only roadworks near a route are kept.
 	fetched := make([][]roadworks.Item, len(roads))
+	errs := make([]bool, len(roads))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
 	for i, road := range roads {
@@ -335,12 +341,19 @@ func (c *Collector) SweepRoadworks(ctx context.Context) {
 			items, err := c.Roadworks.Fetch(ctx, road)
 			if err != nil {
 				c.Log.Warn("roadworks fetch", "road", road, "err", err)
+				errs[i] = true
 				return
 			}
 			fetched[i] = items
 		}()
 	}
 	wg.Wait()
+	failed := 0
+	for _, e := range errs {
+		if e {
+			failed++
+		}
+	}
 	kept, matched, onRoads := 0, 0, map[string]bool{}
 	for _, items := range fetched {
 		for _, it := range items {
@@ -380,6 +393,18 @@ func (c *Collector) SweepRoadworks(ctx context.Context) {
 		}
 	}
 	c.Log.Info("roadworks sweep done", "roads_checked", len(roads), "near_route", kept, "on_route", matched, "on_roads", len(onRoads))
+	detail := fmt.Sprintf("%d on commute routes", matched)
+	if failed > 0 {
+		detail += fmt.Sprintf(", %d of %d Autobahns didn't answer", failed, len(roads))
+	}
+	c.ran(ctx, "roadworks", failed < len(roads), detail)
+}
+
+// ran records a job's outcome for the Settings overview.
+func (c *Collector) ran(ctx context.Context, name string, ok bool, detail string) {
+	if err := c.Store.SetRun(ctx, name, store.Run{At: c.Now(), OK: ok, Detail: detail}); err != nil {
+		c.Log.Error("record run", "job", name, "err", err)
+	}
 }
 
 var errNoCommute = errors.New("no active commute set up")

@@ -300,4 +300,9 @@ func TestSweepChecksAllAutobahns(t *testing.T) {
 			t.Errorf("%s not asked", p)
 		}
 	}
+	// the Settings overview reads the outcome
+	runs, err := st.Runs(ctx)
+	if r := runs["roadworks"]; err != nil || !r.OK || r.Detail != "1 on commute routes, 1 of 3 Autobahns didn't answer" || !r.At.Equal(now) {
+		t.Fatalf("run: %+v %v", r, err)
+	}
 }

@@ -80,7 +80,7 @@ func TestCommuteFlow(t *testing.T) {
 	if code != 200 || !strings.Contains(body, "Added To work.") || !strings.Contains(body, "commute?reverse=1") || !strings.Contains(body, "matched Resolved Some Street 2, Town") {
 		t.Fatalf("after add: %d", code)
 	}
-	if _, body := do(t, c, srv, "GET", "/settings", nil); !strings.Contains(body, "tomtom</b>") || !strings.Contains(body, "18 of 600 on the busiest day") {
+	if _, body := do(t, c, srv, "GET", "/settings", nil); !strings.Contains(body, "<h2>TomTom</h2>") || !strings.Contains(body, "Busiest day 18 of 600") {
 		t.Fatal("budget missing from settings: 9 slots at 15 min, live + forecast")
 	}
 
