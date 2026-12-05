@@ -11,76 +11,65 @@
   <div class="page-head" data-autorefresh>
     <div>
       <h1>Roadworks</h1>
-      <p>Autobahn roadworks on your routes, in your driving direction: when they run, and how much they slow you down. Checked daily at {{.CheckAt}}.</p>
+      <p class="page-head__meta">Autobahn roadworks in your driving direction, checked daily at {{.CheckAt}}</p>
     </div>
     {{with .Chips}}<nav class="seg seg--scroll" aria-label="Route">{{range .}}<a href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
   </div>
 
   {{if or .OnRoute .Planned .Nearby}}
   <div class="rw-split" id="rw-split">
-    <section class="card rw-mapcard" aria-label="Map">
-      <div class="rw-toolbar">
-        <div class="rw-toolbar__acts">
-          <button type="button" class="btn btn--outline btn--sm" id="rw-fit" title="Show all routes">{{icon "maximize"}} Fit</button>
-          <select id="rw-route" class="select--sm" aria-label="Route to play" hidden></select>
-          <button type="button" class="btn btn--outline btn--sm" id="rw-play" title="Drive the route, 20 times faster than real time"><i class="rw-play__on">{{icon "player-play"}}</i><i class="rw-play__off">{{icon "player-pause"}}</i> <span id="rw-play-text">Play</span></button>
-          <details class="menu more rw-style">
-            <summary class="btn btn--outline btn--sm btn--icon" aria-label="Map style" title="Map style">{{icon "stack-2"}}</summary>
-            <div class="menu__body menu__body--list" role="radiogroup" aria-label="Map style">
-              <label><input type="radio" name="rw-style" value="standard"> Standard</label>
-              <label><input type="radio" name="rw-style" value="muted"> Muted</label>
-              <label><input type="radio" name="rw-style" value="dark"> Dark</label>
-              <label><input type="radio" name="rw-style" value="satellite"> Satellite</label>
-            </div>
-          </details>
+    <section class="card rw-side" aria-label="Roadworks along your drive">
+      {{if .Timelines}}<div class="rw-side__head">
+        {{if gt (len .Timelines) 1}}<div class="seg seg--sm seg--scroll rw-dirs" role="tablist" aria-label="Drive" hidden>{{range $i, $t := .Timelines}}<button type="button" role="tab" data-tl="{{$i}}" aria-selected="{{if eq $i 0}}true{{else}}false{{end}}">{{.Name}}</button>{{end}}</div>
+        {{else}}<b>{{(index .Timelines 0).Name}}</b>{{end}}
+        <button type="button" class="btn btn--outline btn--sm" id="rw-play" title="Drive the route, 20 times faster than real time" hidden><i class="rw-play__on">{{icon "player-play"}}</i><i class="rw-play__off">{{icon "player-pause"}}</i> <span id="rw-play-text">Play drive</span></button>
+      </div>{{end}}
+      <div class="rw-scroll" id="rw-scroll">
+        {{range $i, $t := .Timelines}}
+        <div class="rw-tl" data-tl="{{$i}}" data-route="{{.Name}}" role="tabpanel">
+          <h2 class="rw-tl__name">{{.Name}}</h2>
+          <p class="rw-tl__sum"><b>{{len .Stops}}</b> {{if eq (len .Stops) 1}}roadwork{{else}}roadworks{{end}}{{with .Km}} over {{.}}{{end}}{{with .Avg}}<span class="rw-tl__dot">·</span>usually <b>{{.}}</b> a trip{{end}}</p>
+          <div class="rw-tl__track">
+            <ol class="rw-tl__line">
+              <li class="rw-tl__end"><span class="rw-tl__pin"></span><span class="rw-tl__place"><b>{{.From}}</b><small data-clock>{{with .Drive}}{{.}} usual drive{{else}}Start{{end}}</small></span></li>
+              {{range .Stops}}{{template "rw-stop" .}}{{else}}<li class="rw-tl__clear"><span>No roadworks on this drive</span></li>{{end}}
+              <li class="rw-tl__end"><span class="rw-tl__pin rw-tl__pin--end"></span><span class="rw-tl__place"><b>{{.To}}</b><small>Destination</small></span></li>
+            </ol>
+            <span class="rw-tl__done" aria-hidden="true"></span><span class="rw-tl__car" aria-hidden="true"></span>
+          </div>
         </div>
+        {{end}}
+        {{if .Nearby}}<details class="rw-nearby">
+          <summary>{{len .Nearby}} nearby, not on your route {{icon "chevron-down"}}</summary>
+          <p class="help">Within {{.Radius}} m: other carriageway, ramps, crossing roads.</p>
+          <ul class="rw-list">{{range .Nearby}}{{template "rw" .}}{{end}}</ul>
+        </details>{{end}}
+        <p class="help rw-source">Source: Autobahn GmbH open data; delays from TomTom trips over the last {{.DelayDays}} days.</p>
       </div>
-      <div class="rw-mapwrap">
-        <div class="rw-map" id="rw-map" data-tiles="{{.Tiles}}" role="region" aria-label="Map of routes and roadworks"></div>
-        <div class="rw-now" id="rw-now" role="status" aria-live="polite" hidden></div>
-      </div>
-      <div class="rw-mapfoot">
-        <ul class="rw-legend">
-          <li><i class="rw-key rw-key--route"></i>Route</li>
-          <li><i class="rw-key rw-key--danger"></i>+3 min or more</li>
-          <li><i class="rw-key rw-key--warning"></i>+½ to 3 min</li>
-          <li><i class="rw-key rw-key--ok"></i>under ½ min</li>
-          <li><i class="rw-key rw-key--unknown"></i>not measured yet</li>
-          <li><i class="rw-key rw-key--planned"></i>Planned</li>
-        </ul>
-        <span class="rw-clock" id="rw-clock"></span>
-      </div>
-      <script type="application/json" id="rw-data">{{.Map}}</script>
     </section>
 
-    <section class="card rw-side" aria-label="Roadworks list">
-      <dl class="rw-kpis">
-        <div><dt>On your routes</dt><dd>{{len .OnRoute}}</dd></div>
-        <div><dt>Planned</dt><dd>{{len .Planned}}</dd></div>
-        <div title="{{range $i, $s := .Summaries}}{{if $i}} · {{end}}{{$s.Commute}} {{$s.Avg}}{{end}}"><dt>Added per trip</dt><dd>{{if .Summaries}}{{(index .Summaries 0).Avg}}{{else}}<span class="subtle">–</span>{{end}}</dd></div>
-        <div{{with .Ending}} title="{{.Road}} · {{.Section}}"{{end}}><dt>Ends next</dt><dd>{{with .Ending}}{{.EndShort}}{{else}}<span class="subtle">–</span>{{end}}</dd></div>
-      </dl>
-      <div class="rw-side__head">
-        <span><b id="rw-count">{{len .OnRoute}}</b> <span class="help" id="rw-count-label">on the map</span></span>
-        <label class="switch switch--sm" id="rw-inview-wrap"><input type="checkbox" id="rw-inview" checked><span>Only what the map shows</span></label>
+    <section class="card rw-mapcard" aria-label="Map">
+      <div class="rw-map" id="rw-map" data-tiles="{{.Tiles}}" role="region" aria-label="Map of routes and roadworks"></div>
+      <div class="rw-over rw-over--tr">
+        <button type="button" class="btn btn--outline btn--sm btn--icon" id="rw-fit" title="Show all routes" aria-label="Show all routes">{{icon "maximize"}}</button>
+        <details class="menu more rw-style">
+          <summary class="btn btn--outline btn--sm btn--icon" aria-label="Map style" title="Map style">{{icon "stack-2"}}</summary>
+          <div class="menu__body menu__body--list" role="radiogroup" aria-label="Map style">
+            <label><input type="radio" name="rw-style" value="standard"> Standard</label>
+            <label><input type="radio" name="rw-style" value="muted"> Muted</label>
+            <label><input type="radio" name="rw-style" value="dark"> Dark</label>
+            <label><input type="radio" name="rw-style" value="satellite"> Satellite</label>
+          </div>
+        </details>
       </div>
-      <div class="rw-scroll" id="rw-scroll">
-        {{if .OnRoute}}<div class="rw-group" data-group>
-          <h3>On your routes <span class="help">by delay, last {{.DelayDays}} days</span></h3>
-          <ul class="rw-list">{{range .OnRoute}}{{template "rw" .}}{{end}}</ul>
-        </div>{{end}}
-        {{if .Planned}}<div class="rw-group rw-group--planned" data-group>
-          <h3>Planned <span class="help">announced, not started</span></h3>
-          <ul class="rw-list">{{range .Planned}}{{template "rw" .}}{{end}}</ul>
-        </div>{{end}}
-        {{if .Nearby}}<div class="rw-group" data-group>
-          <h3>Nearby, not on your route <span class="help">within {{.Radius}} m: other carriageway, ramps, crossing roads</span></h3>
-          <ul class="rw-list">{{range .Nearby}}{{template "rw" .}}{{end}}</ul>
-        </div>{{end}}
-        <div class="empty" id="rw-none" hidden><span class="empty__icon">{{icon "map-pin"}}</span><b>Nothing in this part of the map</b>
-          <button type="button" class="btn btn--outline btn--sm" data-fit>{{icon "maximize"}} Show all routes</button></div>
-        <p class="help rw-source">Source: Autobahn GmbH open data; delays from TomTom trips.</p>
-      </div>
+      <ul class="rw-legend rw-over rw-over--bl" aria-label="Legend">
+        <li><i class="rw-key rw-key--danger"></i>3+ min</li>
+        <li><i class="rw-key rw-key--warning"></i>½–3 min</li>
+        <li><i class="rw-key rw-key--ok"></i>&lt; ½ min</li>
+        <li class="rw-legend__opt"><i class="rw-key rw-key--unknown"></i>no trips yet</li>
+        <li class="rw-legend__opt"><i class="rw-key rw-key--planned"></i>planned</li>
+      </ul>
+      <script type="application/json" id="rw-data">{{.Map}}</script>
     </section>
   </div>
 
@@ -101,21 +90,42 @@
   const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
   const split = document.getElementById('rw-split');
+  const scroller = document.getElementById('rw-scroll');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const items = {};
-  document.querySelectorAll('.rw-list > li[data-id]').forEach(li => { items[li.dataset.id] = li; });
-  let map, base, fitAll, layers = {};
+  const phone = matchMedia('(max-width: 900px)');
+  const tls = [...document.querySelectorAll('.rw-tl')];
+  let map, base, fitAll, layers = {}, routeLines = {};
+  let drive = null, stopDrive = () => {}; // the playback, while one runs
 
   // On wide screens the split fills the window below its top: map and list scroll on their own,
   // the page does not.
   const size = () => {
-    const wide = matchMedia('(min-width: 901px)').matches;
-    split.style.height = wide ? Math.max(420, innerHeight - split.getBoundingClientRect().top - window.scrollY - 24) + 'px' : '';
+    split.style.height = phone.matches ? '' : Math.max(420, innerHeight - split.getBoundingClientRect().top - window.scrollY - 24) + 'px';
     if (map) map.invalidateSize();
   };
 
+  // One drive shown at a time, picked in the tabs; without JavaScript all of them show, one below the other.
+  const tabs = [...document.querySelectorAll('.rw-dirs [data-tl]')];
+  let cur = 0;
+  try { const saved = +sessionStorage.getItem('rw-tl'); if (tls[saved]) cur = saved; } catch {}
+  function pick(i) {
+    if (i === cur && split.classList.contains('is-tabbed')) return;
+    if (drive) stopDrive();
+    cur = i;
+    tls.forEach((t, k) => { t.hidden = k !== i; });
+    tabs.forEach((b, k) => b.setAttribute('aria-selected', k === i));
+    try { sessionStorage.setItem('rw-tl', i); } catch {}
+    split.classList.add('is-tabbed');
+    paintRoutes();
+  }
+  if (tabs.length) {
+    tabs[0].parentElement.hidden = false;
+    tabs.forEach((b, k) => b.addEventListener('click', () => pick(k)));
+  }
+  if (tls.length) pick(cur);
+
   // Map styles, none needing a key. Muted and Dark are the standard tiles, filtered.
-  const osm = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+  const osm = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
   const styles = {
     standard: { url: el.dataset.tiles, attribution: osm },
     muted: { url: el.dataset.tiles, attribution: osm },
@@ -146,12 +156,24 @@
   const styleOf = w => w.near ? { color: css('--color-fg-subtle'), weight: 3, opacity: .6 }
     : { color: color(w), weight: 8, opacity: .95, dashArray: w.status === 'planned' ? '6 6' : null, lineCap: 'butt' };
 
-  // Open a list entry and bring it into view inside the list.
+  // The shown drive's route stands out; the others stay faint.
+  function paintRoutes() {
+    const name = tls[cur] && tls[cur].dataset.route;
+    for (const [n, pl] of Object.entries(routeLines)) pl.setStyle({ opacity: !name || n === name ? .55 : .18 });
+  }
+
+  // The list rows of a roadwork: one per drive it lies on, or its row among the nearby ones.
+  const rows = id => [...document.querySelectorAll('[data-id="' + CSS.escape(id) + '"]')];
+  // Open a roadwork's row and bring it into view, switching to a drive that has it if the shown one doesn't.
   function reveal(id) {
-    const li = items[id];
+    const all = rows(id);
+    let li = all.find(r => !r.closest('[hidden]'));
+    if (!li && all.length) {
+      const tl = all[0].closest('.rw-tl');
+      if (tl) pick(+tl.dataset.tl); else { const n = all[0].closest('details'); if (n) n.open = true; }
+      li = all[0];
+    }
     if (!li) return;
-    li.hidden = false;
-    li.closest('[data-group]').hidden = false;
     const d = li.querySelector('details');
     if (d) d.open = true;
     li.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'nearest' });
@@ -159,34 +181,16 @@
     setTimeout(() => li.classList.remove('is-flash'), 1200);
   }
 
-  // The list follows the map: only what the map shows, unless switched off.
-  const onlyInView = document.getElementById('rw-inview');
-  let drive = null; // the playback's own list while a drive plays; the list then ignores the map
-  function sync() {
-    if (!map || drive) return;
-    const b = map.getBounds();
-    let n = 0;
-    for (const [id, li] of Object.entries(items)) {
-      const layer = layers[id];
-      const inView = !layer || (layer.getBounds ? b.intersects(layer.getBounds()) : b.contains(layer.getLatLng()));
-      li.hidden = onlyInView.checked && !inView;
-      if (!li.hidden) n++;
-    }
-    document.querySelectorAll('[data-group]').forEach(g => { g.hidden = !g.querySelector('.rw-list > li:not([hidden])'); });
-    document.getElementById('rw-count').textContent = n;
-    document.getElementById('rw-count-label').textContent = (n === 1 ? 'roadwork' : 'roadworks') + (onlyInView.checked ? ' on the map' : '');
-    document.getElementById('rw-none').hidden = n > 0;
-  }
-  onlyInView.addEventListener('change', sync);
-
   function init() {
     if (map || !window.L) return;
-    map = L.map(el, { zoomSnap: 0.25 });
+    map = L.map(el, { zoomSnap: 0.25, zoomControl: false });
+    map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
     setStyle(style);
     const bounds = L.latLngBounds([]);
     for (const r of data.routes) {
       const pl = L.polyline(r.line, { color: css('--color-info-solid') || '#3e63dd', weight: 5, opacity: .5 }).addTo(map);
       pl.bindTooltip(esc(r.name), { sticky: true });
+      routeLines[r.name] = pl;
       bounds.extend(pl.getBounds());
     }
     for (const w of data.works) {
@@ -197,16 +201,14 @@
       layer.addTo(map);
       if (!w.near) bounds.extend(layer.getBounds ? layer.getBounds() : layer.getLatLng());
       layers[w.id] = layer;
-      const li = items[w.id];
-      if (li) {
+      for (const li of rows(w.id)) {
         li.addEventListener('mouseenter', () => { layer.setStyle({ weight: s.weight + 5 }); if (layer.bringToFront) layer.bringToFront(); });
         li.addEventListener('mouseleave', () => layer.setStyle({ weight: s.weight }));
       }
     }
-    fitAll = () => bounds.isValid() ? map.fitBounds(bounds, { padding: [24, 24] }) : map.setView([51.2, 10.4], 6);
+    fitAll = () => bounds.isValid() ? map.fitBounds(bounds, { padding: [32, 32] }) : map.setView([51.2, 10.4], 6);
     fitAll();
-    map.on('moveend', sync);
-    sync();
+    paintRoutes();
     setupPlay();
   }
   size();
@@ -215,7 +217,6 @@
 
   document.getElementById('rw-fit').addEventListener('click', () => fitAll && fitAll());
   document.addEventListener('click', e => {
-    if (e.target.closest('[data-fit]') && fitAll) { fitAll(); return; }
     const b = e.target.closest('[data-focus]');
     if (!b || !map) return;
     const layer = layers[b.dataset.focus];
@@ -227,198 +228,145 @@
     layer.openPopup();
   });
 
-  // Playback: a car drives the route 20 times faster than real time, at the route's average drive time.
+  // Playback: a car drives the shown drive's route 20 times faster than real time, at its usual drive
+  // time. The timeline never changes order: a marker slides down its line, what's behind fades, and
+  // the next roadwork's km turns into the distance to it, in coarse steps.
   const SPEED = 20;
   function setupPlay() {
     const btn = document.getElementById('rw-play');
+    if (!btn) return;
     const text = document.getElementById('rw-play-text');
-    const pick = document.getElementById('rw-route');
-    const clock = document.getElementById('rw-clock');
-    const routes = data.routes.filter(r => r.line.length > 1);
-    if (!routes.length) { btn.hidden = true; return; }
-    if (routes.length > 1) {
-      pick.hidden = false;
-      routes.forEach((r, i) => pick.add(new Option(r.name, i)));
-    }
     const rad = x => x * Math.PI / 180;
     const dist = (a, b) => {
       const h = Math.sin(rad(b[0] - a[0]) / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(rad(b[1] - a[1]) / 2) ** 2;
       return 2 * 6371e3 * Math.asin(Math.sqrt(h));
     };
     const min = s => Math.floor(s / 60) + ' min';
-    let car, frame, run = null, playing = false;
+    const routeOf = () => tls[cur] && data.routes.find(r => r.name === tls[cur].dataset.route && r.line.length > 1);
+    const sync = () => { btn.hidden = !routeOf(); };
+    tabs.forEach(b => b.addEventListener('click', sync));
+    sync();
+    let car, frame, playing = false;
     function pause() {
       playing = false;
       cancelAnimationFrame(frame);
-      text.textContent = run ? 'Resume' : 'Replay';
+      text.textContent = drive ? 'Resume' : 'Play drive';
       btn.classList.remove('is-playing');
     }
-    function reset() {
-      pause();
-      endDrive();
-      if (car) car.remove();
-      car = null; run = null;
-      text.textContent = 'Play';
-      clock.textContent = '';
-    }
-
-    // While a drive plays, the list holds only the roadworks on that route, in the order the car
-    // meets them, and stops following the map: nothing reflows or jumps. The one ahead is marked in
-    // the list and shown in a small card on the map with its key numbers; Details opens the rest.
-    const card = document.getElementById('rw-now');
-    const scroller = document.getElementById('rw-scroll');
-    function startDrive(r, cum) {
-      endDrive();
-      const at = q => {
-        let best = Infinity, along = 0;
-        for (let i = 0; i < r.line.length; i++) { const d = dist(q, r.line[i]); if (d < best) { best = d; along = cum[i]; } }
-        return [best, along];
-      };
-      const ahead = [];
-      for (const w of data.works) {
-        if (w.near || !(w.on || []).includes(r.name) || !items[w.id]) continue;
-        const [d1, a1] = at(w.line[0]), [d2, a2] = at(w.line[w.line.length - 1]);
-        if (Math.min(d1, d2) > 300) continue;
-        ahead.push({ id: w.id, from: Math.min(a1, a2), to: Math.max(a1, a2) });
-      }
-      ahead.sort((a, b) => a.from - b.from);
-      const group = document.createElement('div');
-      group.className = 'rw-group';
-      group.innerHTML = '<h3>Along this drive <span class="help">in the order you meet them</span></h3><ul class="rw-list"></ul>';
-      const ul = group.querySelector('ul');
-      const back = ahead.map(a => {
-        const li = items[a.id], mark = document.createComment('rw');
-        li.before(mark);
-        ul.append(li);
-        li.hidden = false;
-        li.querySelector('details').open = false;
-        return [li, mark];
-      });
-      scroller.querySelectorAll('[data-group]').forEach(g => { g.hidden = true; });
-      scroller.prepend(group);
-      group.dataset.group = '';
-      scroller.scrollTop = 0;
-      document.getElementById('rw-none').hidden = true;
-      document.getElementById('rw-count').textContent = ahead.length;
-      document.getElementById('rw-count-label').textContent = (ahead.length === 1 ? 'roadwork' : 'roadworks') + ' on this drive';
-      drive = { ahead, back, group, cur: null };
-      split.classList.add('is-driving');
-    }
-    function endDrive() {
-      if (!drive) return;
-      for (const [li, mark] of drive.back) { mark.replaceWith(li); li.classList.remove('is-current', 'is-passed'); }
-      drive.group.remove();
-      drive = null;
-      split.classList.remove('is-driving');
-      card.hidden = true;
-      sync();
-    }
-    function fill(a) {
-      if (!a) {
-        card.innerHTML = '<span class="rw-now__text"><b>No more roadworks on this drive</b><span>Clear road to the end</span></span>';
-        return;
-      }
-      const li = items[a.id];
-      card.innerHTML = '';
-      const road = li.querySelector('summary > .badge');
-      if (road) card.append(road.cloneNode(true));
-      const t = document.createElement('span');
-      t.className = 'rw-now__text';
-      t.innerHTML = '<b></b><span id="rw-now-dist"></span>';
-      t.querySelector('b').textContent = li.querySelector('.rw__title b').textContent;
-      card.append(t);
-      const nums = li.querySelector('.rw__nums');
-      if (nums) card.append(nums.cloneNode(true));
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'btn btn--outline btn--sm';
-      b.textContent = 'Details';
-      b.addEventListener('click', () => { pause(); reveal(a.id); });
-      card.append(b);
-    }
-    // Coarse distance steps, so the card changes calmly: whole km far out, half km near, then "under 1 km",
-    // "just ahead" and "passing now".
+    // Distance to the next roadwork in coarse steps, so the text changes calmly.
     function ahead(m) {
-      if (m <= 50) return 'passing now';
-      if (m < 500) return 'just ahead';
-      if (m < 1000) return 'under 1 km';
+      if (m <= 50) return 'now';
+      if (m < 1000) return '< 1 km';
       if (m < 2000) return 'in ' + (Math.ceil(m / 500) / 2).toFixed(1).replace('.0', '') + ' km';
       return 'in ' + Math.round(m / 1000) + ' km';
     }
-    // Keep the car in the part of the map the card doesn't cover: pan once it nears an edge
-    // or slides under the card, and put it back in the middle of the free area.
+    function start() {
+      const r = routeOf();
+      const tl = tls[cur];
+      const cum = [0];
+      for (let i = 1; i < r.line.length; i++) cum.push(cum[i - 1] + dist(r.line[i - 1], r.line[i]));
+      const total = cum[cum.length - 1];
+      const stops = [...tl.querySelectorAll('.rw-stop[data-from]')].map(li => ({ li, from: +li.dataset.from, to: +li.dataset.to, km: li.querySelector('.rw-stop__km') }));
+      const clock = tl.querySelector('[data-clock]');
+      drive = { r, tl, cum, total, stops, clock, label: clock.textContent, t: 0, secs: r.duration_s || total / (80 / 3.6), next: -2,
+        track: tl.querySelector('.rw-tl__track'), car: tl.querySelector('.rw-tl__car'), done: tl.querySelector('.rw-tl__done') };
+      split.classList.add('is-driving');
+      tl.classList.add('is-driving');
+      if (car) car.remove();
+      car = L.circleMarker(r.line[0], { radius: 8, weight: 3, color: '#fff', fillColor: css('--color-accent-default') || '#3e63dd', fillOpacity: 1 }).addTo(map);
+      map.setView(r.line[0], Math.max(map.getZoom(), 12));
+    }
+    stopDrive = () => {
+      pause();
+      if (!drive) return;
+      for (const s of drive.stops) { s.li.classList.remove('is-passed', 'is-current'); s.km.textContent = s.km.dataset.km || s.km.textContent; }
+      drive.clock.textContent = drive.label;
+      drive.tl.classList.remove('is-driving');
+      split.classList.remove('is-driving');
+      if (car) car.remove();
+      car = null; drive = null;
+      text.textContent = 'Play drive';
+    };
+    // The marker's height on the timeline: at a roadwork's dot while passing it, else between the
+    // dots before and after, by the distance driven.
+    const mid = el => el.offsetTop + el.offsetHeight / 2;
+    const dotY = li => li.offsetTop + Math.min(li.offsetHeight, li.querySelector('summary').offsetHeight) / 2;
+    function place(d) {
+      const { stops, track } = drive;
+      const pins = track.querySelectorAll('.rw-tl__end');
+      let i = stops.findIndex(s => s.to >= d);
+      let y;
+      if (i >= 0 && stops[i].from <= d) y = dotY(stops[i].li);
+      else {
+        const a = i > 0 ? stops[i - 1] : i < 0 && stops.length ? stops[stops.length - 1] : null;
+        const b = i >= 0 ? stops[i] : null;
+        const ya = a ? dotY(a.li) : mid(pins[0]), yb = b ? dotY(b.li) : mid(pins[1]);
+        const da = a ? a.to : 0, db = b ? b.from : drive.total;
+        y = ya + (yb - ya) * Math.max(0, Math.min(1, (d - da) / ((db - da) || 1)));
+      }
+      const top = mid(pins[0]);
+      drive.car.style.transform = 'translateY(' + y + 'px)';
+      drive.done.style.height = Math.max(0, y - top) + 'px';
+      if (i !== drive.next) {
+        drive.next = i;
+        stops.forEach((s, k) => {
+          s.li.classList.toggle('is-passed', i < 0 || k < i);
+          s.li.classList.toggle('is-current', k === i);
+          if (!s.km.dataset.km) s.km.dataset.km = s.km.textContent;
+          if (k !== i) s.km.textContent = s.km.dataset.km;
+        });
+        // keep the next roadwork in view: inside the list on wide screens, below the map on phones
+        if (i >= 0) {
+          const li = stops[i].li;
+          if (phone.matches) { const r = li.getBoundingClientRect(); if (r.bottom > innerHeight || r.top < el.getBoundingClientRect().bottom) li.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'end' }); }
+          else { const r = li.getBoundingClientRect(), s = scroller.getBoundingClientRect(); if (r.top < s.top || r.bottom > s.bottom) scroller.scrollTo({ top: li.offsetTop - scroller.offsetTop - 48, behavior: still ? 'auto' : 'smooth' }); }
+        }
+      }
+      if (i >= 0) { const t = ahead(stops[i].from - d); if (stops[i].km.textContent !== t) stops[i].km.textContent = t; }
+    }
+    // Keep the car well inside the map: pan once it nears an edge, and put it back in the middle.
     let panning = false;
     function keepClear(p) {
       if (panning) return;
-      const s = map.getSize(), pt = map.latLngToContainerPoint(p), m = Math.min(60, s.x * .15, s.y * .15);
-      let free = s.y - m;
-      if (!card.hidden) free = Math.min(free, card.getBoundingClientRect().top - map.getContainer().getBoundingClientRect().top - 24);
-      if (pt.x >= m && pt.x <= s.x - m && pt.y >= m && pt.y <= free) return;
+      const s = map.getSize(), pt = map.latLngToContainerPoint(p), m = Math.min(60, s.x * .2, s.y * .2);
+      if (pt.x >= m && pt.x <= s.x - m && pt.y >= m && pt.y <= s.y - m) return;
       panning = true;
       map.once('moveend', () => { panning = false; });
-      map.panBy([pt.x - s.x / 2, pt.y - Math.max(m, free / 2)], { animate: true, duration: .5 });
-    }
-    function follow(d) {
-      if (!drive) return;
-      let i = drive.ahead.findIndex(a => a.to >= d - 50);
-      const a = i < 0 ? null : drive.ahead[i];
-      if (i !== drive.cur) {
-        drive.cur = i;
-        drive.ahead.forEach((x, k) => {
-          items[x.id].classList.toggle('is-passed', i < 0 || k < i);
-          items[x.id].classList.toggle('is-current', k === i);
-        });
-        const swap = () => { fill(a); card.classList.remove('is-swap'); };
-        if (card.hidden || still) { swap(); card.hidden = false; } else { card.classList.add('is-swap'); setTimeout(swap, 150); }
-        // keep the marked row in view inside the list; on phones the list isn't a scroller, the card is enough
-        if (a && getComputedStyle(scroller).overflowY === 'auto' && scroller.scrollHeight > scroller.clientHeight + 1) {
-          const li = items[a.id];
-          const top = li.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 40;
-          scroller.scrollTo({ top, behavior: still ? 'auto' : 'smooth' });
-        }
-      }
-      const out = document.getElementById('rw-now-dist');
-      if (out && a) {
-        const t = ahead(a.from - d);
-        if (out.textContent !== t) out.textContent = t;
-      }
+      map.panBy([pt.x - s.x / 2, pt.y - s.y / 2], { animate: !still, duration: .5 });
     }
     function play() {
-      const r = routes[+pick.value || 0];
-      if (!run) {
-        const cum = [0];
-        for (let i = 1; i < r.line.length; i++) cum.push(cum[i - 1] + dist(r.line[i - 1], r.line[i]));
-        const total = cum[cum.length - 1];
-        run = { line: r.line, cum, total, secs: r.duration_s || total / (80 / 3.6), t: 0 };
-        startDrive(r, cum);
-        if (car) car.remove();
-        car = L.circleMarker(r.line[0], { radius: 8, weight: 3, color: '#fff', fillColor: css('--color-accent-default') || '#3e63dd', fillOpacity: 1 }).addTo(map);
-        map.setView(r.line[0], Math.max(map.getZoom(), 13));
-      }
+      if (drive && drive.t >= drive.secs) stopDrive();
+      if (!drive) start();
       playing = true;
       text.textContent = 'Pause';
       btn.classList.add('is-playing');
       let last = performance.now();
       const step = now => {
         if (!playing) return;
-        run.t = Math.min(run.secs, run.t + (now - last) / 1000 * SPEED);
+        const dr = drive;
+        dr.t = Math.min(dr.secs, dr.t + (now - last) / 1000 * SPEED);
         last = now;
-        const d = run.t / run.secs * run.total, c = run.cum, line = run.line;
+        const d = dr.t / dr.secs * dr.total, c = dr.cum, line = dr.r.line;
         let i = 1;
         while (i < c.length - 1 && c[i] < d) i++;
         const f = c[i] > c[i - 1] ? Math.min(1, (d - c[i - 1]) / (c[i] - c[i - 1])) : 0;
         const p = [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * f, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * f];
         car.setLatLng(p);
-        follow(d);
+        place(d);
         keepClear(p);
-        clock.textContent = min(run.t) + ' of ' + min(run.secs) + ' driven · ' + SPEED + '× speed';
-        if (run.t >= run.secs) { run = null; pause(); const done = drive; setTimeout(() => { if (drive === done && !playing) { endDrive(); if (fitAll) fitAll(); } }, 2500); return; }
+        const clock = min(dr.t) + ' of ' + min(dr.secs) + ' driven · ' + SPEED + '×';
+        if (dr.clock.textContent !== clock) dr.clock.textContent = clock;
+        if (dr.t >= dr.secs) {
+          pause();
+          text.textContent = 'Replay';
+          setTimeout(() => { if (drive === dr && !playing) { stopDrive(); if (fitAll) fitAll(); } }, 2500);
+          return;
+        }
         frame = requestAnimationFrame(step);
       };
       frame = requestAnimationFrame(step);
     }
     btn.addEventListener('click', () => playing ? pause() : play());
-    pick.addEventListener('change', reset);
   }
 })();
 </script>

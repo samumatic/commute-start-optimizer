@@ -62,3 +62,14 @@ func TestOverlap(t *testing.T) {
 		t.Fatalf("length: got %.0f m", l)
 	}
 }
+
+func TestAlong(t *testing.T) {
+	route := []Point{{Lat: 51.0, Lon: 7.0}, {Lat: 51.01, Lon: 7.0}, {Lat: 51.02, Lon: 7.0}}
+	along, off := Along(Point{Lat: 51.015, Lon: 7.0001}, route)
+	if along < 1650 || along > 1690 || off > 10 {
+		t.Fatalf("along %.0f off %.1f", along, off)
+	}
+	if a, _ := Along(Point{Lat: 50.99, Lon: 7.0}, route); a != 0 {
+		t.Fatalf("before start: %.0f", a)
+	}
+}
