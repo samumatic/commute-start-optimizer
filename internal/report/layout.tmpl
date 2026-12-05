@@ -521,20 +521,23 @@ document.querySelectorAll('.theme-toggle').forEach(function (b) {
 {{end}}
 
 {{define "rw-stop"}}
-<li class="rw-stop" data-id="{{.Identifier}}"{{if .Placed}} data-from="{{.FromM}}" data-to="{{.ToM}}"{{end}}>
+<li class="rw-stop" {{if .Parts}}data-ids="{{.IDs}}"{{else}}data-id="{{.Identifier}}"{{end}}{{if .Placed}} data-from="{{.FromM}}" data-to="{{.ToM}}"{{end}}>
   <span class="rw-stop__km">{{.Km}}</span>
   <span class="rw-stop__dot rw-stop__dot--{{.Sev}}" aria-hidden="true"></span>
   <details class="rw">
     <summary>
       <span class="badge badge--accent">{{.Road}}</span>
-      <span class="rw-stop__t">{{.Section}}{{if .New}} <span class="rw__new">new</span>{{end}}</span>
+      <span class="rw-stop__t">{{.Section}}{{if .IsNew}} <span class="rw__new">new</span>{{end}}</span>
       <span class="rw__nums">
         {{if .Delay.Slowed}}<span class="rw__num rw__num--{{.Delay.Severity}}" title="Added when it slowed a trip: {{.Delay.Slowed}} of {{.Delay.Trips}} trips"><b>{{.Delay.WhenSlowed}}</b><small>on {{.Delay.SlowedPct}}%</small></span>{{else if .Delay.Known}}<span class="rw__num rw__num--success"><b>0&nbsp;min</b><small>no jams</small></span>{{else if eq .Status "planned"}}<span class="rw__num rw__num--quiet"><b>–</b><small>not started</small></span>{{else}}<span class="rw__num rw__num--quiet"><b>–</b><small>no trips yet</small></span>{{end}}
         {{with .TimeVal}}<span class="rw__num"><b>{{.}}</b><small>{{$.TimeLabel}}</small></span>{{else}}<span class="rw__num"></span>{{end}}
       </span>
-      <span class="rw__chev" aria-hidden="true"><span class="rw__more">Details</span>{{icon "chevron-down"}}</span>
+      <span class="rw__chev" aria-hidden="true"><span class="rw__more">{{with .Parts}}{{len .}} parts{{else}}Details{{end}}</span>{{icon "chevron-down"}}</span>
     </summary>
-    {{template "rw-body" .}}
+    {{if .Parts}}<div class="rw__body">
+      <p class="rw__when">{{len .Parts}} roadworks right after each other on the {{.Road}}, shown as one. The time is when the last of them ends.</p>
+      <ul class="rw-list rw-parts">{{range .Parts}}{{template "rw" .View}}{{end}}</ul>
+    </div>{{else}}{{template "rw-body" .}}{{end}}
   </details>
 </li>
 {{end}}

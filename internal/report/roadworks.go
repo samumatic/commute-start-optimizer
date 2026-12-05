@@ -367,13 +367,116 @@ type rwTimeline struct {
 	Drive          string // the usual drive time, "49 min"
 	Avg            string // what roadworks add per trip on average; empty when unmeasured
 	Stops          []rwStop
+	Count          int // roadworks on the drive; a merged stop counts each of its parts
 }
 
 // rwStop is a roadwork on a timeline: where along the route it starts and ends, in metres.
 type rwStop struct {
 	rwView
 	FromM, ToM int
-	Placed     bool // the route is known, so FromM and ToM mean something
+	Placed     bool     // the route is known, so FromM and ToM mean something
+	Parts      []rwStop // roadworks next to each other on the same road, shown as one stop; rwView is the one that slows trips most
+}
+
+// mergeGap is how close (metres along the route) roadworks on the same road must follow each other
+// to show as one stop: a long site is often published as several pieces that start and end together.
+const mergeGap = 1000
+
+// merge joins neighbouring stops on the same road into one, keeping planned ones apart from the rest.
+func merge(stops []rwStop) []rwStop {
+	var out []rwStop
+	for _, s := range stops {
+		if n := len(out); n > 0 && s.Placed {
+			last := &out[n-1]
+			if last.Placed && last.Road == s.Road && (last.Status == "planned") == (s.Status == "planned") && s.FromM-last.ToM <= mergeGap {
+				if last.Parts == nil {
+					last.Parts = []rwStop{*last}
+				}
+				last.Parts = append(last.Parts, s)
+				last.ToM = max(last.ToM, s.ToM)
+				if s.Delay.WhenSlowedS() > last.Delay.WhenSlowedS() || (!last.Delay.Known() && s.Delay.Known()) {
+					last.rwView = s.rwView
+				}
+				continue
+			}
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// View is the stop's roadwork, for templates that show one.
+func (s rwStop) View() rwView { return s.rwView }
+
+// IDs are the roadworks a stop shows, space separated.
+func (s rwStop) IDs() string {
+	if len(s.Parts) == 0 {
+		return s.Identifier
+	}
+	ids := make([]string, len(s.Parts))
+	for i, p := range s.Parts {
+		ids[i] = p.Identifier
+	}
+	return strings.Join(ids, " ")
+}
+
+// Section of a merged stop runs from the first part's start to the last part's end ("A – B" and
+// "B – C" read "A – C"), else it is the first part's with a count.
+func (s rwStop) Section() string {
+	if len(s.Parts) == 0 {
+		return s.rwView.Section()
+	}
+	first, last := s.Parts[0].rwView.Section(), s.Parts[len(s.Parts)-1].rwView.Section()
+	a, _, ok1 := strings.Cut(first, " – ")
+	_, b, ok2 := strings.Cut(last, " – ")
+	if ok1 && ok2 && a != b {
+		return a + " – " + b
+	}
+	return fmt.Sprintf("%s +%d", first, len(s.Parts)-1)
+}
+
+// timeView is the part whose time a merged stop shows: the one that ends last, as the site is clear
+// only when all of it is; for planned ones, the one that starts first.
+func (s rwStop) timeView() rwView {
+	v := s.rwView
+	for _, p := range s.Parts {
+		if s.Status == "planned" {
+			if !p.Start().IsZero() && (v.Start().IsZero() || p.Start().Before(v.Start())) {
+				v = p.rwView
+			}
+		} else if p.End().After(v.End()) {
+			v = p.rwView
+		}
+	}
+	return v
+}
+
+func (s rwStop) TimeVal() string   { return s.timeView().TimeVal() }
+func (s rwStop) TimeLabel() string { return s.timeView().TimeLabel() }
+
+// Sev is the worst of the parts' colours.
+func (s rwStop) Sev() string {
+	if len(s.Parts) == 0 {
+		return s.rwView.Sev()
+	}
+	rank := map[string]int{"danger": 4, "warning": 3, "success": 2, "unknown": 1, "planned": 0}
+	best := s.Parts[0].rwView.Sev()
+	for _, p := range s.Parts[1:] {
+		if v := p.rwView.Sev(); rank[v] > rank[best] {
+			best = v
+		}
+	}
+	return best
+}
+
+// IsNew reports whether any part is new.
+func (s rwStop) IsNew() bool {
+	for _, p := range s.Parts {
+		if p.New {
+			return true
+		}
+	}
+	return s.New
 }
 
 // Km is where the roadwork starts along the route, "km 23".
@@ -417,7 +520,7 @@ func timelines(views []rwView, commutes []store.Commute, routes map[int64]string
 			continue
 		}
 		sort.SliceStable(stops, func(i, j int) bool { return stops[i].FromM < stops[j].FromM })
-		t := rwTimeline{Name: c.Name, From: shortPlace(c.OriginLabel, "Start"), To: shortPlace(c.DestinationLabel, "Destination"), Avg: avg[c.Name], Stops: stops}
+		t := rwTimeline{Name: c.Name, From: shortPlace(c.OriginLabel, "Start"), To: shortPlace(c.DestinationLabel, "Destination"), Avg: avg[c.Name], Stops: merge(stops), Count: len(stops)}
 		if len(line) > 1 {
 			t.Km = fmt.Sprintf("%.0f\u00a0km", geo.Length(line)/1000)
 		}

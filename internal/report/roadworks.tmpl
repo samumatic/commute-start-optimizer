@@ -28,7 +28,7 @@
         {{range $i, $t := .Timelines}}
         <div class="rw-tl" data-tl="{{$i}}" data-route="{{.Name}}" role="tabpanel">
           <h2 class="rw-tl__name">{{.Name}}</h2>
-          <p class="rw-tl__sum"><b>{{len .Stops}}</b> {{if eq (len .Stops) 1}}roadwork{{else}}roadworks{{end}}{{with .Km}} over {{.}}{{end}}{{with .Avg}}<span class="rw-tl__dot">·</span>usually <b>{{.}}</b> a trip{{end}}</p>
+          <p class="rw-tl__sum"><b>{{.Count}}</b> {{if eq .Count 1}}roadwork{{else}}roadworks{{end}}{{with .Km}} over {{.}}{{end}}{{with .Avg}}<span class="rw-tl__dot">·</span>usually <b>{{.}}</b> a trip{{end}}</p>
           <div class="rw-tl__track">
             <ol class="rw-tl__line">
               <li class="rw-tl__end"><span class="rw-tl__pin"></span><span class="rw-tl__place"><b>{{.From}}</b><small data-clock>{{with .Drive}}{{.}} usual drive{{else}}Start{{end}}</small></span></li>
@@ -163,7 +163,7 @@
   }
 
   // The list rows of a roadwork: one per drive it lies on, or its row among the nearby ones.
-  const rows = id => [...document.querySelectorAll('[data-id="' + CSS.escape(id) + '"]')];
+  const rows = id => [...document.querySelectorAll('[data-id="' + CSS.escape(id) + '"], [data-ids~="' + CSS.escape(id) + '"]')];
   // Open a roadwork's row and bring it into view, switching to a drive that has it if the shown one doesn't.
   function reveal(id) {
     const all = rows(id);
@@ -176,6 +176,7 @@
     if (!li) return;
     const d = li.querySelector('details');
     if (d) d.open = true;
+    for (let p = li.parentElement.closest('details'); p; p = p.parentElement.closest('details')) p.open = true;
     li.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'nearest' });
     li.classList.add('is-flash');
     setTimeout(() => li.classList.remove('is-flash'), 1200);
@@ -229,9 +230,14 @@
   });
 
   // Playback: a car drives the shown drive's route 20 times faster than real time, at its usual drive
-  // time. The timeline never changes order: a marker slides down its line, what's behind fades, and
-  // the next roadwork's km turns into the distance to it, in coarse steps.
+  // time, and fast-forwards the empty stretches: it speeds up the further it is from the last and the
+  // next roadwork, and slows back down before reaching one, so any gap takes a few seconds, not
+  // minutes or hours. The timeline never changes order: a marker slides down its line, what's behind fades,
+  // and the next roadwork's km turns into the distance to it, in coarse steps.
   const SPEED = 20;
+  const EASE = 400; // metres from a roadwork within which the car is back at 20×; speeding up with the distance
+  // to the power 1.5 keeps any gap, however long, to a few seconds
+  const PASS = 4; // seconds the longest roadwork takes to pass
   function setupPlay() {
     const btn = document.getElementById('rw-play');
     if (!btn) return;
@@ -326,10 +332,11 @@
     }
     // Keep the car well inside the map: pan once it nears an edge, and put it back in the middle.
     let panning = false;
-    function keepClear(p) {
-      if (panning) return;
+    function keepClear(p, fast) {
+      if (panning && !fast) return;
       const s = map.getSize(), pt = map.latLngToContainerPoint(p), m = Math.min(60, s.x * .2, s.y * .2);
       if (pt.x >= m && pt.x <= s.x - m && pt.y >= m && pt.y <= s.y - m) return;
+      if (fast) { map.panBy([pt.x - s.x / 2, pt.y - s.y / 2], { animate: false }); return; } // keeps up with a fast-forward
       panning = true;
       map.once('moveend', () => { panning = false; });
       map.panBy([pt.x - s.x / 2, pt.y - s.y / 2], { animate: !still, duration: .5 });
@@ -344,19 +351,31 @@
       const step = now => {
         if (!playing) return;
         const dr = drive;
-        dr.t = Math.min(dr.secs, dr.t + (now - last) / 1000 * SPEED);
+        // how far the car is from the roadworks around it (or the start and end) sets how fast it goes
+        let d = dr.t / dr.secs * dr.total;
+        const rate = SPEED * dr.total / dr.secs; // metres a second at 20×
+        let behind = Infinity, ahead = Infinity, inside = 0; // the start and the destination need no slowing down
+        for (const s of dr.stops) {
+          if (s.to < d) behind = Math.min(behind, d - s.to);
+          else if (s.from > d) ahead = Math.min(ahead, s.from - d);
+          else inside = Math.max(inside, (s.to - s.from) / (PASS * rate)); // a long one still passes in a few seconds
+        }
+        const boost = inside ? Math.max(1, inside) : Math.min(400, Math.max(1, (Math.min(behind, ahead) / EASE) ** 1.5));
+        const skipping = !inside && boost > 3;
+        d = Math.min(dr.total, d + (now - last) / 1000 * rate * boost);
         last = now;
-        const d = dr.t / dr.secs * dr.total, c = dr.cum, line = dr.r.line;
+        dr.t = d / dr.total * dr.secs;
+        const c = dr.cum, line = dr.r.line;
         let i = 1;
         while (i < c.length - 1 && c[i] < d) i++;
         const f = c[i] > c[i - 1] ? Math.min(1, (d - c[i - 1]) / (c[i] - c[i - 1])) : 0;
         const p = [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * f, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * f];
         car.setLatLng(p);
         place(d);
-        keepClear(p);
-        const clock = min(dr.t) + ' of ' + min(dr.secs) + ' driven · ' + SPEED + '×';
+        keepClear(p, boost > 3);
+        const clock = min(dr.t) + ' of ' + min(dr.secs) + ' driven' + (skipping ? ' · skipping ahead' : ' · ' + SPEED + '×');
         if (dr.clock.textContent !== clock) dr.clock.textContent = clock;
-        if (dr.t >= dr.secs) {
+        if (d >= dr.total) {
           pause();
           text.textContent = 'Replay';
           setTimeout(() => { if (drive === dr && !playing) { stopDrive(); if (fitAll) fitAll(); } }, 2500);

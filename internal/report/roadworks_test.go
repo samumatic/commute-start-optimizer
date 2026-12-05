@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/samumatic/commute-start-optimizer/internal/geo"
+	"github.com/samumatic/commute-start-optimizer/internal/roadworks"
 	"github.com/samumatic/commute-start-optimizer/internal/slots"
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
@@ -122,5 +123,37 @@ func TestShortPlace(t *testing.T) {
 		if got := shortPlace(in, "Start"); got != want {
 			t.Errorf("shortPlace(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// Roadworks right after each other on the same road show as one stop; planned ones and other roads stay apart.
+func TestMergeStops(t *testing.T) {
+	end := func(days int) []byte {
+		return []byte(`{"description":["Beginn: 01.11.26 um 00:00 Uhr","Ende: ` + time.Date(2026, 12, 2+days, 0, 0, 0, 0, time.UTC).Format("02.01.06") + ` um 22:00 Uhr"]}`)
+	}
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	stop := func(id, road, title, status string, from, to int, slowS float64, raw []byte) rwStop {
+		v := rwView{Roadwork: store.Roadwork{Identifier: id, Road: road, Title: road + " | " + title}, Details: roadworks.ParseDetails(raw), Status: status, loc: time.UTC, now: now}
+		if slowS > 0 {
+			v.Delay = rwDelay{Trips: 10, Slowed: 5, AvgS: slowS / 2}
+		}
+		return rwStop{rwView: v, FromM: from, ToM: to, Placed: true}
+	}
+	got := merge([]rwStop{
+		stop("a", "A1", "X - Y", "active", 1000, 2000, 60, end(10)),
+		stop("b", "A1", "Y - Z", "active", 2500, 3000, 400, end(90)),
+		stop("c", "A1", "Z - W", "planned", 3100, 3500, 0, end(5)),
+		stop("d", "A2", "W - V", "active", 3600, 4000, 0, end(5)),
+		stop("e", "A2", "V - U", "active", 6000, 7000, 0, end(5)),
+	})
+	if len(got) != 4 || len(got[0].Parts) != 2 || got[0].IDs() != "a b" || got[0].Identifier != "b" {
+		t.Fatalf("merged: %d stops, first %+v", len(got), got[0].IDs())
+	}
+	g := got[0]
+	if g.Section() != "X – Z" || g.FromM != 1000 || g.ToM != 3000 || g.Sev() != "danger" || g.TimeVal() != "3 mo" {
+		t.Fatalf("group: %q %d-%d %s %s", g.Section(), g.FromM, g.ToM, g.Sev(), g.TimeVal())
+	}
+	if got[1].Parts != nil || got[2].Parts != nil || got[3].Parts != nil {
+		t.Fatal("planned, another road or a gap over 1 km must not merge")
 	}
 }
