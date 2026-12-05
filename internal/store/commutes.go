@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samumatic/commute-start-optimizer/internal/holidays"
 	"github.com/samumatic/commute-start-optimizer/internal/slots"
 )
 
@@ -63,6 +64,35 @@ func (c Commute) Span() slots.Window {
 		first = false
 	}
 	return out
+}
+
+// Holiday is the public holiday on day (a date in the commute's time zone) at either end of the
+// route, "" on a normal day.
+func (c Commute) Holiday(day time.Time) string {
+	return holidays.Route(c.Origin, c.Destination).Holiday(day)
+}
+
+// Runs reports whether the commute drives on day: one of its weekdays and not a public holiday.
+func (c Commute) Runs(day time.Time) bool {
+	return slots.HasDay(c.Weekdays, day.Weekday()) && c.Holiday(day) == ""
+}
+
+// Workdays drops the points taken on public holidays, which would pass for unusually quick normal
+// weekdays; dropped is how many went.
+func (c Commute) Workdays(points []Point) (kept []Point, dropped int) {
+	cal := holidays.Route(c.Origin, c.Destination)
+	if len(cal.States) == 0 {
+		return points, 0
+	}
+	kept = points[:0:0]
+	for _, p := range points {
+		if cal.HolidayOn(p.LocalDate) != "" {
+			dropped++
+			continue
+		}
+		kept = append(kept, p)
+	}
+	return kept, dropped
 }
 
 // Ready reports whether the commute can be sampled (it may still be paused).

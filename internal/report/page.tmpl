@@ -10,7 +10,7 @@
   <div class="page-head" id="overview" data-autorefresh>
     <div>
       <h1>{{with .C}}{{or $.Place .Name}}{{else}}{{if .Today}}Today{{else}}Overview{{end}}{{end}}</h1>
-      <p>{{with .C}}{{if .Route}}<span class="page-head__route">{{.Route}}</span>{{end}}{{end}}<span class="page-head__meta">{{with .C}}leaves {{.Window}}{{with .Target}}, arrive by {{.}}{{end}} · {{end}}{{if .Today}}{{.Weekday}} · {{len .All}} commutes · {{end}}{{.Samples}} observed drives{{with .Totals.Saved}} · the best start times save about {{$.Totals.SavedFmt}} a week{{end}} · source {{with .Provider}}{{provider .}}{{else}}none yet{{end}}{{with .LastDrive}} · last drive {{.}}{{end}}</span></p>
+      <p>{{with .C}}{{if .Route}}<span class="page-head__route">{{.Route}}</span>{{end}}{{end}}<span class="page-head__meta">{{with .C}}leaves {{.Window}}{{with .Target}}, arrive by {{.}}{{end}} · {{end}}{{if .Today}}{{.Weekday}} · {{len .All}} commutes · {{end}}{{.Samples}} observed drives{{with .HolidayDrives}} ({{.}} on public holidays left out){{end}}{{with .Totals.Saved}} · the best start times save about {{$.Totals.SavedFmt}} a week{{end}} · source {{with .Provider}}{{provider .}}{{else}}none yet{{end}}{{with .LastDrive}} · last drive {{.}}{{end}}</span></p>
     </div>
     {{with .C}}{{if or $.Dirs $.SignedIn}}<div class="page-head__acts">
       {{with $.Dirs}}<nav class="seg" aria-label="Direction">{{range .}}<a href="{{$.DirHref .ID}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
@@ -47,6 +47,7 @@
   <section class="card next" aria-label="Next trip">
     <div class="next__main">
       <div class="stat__title"><span class="stat__icon">{{icon "clock"}}</span>Next trip · {{.When}}</div>
+      {{with .Skip}}<p class="next__note">{{.}}, a public holiday: no trip that day.</p>{{end}}
       {{with .From}}<p class="next__note">No {{$.C.Next.Day}} drives yet, so this is {{.}}'s pick. {{$.C.Next.Day}}'s own appears after its first drive.</p>{{end}}
       <p class="next__lead"><span>{{if .Rec.ArrivalLimit}}Leave by{{else}}Best time to leave{{end}}</span> {{if .LeaveAt}}<time class="next__time" datetime="{{.LeaveAt}}">{{.Rec.Slot}}</time> <span class="next__in" data-leave-at="{{.LeaveAt}}" hidden></span>{{else}}<b class="next__time">{{.Rec.Slot}}</b>{{end}}</p>
       {{if .Rec.ArrivalLimit}}

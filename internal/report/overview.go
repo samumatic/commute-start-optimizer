@@ -52,6 +52,7 @@ func (s *Server) overview(ctx context.Context, d *pageData, commutes []store.Com
 		if err != nil {
 			return err
 		}
+		obs, _ = cm.Workdays(obs)
 		c := overviewCard{ID: cm.ID, Name: cm.Name, Times: scheduleText(cm),
 			Paused: pausedReason(cfg, cm), N: len(obs), Spark: Sparkline(dailyMeans(obs, 30))}
 		if signedIn {

@@ -235,27 +235,29 @@ type flash struct {
 
 type pageData struct {
 	shell
-	LastDrive  string // date of the newest observed drive: "today", "yesterday", "Mon 30 Nov"
-	lastDate   string // the same as YYYY-MM-DD
-	Provider   string
-	Providers  []string
-	Samples    int
-	Legend     []legendItem
-	provAsked  string
-	C          *commuteView   // the shown commute; nil on the Today page or without commutes
-	All        []overviewCard // the overview of all commutes
-	Totals     overviewTotals
-	TargetNote string
-	Setup      string // why sampling is paused, if it is
-	NoKey      bool   // no traffic data key at all: one banner says so, cards don't repeat it
-	SignedIn   bool
-	Weekday    string // today, on the Today page
-	Place      string // the route's name when it is a pair (the header shows the directions under it)
-	Dirs       []tab  // the two directions of a pair
-	Reverse    bool   // the commute has a return trip
-	Works      string // the roadworks on the shown trip: "3 active now, 5 planned"
-	RouteKey   int64  // the route's id in the roadworks filter
-	Flash      flash
+	LastDrive string // date of the newest observed drive: "today", "yesterday", "Mon 30 Nov"
+	lastDate  string // the same as YYYY-MM-DD
+	Provider  string
+	Providers []string
+	Samples   int
+	// HolidayDrives counts the observed drives left out because they fell on a public holiday
+	HolidayDrives int
+	Legend        []legendItem
+	provAsked     string
+	C             *commuteView   // the shown commute; nil on the Today page or without commutes
+	All           []overviewCard // the overview of all commutes
+	Totals        overviewTotals
+	TargetNote    string
+	Setup         string // why sampling is paused, if it is
+	NoKey         bool   // no traffic data key at all: one banner says so, cards don't repeat it
+	SignedIn      bool
+	Weekday       string // today, on the Today page
+	Place         string // the route's name when it is a pair (the header shows the directions under it)
+	Dirs          []tab  // the two directions of a pair
+	Reverse       bool   // the commute has a return trip
+	Works         string // the roadworks on the shown trip: "3 active now, 5 planned"
+	RouteKey      int64  // the route's id in the roadworks filter
+	Flash         flash
 }
 
 // path is the link to the page shown: the commute's or Today.
@@ -660,6 +662,7 @@ func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int
 	if err != nil {
 		return nil, err
 	}
+	obs, d.HolidayDrives = cm.Workdays(obs)
 	pred, err := s.Store.Points(ctx, cm, prov, "predicted")
 	if err != nil {
 		return nil, err

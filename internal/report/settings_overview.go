@@ -8,7 +8,6 @@ import (
 
 	"github.com/samumatic/commute-start-optimizer/internal/collector"
 	"github.com/samumatic/commute-start-optimizer/internal/config"
-	"github.com/samumatic/commute-start-optimizer/internal/slots"
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
 
@@ -85,7 +84,7 @@ func nextSlot(cfg *config.Config, cs []store.Commute, now time.Time) (time.Time,
 	for day := 0; day < 8; day++ {
 		d := now.AddDate(0, 0, day)
 		for _, cm := range collector.Active(cs) {
-			if !slots.HasDay(cm.Weekdays, d.Weekday()) {
+			if !cm.Runs(d) {
 				continue
 			}
 			for _, c := range cm.On(d.Weekday()).Window.Clocks(cfg.Step) {
