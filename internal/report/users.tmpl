@@ -9,108 +9,117 @@
   <div class="page-head">
     <div>
       <h1>Users</h1>
-      <p>Everyone with an account. Each person has their own commutes, report and API tokens; you don't see theirs. Admins manage keys, settings and accounts.</p>
+      <p>Each person sees only their own commutes, report and tokens.</p>
     </div>
-    <a class="btn btn--primary" href="users#new" data-new-open>{{icon "user-plus"}} Add account</a>
+    <a class="btn btn--primary" href="users?new=1">{{icon "user-plus"}} Add account</a>
   </div>
 
   {{with .Done}}<div class="toast" role="status" data-toast>{{icon "circle-check"}}<div><b>{{.}}</b></div><button type="button" class="btn btn--ghost btn--icon btn--sm" data-toast-close aria-label="Dismiss">{{icon "x"}}</button></div>{{end}}
 
-  <p class="help">Sign-up is <b>{{if .SignUp}}open{{else}}closed{{end}}</b>: {{if .SignUp}}anyone who can reach this app can create an account.{{else}}only admins add accounts.{{end}}{{if .OIDC}} People on the single sign-on allow list get an account at their first sign-in.{{end}} <a href="settings#access">Change</a></p>
+  <div class="utiles">
+    <div class="utile"><span>People</span><b>{{len .People}}</b><em>{{.Admins}} admin{{if ne .Admins 1}}s{{end}}</em></div>
+    <div class="utile"><span>Active this week</span><b>{{.ActiveWeek}} <small>of {{len .People}}</small></b>{{with .NeverIn}}<em class="utile__warn">{{index . 0}}{{if gt (len .) 1}} and {{last .}} more{{end}} never signed in</em>{{else}}<em>Everyone has signed in</em>{{end}}</div>
+    <div class="utile">{{with .Load}}<span>Busiest day</span><b>{{.Calls}} <small>of {{.Cap}}</small></b><div class="meter{{if eq .Level "warn"}} meter--warn{{else if eq .Level "over"}} meter--over{{end}}"><i style="width:{{.Pct}}%"></i></div><em>{{.Provider}} requests · {{.PeakDay}}</em>{{else}}<span>Busiest day</span><b class="utile__s">No API key</b><em><a href="settings#keys">Add one</a></em>{{end}}</div>
+    <div class="utile"><span>Getting in</span><b class="utile__s">Sign-up {{if .SignUp}}open{{else}}closed{{end}}</b><em>{{if .OIDC}}{{.SSOName}} on{{else}}Password only{{end}} · <a href="settings#access">Change</a></em></div>
+  </div>
 
-  <section class="card">
-    <div class="table-wrap"><table class="users">
-      <thead><tr><th>Account</th><th>Role</th><th>Sign-in</th><th>Since</th><th class="num">Actions</th></tr></thead>
-      <tbody>{{range .Users}}{{$key := printf "%d" .ID}}<tr id="u{{.ID}}">
-        <td><b>{{.Name}}</b>{{if ne .Name .Username}}<br><span class="help">{{.Username}}</span>{{end}}{{if eq .ID $.Me}} <span class="badge">you</span>{{end}}</td>
-        <td>{{if .Admin}}<span class="badge badge--accent">Admin</span>{{else}}<span class="badge">User</span>{{end}}</td>
-        <td>{{if .HasPassword}}password{{end}}{{if and .HasPassword .SSO}} + {{end}}{{if .SSO}}single sign-on{{end}}</td>
-        <td>{{date .CreatedAt}}</td>
-        <td class="num">
-          <details class="menu">
-            <summary class="btn btn--outline btn--sm">Manage {{icon "chevron-down"}}</summary>
-            <div class="menu__body">
-              <form method="post" action="users#u{{.ID}}" class="stack">
-                <input type="hidden" name="id" value="{{.ID}}">
-                <input type="hidden" name="action" value="password">
-                <input type="text" name="username" value="{{.Username}}" autocomplete="off" hidden>
-                <label for="pw{{.ID}}">New password for {{.Username}}</label>
-                <div class="inline inline--grow">
-                  <input type="password" id="pw{{.ID}}" name="password" minlength="{{$.Min}}" autocomplete="new-password" required>
-                  <button type="submit" class="btn btn--primary btn--sm">{{icon "check"}} Set</button>
-                </div>
-              </form>
-              <form method="post" action="users#u{{.ID}}" class="inline">
-                <input type="hidden" name="id" value="{{.ID}}">
-                <button type="submit" class="btn btn--outline btn--sm" name="action" value="role">{{icon "shield-lock"}} {{if .Admin}}Make user{{else}}Make admin{{end}}</button>
-                {{if and .SSO .HasPassword}}<button type="submit" class="btn btn--outline btn--sm" name="action" value="unlink">Unlink single sign-on</button>{{end}}
-                {{if ne .ID $.Me}}<button type="submit" class="btn btn--danger btn--sm" name="action" value="delete" data-confirm="Delete {{.Username}} with all their commutes and samples? This can't be undone.">{{icon "trash"}} Delete</button>{{end}}
-              </form>
-            </div>
-          </details>
-          {{with index $.Errors $key}}<p class="err">{{.}}</p>{{end}}
-        </td>
+  <section class="card card--flush">
+    <table class="people">
+      <thead><tr><th>Person</th><th class="people__m">Role</th><th class="people__m people__w">Sign-in</th><th class="num">Commutes</th><th class="people__m">Requests / day</th><th class="people__m">Last seen</th><th><span class="sr-only">Open</span></th></tr></thead>
+      <tbody>{{range .People}}<tr data-href="users?u={{.ID}}"{{if and $.Sel (eq .ID $.Sel.ID)}} class="is-sel"{{end}}>
+        <td><a class="person" href="users?u={{.ID}}"><span class="avatar" aria-hidden="true">{{.Initials}}</span><span class="person__t"><span class="person__n"><b>{{.Name}}</b>{{if eq .ID $.Me}}<span class="badge">you</span>{{end}}</span><span class="person__s">{{if .Admin}}Admin · {{end}}{{.SeenPhrase}}</span></span></a></td>
+        <td class="people__m">{{if .Admin}}<span class="badge badge--accent">Admin</span>{{else}}<span class="badge">User</span>{{end}}</td>
+        <td class="people__m people__w"><span class="signin">{{if .HasPassword}}<span>{{icon "lock"}}Password</span>{{end}}{{if .SSO}}<span>{{icon "login"}}{{if $.OIDC}}{{$.SSOName}}{{else}}Single sign-on{{end}}</span>{{end}}</span></td>
+        <td class="num">{{if .Commutes}}{{.Commutes}}{{with .Paused}} <span class="help">({{.}} paused)</span>{{end}}{{else}}<span class="help">none</span>{{end}}</td>
+        <td class="people__m">{{if $.Load}}<span class="share"><span class="meter"><i style="width:{{.Pct}}%"></i></span><b>{{.Calls}}</b></span>{{else}}<span class="help">–</span>{{end}}</td>
+        <td class="people__m nowrap">{{if .Seen}}<span{{if not .Recent}} class="help"{{end}}>{{.Seen}}</span>{{else}}<span class="badge badge--warning">Never</span>{{end}}</td>
+        <td class="people__chev">{{icon "chevron-right"}}</td>
       </tr>{{end}}</tbody>
-    </table></div>
+    </table>
   </section>
 
-  <form method="post" action="users#new" class="stack" id="new" style="margin-top:16px"{{if not (index .Errors "create")}} data-new{{end}}>
-    <input type="hidden" name="action" value="create">
-    <section class="card">
-    <div class="card__head"><div><h2>Add an account</h2><p>Give the person their user name and password.</p></div></div>
+  {{if or .Sel .New}}<a class="drawer-scrim" href="users" aria-label="Close" tabindex="-1"></a>{{end}}
+  {{with .Sel}}{{$key := printf "%d" .ID}}
+  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabindex="-1" data-drawer>
+    <div class="drawer__head"><span class="avatar avatar--l" aria-hidden="true">{{.Initials}}</span><div><h2 id="drawer-title">{{.Name}}</h2><p class="help">Joined {{date .CreatedAt}} · {{.SeenPhrase}}</p></div><a class="btn btn--ghost btn--icon btn--sm" href="users" aria-label="Close" data-drawer-close>{{icon "x"}}</a></div>
+    {{with index $.Errors $key}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div>{{.}}</div></div>{{end}}
+    <dl class="facts">
+      <div><dt>Commutes</dt><dd>{{.Commutes}}{{with .Paused}} <span class="help">({{.}} paused)</span>{{end}}</dd></div>
+      <div><dt>Requests / day</dt><dd>{{.Calls}}{{with $.Load}} <span class="help">of {{.Cap}}</span>{{end}}</dd></div>
+      <div><dt>API tokens</dt><dd>{{.Tokens}}{{if .Tokens}} <span class="help">{{with .TokenUsed}}used {{.}}{{else}}unused{{end}}</span>{{end}}</dd></div>
+    </dl>
+    <div class="drawer__blk">
+      <h3>Role</h3>
+      <form method="post" action="users" class="roleseg" role="group" aria-label="Role">
+        <input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="role">
+        <button type="submit" aria-pressed="{{not .Admin}}"{{if not .Admin}} disabled{{end}}>User</button>
+        <button type="submit" aria-pressed="{{.Admin}}"{{if .Admin}} disabled{{end}}>Admin</button>
+      </form>
+      <p class="help">Admins also manage keys, settings and accounts.</p>
+    </div>
+    <div class="drawer__blk">
+      <h3>Sign-in</h3>
+      <details class="drawer__line"{{if index $.Errors $key}} open{{end}}>
+        <summary>{{icon "lock"}}<span>{{if .HasPassword}}Password{{else}}No password{{end}}</span><span class="btn btn--outline btn--sm">{{if .HasPassword}}Set new{{else}}Set one{{end}}</span></summary>
+        <form method="post" action="users" class="drawer__form">
+          <input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="password">
+          <input type="text" name="username" value="{{.Username}}" autocomplete="off" hidden>
+          <label for="pw" class="sr-only">New password for {{.Name}}</label>
+          <div class="inline inline--grow"><input type="password" id="pw" name="password" minlength="{{$.Min}}" autocomplete="new-password" placeholder="At least {{$.Min}} characters" required><button type="submit" class="btn btn--primary btn--sm">{{icon "check"}} Set</button></div>
+          <p class="help">Tell them yourself; they can change it on their profile.</p>
+        </form>
+      </details>
+      {{if .SSO}}<div class="drawer__line drawer__line--flat">{{icon "login"}}<span>{{if $.OIDC}}{{$.SSOName}}{{else}}Single sign-on{{end}}</span>
+        {{if .HasPassword}}<form method="post" action="users"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="btn btn--outline btn--sm" name="action" value="unlink">Unlink</button></form>{{else}}<span class="help">Set a password to unlink</span>{{end}}</div>{{end}}
+    </div>
+    {{if ne .ID $.Me}}<details class="drawer__blk drawer__danger">
+      <summary><h3>Delete account</h3><span class="btn btn--ghost btn--sm">{{icon "trash"}} Delete…</span></summary>
+      <form method="post" action="users" class="stack">
+        <input type="hidden" name="id" value="{{.ID}}">
+        <p class="help">Removes {{.Name}}'s commutes, samples and API tokens. This can't be undone.</p>
+        <button type="submit" class="btn btn--danger btn--sm" name="action" value="delete">{{icon "trash"}} Delete {{.Name}}</button>
+      </form>
+    </details>{{else}}<p class="help drawer__note">To delete your own account, use your <a href="profile">profile</a>.</p>{{end}}
+  </aside>{{end}}
+
+  {{if .New}}
+  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabindex="-1" data-drawer>
+    <div class="drawer__head"><span class="avatar avatar--l" aria-hidden="true">{{icon "user-plus"}}</span><div><h2 id="drawer-title">Add an account</h2><p class="help">Give the person their user name and password.</p></div><a class="btn btn--ghost btn--icon btn--sm" href="users" aria-label="Close" data-drawer-close>{{icon "x"}}</a></div>
     {{with index .Errors "create"}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div>{{.}}</div></div>{{end}}
-    <div class="form-grid">
-      <div class="field">
-        <label for="new-username">User name</label>
-        <input type="text" id="new-username" name="username" value="{{.NewUser.Username}}" maxlength="64" autocomplete="off" required>
-      </div>
-      <div class="field">
-        <label for="new-name">Display name <span class="badge">optional</span></label>
-        <input type="text" id="new-name" name="name" value="{{.NewUser.Name}}" maxlength="64" autocomplete="off">
-      </div>
-      <div class="field">
-        <label for="new-password">Password</label>
-        <input type="password" id="new-password" name="password" minlength="{{.Min}}" autocomplete="new-password" required>
-        <p class="help">At least {{.Min}} characters.</p>
-      </div>
-      <div class="field">
-        <label for="new-password2">Repeat password</label>
-        <input type="password" id="new-password2" name="password2" minlength="{{.Min}}" autocomplete="new-password" required>
-      </div>
-      <div class="field">
-        <label for="new-role">Role</label>
+    <form method="post" action="users" class="stack" id="new">
+      <input type="hidden" name="action" value="create">
+      <div class="field"><label for="new-username">User name</label><input type="text" id="new-username" name="username" value="{{.NewUser.Username}}" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" required autofocus></div>
+      <div class="field"><label for="new-name">Display name <span class="badge">optional</span></label><input type="text" id="new-name" name="name" value="{{.NewUser.Name}}" maxlength="64" autocomplete="off"></div>
+      <div class="field"><label for="new-password">Password</label><input type="password" id="new-password" name="password" minlength="{{.Min}}" autocomplete="new-password" placeholder="At least {{.Min}} characters" required></div>
+      <div class="field"><label for="new-password2">Repeat password</label><input type="password" id="new-password2" name="password2" minlength="{{.Min}}" autocomplete="new-password" required></div>
+      <div class="field"><label for="new-role">Role</label>
         <select id="new-role" name="role">
           <option value="user"{{if ne .NewUser.Role "admin"}} selected{{end}}>User: their own commutes</option>
           <option value="admin"{{if eq .NewUser.Role "admin"}} selected{{end}}>Admin: also keys, settings, accounts</option>
-        </select>
-      </div>
-    </div>
-    </section>
-    <div class="savebar"><span class="help">They can change the password on their profile.</span><span class="row-actions"><a class="btn btn--ghost" href="users" data-new-close>Cancel</a><button type="submit" class="btn btn--primary">{{icon "user-plus"}} Add account</button></span></div>
-  </form>
+        </select></div>
+      <div class="drawer__foot"><a class="btn btn--ghost" href="users" data-drawer-close>Cancel</a><button type="submit" class="btn btn--primary">{{icon "user-plus"}} Add account</button></div>
+    </form>
+  </aside>{{end}}
 {{template "bottom" .}}
 <script>
-document.querySelectorAll('[data-confirm]').forEach(function (b) {
-  b.addEventListener('click', function (e) { if (!confirm(b.dataset.confirm)) e.preventDefault(); });
-});
 (function () {
-  const toast = document.querySelector('[data-toast]'); if (!toast) return;
-  const hide = function () { toast.classList.add('is-leaving'); setTimeout(function () { toast.remove(); }, 200); };
-  toast.querySelector('[data-toast-close]').addEventListener('click', hide);
-  setTimeout(hide, 5000);
+  const toast = document.querySelector('[data-toast]');
+  if (toast) {
+    const hide = function () { toast.classList.add('is-leaving'); setTimeout(function () { toast.remove(); }, 200); };
+    toast.querySelector('[data-toast-close]').addEventListener('click', hide);
+    setTimeout(hide, 5000);
+  }
+  // A click anywhere on a row opens that person, like the link on the name.
+  document.querySelectorAll('.people tr[data-href]').forEach(function (tr) {
+    tr.addEventListener('click', function (e) { if (!e.target.closest('a, button')) location.href = tr.dataset.href; });
+  });
+  // The panel closes with Escape; focus starts inside it.
+  const d = document.querySelector('[data-drawer]');
+  if (d) {
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') location.href = 'users'; });
+    if (!d.querySelector('[autofocus]')) d.focus();
+  }
 })();
-// the add-account form opens from the button (or users#new); without JavaScript it stays visible
-(function () {
-  const form = document.querySelector('[data-new]'); if (!form) return;
-  const open = document.querySelector('[data-new-open]');
-  function show() { form.hidden = false; open.hidden = true; document.getElementById('new-username').focus(); }
-  if (location.hash === '#new') { show(); return; }
-  form.hidden = true;
-  open.addEventListener('click', function (e) { e.preventDefault(); history.replaceState(null, '', '#new'); show(); });
-  form.querySelector('[data-new-close]').addEventListener('click', function (e) { e.preventDefault(); form.hidden = true; open.hidden = false; history.replaceState(null, '', location.pathname); });
-})();
-// keep the row whose action failed open
-document.querySelectorAll('.users .err').forEach(function (e) { const d = e.closest('td').querySelector('details'); if (d) d.open = true; });
 </script>
 </body>
 </html>

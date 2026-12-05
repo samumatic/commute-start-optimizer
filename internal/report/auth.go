@@ -76,6 +76,12 @@ func (s *Server) identify(h http.Handler) http.Handler {
 			switch {
 			case err == nil:
 				r = withUser(r, u)
+				// last seen for the Users page; written at most every few minutes
+				if now := s.now(); now.Sub(u.LastSeen) > 5*time.Minute {
+					if err := s.Store.TouchUser(ctx, u.ID, now); err != nil {
+						slog.Warn("last seen", "err", err)
+					}
+				}
 			case errors.Is(err, store.ErrNoUser):
 				s.sm.Remove(ctx, "uid")
 			default:

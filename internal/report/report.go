@@ -60,6 +60,7 @@ var (
 // shell is what the page frame (layout.tmpl) needs: the signed-in user and the active nav item.
 type shell struct {
 	User     string // sign-in name; empty for an anonymous visitor of a public report
+	Sub      string // line under the name in the sidebar: the sign-in name, never an email
 	Admin    bool
 	Who      string // display name, falls back to the sign-in name (not "Name": pages embed shell and have their own)
 	Active   string // report | roadworks | profile | users | settings | setup
@@ -86,9 +87,11 @@ func (sh shell) ReportHref() string {
 }
 
 // Initials for the avatar: first letters of the first two words of the display name.
-func (sh shell) Initials() string {
+func (sh shell) Initials() string { return initials(sh.Who) }
+
+func initials(name string) string {
 	var out []rune
-	for _, w := range strings.Fields(sh.Who) {
+	for _, w := range strings.Fields(name) {
 		out = append(out, []rune(strings.ToUpper(w))[0])
 		if len(out) == 2 {
 			break
@@ -108,6 +111,10 @@ func (s *Server) frameFor(r *http.Request, active string, current int64) shell {
 	sh := shell{Active: active, Title: titles[active]}
 	if u, ok := me(r); ok {
 		sh.User, sh.Who, sh.Admin = u.Username, u.Name(), u.Admin()
+		sh.Sub = u.Username
+		if strings.Contains(sh.Sub, "@") {
+			sh.Sub = "single sign-on"
+		}
 		sh.Clock, sh.Units = u.TimeFormat, u.Units
 	}
 	id, _ := s.subject(r)

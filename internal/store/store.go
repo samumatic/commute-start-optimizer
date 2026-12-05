@@ -117,7 +117,8 @@ CREATE TABLE IF NOT EXISTS users (
 	display_name  TEXT NOT NULL DEFAULT '',
 	sso           TEXT UNIQUE,                  -- single sign-on identity linked to the account
 	time_format   TEXT NOT NULL DEFAULT 'auto', -- auto | 24 | 12
-	units         TEXT NOT NULL DEFAULT 'metric' -- metric | imperial
+	units         TEXT NOT NULL DEFAULT 'metric', -- metric | imperial
+	last_seen     TEXT                          -- UTC RFC3339 of the last signed-in visit; NULL = never
 );
 
 -- web sessions, managed by alexedwards/scs (sqlite3store layout)
