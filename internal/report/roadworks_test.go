@@ -95,3 +95,32 @@ func TestRoadworkDelayBottleneck(t *testing.T) {
 }
 
 func ftoa(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
+
+// The timeline lists a commute's roadworks in the order the car meets them, with their km.
+func TestTimelines(t *testing.T) {
+	route := geo.Encode([]geo.Point{{Lat: 51.0, Lon: 7.0}, {Lat: 51.1, Lon: 7.0}})
+	at := func(id string, lat float64) rwView {
+		return rwView{Roadwork: store.Roadwork{Identifier: id, Lat: lat, Lon: 7.0}, commuteIDs: []int64{1}}
+	}
+	views := []rwView{at("far", 51.09), at("near", 51.01), {Roadwork: store.Roadwork{Identifier: "other"}, commuteIDs: []int64{2}}}
+	commutes := []store.Commute{{ID: 1, Name: "Out", OriginLabel: "Hauptstr. 1, 12345 Northtown", DestinationLabel: "Southtown"}}
+	tls := timelines(views, commutes, map[int64]string{1: route}, map[int64]float64{1: 3000}, []rwSummary{{Commute: "Out", AvgS: 240}})
+	if len(tls) != 1 {
+		t.Fatalf("timelines: %d", len(tls))
+	}
+	tl := tls[0]
+	if tl.From != "Northtown" || tl.To != "Southtown" || tl.Km != "11 km" || tl.Drive != "50 min" || tl.Avg != "+4 min" {
+		t.Fatalf("timeline %+v", tl)
+	}
+	if len(tl.Stops) != 2 || tl.Stops[0].Identifier != "near" || tl.Stops[0].Km() != "km 1" || tl.Stops[1].Km() != "km 10" {
+		t.Fatalf("stops %+v", tl.Stops)
+	}
+}
+
+func TestShortPlace(t *testing.T) {
+	for in, want := range map[string]string{"Am Markt 2, 50667 Town, Germany": "Town", "Northtown": "Northtown", "Köln, Germany": "Köln", "": "Start"} {
+		if got := shortPlace(in, "Start"); got != want {
+			t.Errorf("shortPlace(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

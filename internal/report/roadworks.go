@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,15 +25,16 @@ const delayDays = 28
 type rwView struct {
 	store.Roadwork
 	roadworks.Details
-	New       bool
-	FirstSeen string
-	DistanceM int
-	Commutes  []string // names of the commutes it lies on, in their driving direction
-	Status    string   // active | planned | paused | ended
-	Delay     rwDelay
-	Clash     string // a coming window that falls into a commute's departure window, as text
-	loc       *time.Location
-	now       time.Time
+	New        bool
+	FirstSeen  string
+	DistanceM  int
+	Commutes   []string // names of the commutes it lies on, in their driving direction
+	commuteIDs []int64
+	Status     string // active | planned | paused | ended
+	Delay      rwDelay
+	Clash      string // a coming window that falls into a commute's departure window, as text
+	loc        *time.Location
+	now        time.Time
 }
 
 // rwDelay is what TomTom's slowdowns at a roadwork added to the trips that passed it while it was in place.
@@ -82,6 +84,18 @@ func fmtDelay(s float64) string {
 }
 
 func (r rwView) OnRoute() bool { return len(r.Commutes) > 0 }
+
+// Sev is the colour of the roadwork's dot on the timeline: its delay severity, "planned" before
+// it starts, or "unknown" when no trip has passed it yet.
+func (r rwView) Sev() string {
+	switch {
+	case r.Status == "planned":
+		return "planned"
+	case r.Delay.Known():
+		return r.Delay.Severity()
+	}
+	return "unknown"
+}
 
 // MapURL opens the roadwork's spot on OpenStreetMap.
 func (r rwView) MapURL() string {
@@ -341,8 +355,94 @@ type roadworksData struct {
 	DelayDays                int
 	Map                      template.JS
 	Tiles                    string
-	Ending                   *rwView // the active on-route roadwork that ends next
+	Timelines                []rwTimeline
 	Chips                    []rwChip
+}
+
+// rwTimeline is one commute's drive from start to destination with the roadworks on it, in the
+// order the car meets them.
+type rwTimeline struct {
+	Name, From, To string
+	Km             string // route length, "92 km"; empty when no route is known
+	Drive          string // the usual drive time, "49 min"
+	Avg            string // what roadworks add per trip on average; empty when unmeasured
+	Stops          []rwStop
+}
+
+// rwStop is a roadwork on a timeline: where along the route it starts and ends, in metres.
+type rwStop struct {
+	rwView
+	FromM, ToM int
+	Placed     bool // the route is known, so FromM and ToM mean something
+}
+
+// Km is where the roadwork starts along the route, "km 23".
+func (s rwStop) Km() string {
+	if !s.Placed {
+		return ""
+	}
+	return fmt.Sprintf("km\u00a0%d", int(math.Round(float64(s.FromM)/1000)))
+}
+
+// timelines lays each commute's on-route roadworks out along its main route.
+func timelines(views []rwView, commutes []store.Commute, routes map[int64]string, durs map[int64]float64, sums []rwSummary) []rwTimeline {
+	avg := map[string]string{}
+	for _, s := range sums {
+		avg[s.Commute] = s.Avg()
+	}
+	var out []rwTimeline
+	for _, c := range commutes {
+		var line []geo.Point
+		if p, ok := routes[c.ID]; ok {
+			line = geo.Decode(p)
+		}
+		var stops []rwStop
+		for _, v := range views {
+			if !slices.Contains(v.commuteIDs, c.ID) {
+				continue
+			}
+			st := rwStop{rwView: v}
+			if len(line) > 1 {
+				pts := v.Line
+				if len(pts) == 0 {
+					pts = []geo.Point{{Lat: v.Lat, Lon: v.Lon}}
+				}
+				a, _ := geo.Along(pts[0], line)
+				b, _ := geo.Along(pts[len(pts)-1], line)
+				st.FromM, st.ToM, st.Placed = int(math.Min(a, b)), int(math.Max(a, b)), true
+			}
+			stops = append(stops, st)
+		}
+		if len(line) < 2 && len(stops) == 0 {
+			continue
+		}
+		sort.SliceStable(stops, func(i, j int) bool { return stops[i].FromM < stops[j].FromM })
+		t := rwTimeline{Name: c.Name, From: shortPlace(c.OriginLabel, "Start"), To: shortPlace(c.DestinationLabel, "Destination"), Avg: avg[c.Name], Stops: stops}
+		if len(line) > 1 {
+			t.Km = fmt.Sprintf("%.0f\u00a0km", geo.Length(line)/1000)
+		}
+		if d := durs[c.ID]; d > 0 {
+			t.Drive = fmtMin(d / 60)
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// shortPlace is the town of an address label ("Street 1, 12345 Town" → "Town"), else the label's
+// first part, else fallback.
+func shortPlace(label, fallback string) string {
+	parts := strings.Split(label, ",")
+	for _, p := range parts[1:] {
+		f := strings.Fields(p)
+		if len(f) > 1 && len(f[0]) >= 4 && strings.Trim(f[0], "0123456789") == "" {
+			return strings.Join(f[1:], " ")
+		}
+	}
+	if p := strings.TrimSpace(parts[0]); p != "" {
+		return p
+	}
+	return fallback
 }
 
 // rwChip filters the roadworks page to one route (chips: All · each route).
@@ -430,11 +530,7 @@ func (s *Server) roadworksPage(w http.ResponseWriter, r *http.Request) {
 			d.OnRoute = append(d.OnRoute, v)
 		}
 	}
-	for i, v := range d.OnRoute {
-		if v.Status == "active" && !v.End().IsZero() && (d.Ending == nil || v.End().Before(d.Ending.End())) {
-			d.Ending = &d.OnRoute[i]
-		}
-	}
+	d.Timelines = timelines(views, commutes, routes, durs, sums)
 	d.Map = mapData(d, commutes, routes, durs)
 	render(w, roadworksTpl, http.StatusOK, d)
 }
@@ -504,6 +600,7 @@ func analyzeRoadworks(rws []store.Roadwork, on map[string][]int64, samples []sto
 		for _, id := range on[rw.Identifier] {
 			if n, ok := names[id]; ok {
 				v.Commutes = append(v.Commutes, n)
+				v.commuteIDs = append(v.commuteIDs, id)
 				onCommute[id] = append(onCommute[id], len(views))
 			}
 		}

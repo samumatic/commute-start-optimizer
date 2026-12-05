@@ -184,3 +184,34 @@ func heading(a, b Point) float64 {
 func angleDiff(a, b float64) float64 {
 	return math.Abs(math.Mod(a-b+540, 360) - 180)
 }
+
+// Along returns how far along route, in metres from its start, the point of route nearest to p
+// lies, and how far p is from it.
+func Along(p Point, route []Point) (along, off float64) {
+	if len(route) == 0 {
+		return 0, math.Inf(1)
+	}
+	cos := math.Cos(p.Lat * math.Pi / 180)
+	proj := func(q Point) (float64, float64) {
+		return (q.Lon - p.Lon) * math.Pi / 180 * earthR * cos, (q.Lat - p.Lat) * math.Pi / 180 * earthR
+	}
+	ax, ay := proj(route[0])
+	off = math.Hypot(ax, ay)
+	var sum float64
+	for i, q := range route[1:] {
+		bx, by := proj(q)
+		seg := dist(route[i], q) // true segment length; the projection is only for finding the nearest spot
+		dx, dy := bx-ax, by-ay
+		l2 := dx*dx + dy*dy
+		t := 0.0
+		if l2 > 0 {
+			t = math.Max(0, math.Min(1, -(ax*dx+ay*dy)/l2))
+		}
+		if d := math.Hypot(ax+t*dx, ay+t*dy); d < off {
+			off, along = d, sum+t*seg
+		}
+		sum += seg
+		ax, ay = bx, by
+	}
+	return along, off
+}
