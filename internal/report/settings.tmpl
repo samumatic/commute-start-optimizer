@@ -163,7 +163,9 @@
             <input type="text" id="oidc_allowed" name="oidc_allowed" value="{{.OIDCAllowed}}" placeholder="me@example.com, admins">
             <p class="help">Emails, user names or groups. They get an account at first sign-in, even with sign-up off.</p>
           </div>
-          <div class="field"><span class="field__label">Redirect URI for the provider</span><code class="clip" title="{{.CallbackURL}}">{{.CallbackURL}}</code></div>
+          <div class="field wide"><span class="field__label">Redirect URI for the provider</span>
+            <div class="copyfield"><code id="oidc-redirect">{{.CallbackURL}}</code><button type="button" class="btn btn--outline btn--sm" data-copy="oidc-redirect">{{icon "copy"}} <span>Copy</span></button></div>
+          </div>
           {{with index .Errors "oidc"}}<p class="err wide">{{.}}</p>{{end}}
         </div>
       </section>
@@ -224,6 +226,16 @@
       lbl.title = on ? 'Keep the saved key' : 'Remove the saved key when you save';
       const st = field.querySelector('.keystatus'); if (st) { st.dataset.state = ''; st.innerHTML = ''; }
       dirty();
+    });
+  });
+
+  // Copy the redirect URI. Without the clipboard API (plain http) it selects the text instead.
+  root.querySelectorAll('[data-copy]').forEach(function (b) {
+    const src = document.getElementById(b.dataset.copy), label = b.querySelector('span');
+    b.addEventListener('click', function () {
+      const done = function () { label.textContent = 'Copied'; setTimeout(function () { label.textContent = 'Copy'; }, 1500); };
+      const select = function () { const r = document.createRange(); r.selectNodeContents(src); const s = getSelection(); s.removeAllRanges(); s.addRange(r); };
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(src.textContent).then(done, select); else select();
     });
   });
 

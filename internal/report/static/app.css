@@ -356,7 +356,8 @@ input[type=time] { max-width: 9em; }
 .prov__use dd { margin: 0; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 .prov__use dd.err { font-size: inherit; }
 .form-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-code.clip { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copyfield { display: flex; align-items: center; gap: var(--space-8, 8px); }
+.copyfield code { flex: 1; min-width: 0; padding: 8px 10px; font-size: 13px; user-select: all; }
 .settings--top.is-tabbed .savebar { position: fixed; z-index: 25; right: var(--space-24); bottom: var(--space-20); padding: var(--space-6) var(--space-6) var(--space-6) var(--space-16); border-radius: var(--radius-full); border-color: var(--color-border-default); box-shadow: var(--shadow-xl); animation: pane-in 200ms var(--ease-out); }
 .settings--top.is-tabbed .savebar:not(.is-dirty) { display: none; }
 @media (max-width: 1100px) { .form-grid--3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
