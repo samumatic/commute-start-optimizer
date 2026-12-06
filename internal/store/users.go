@@ -27,14 +27,19 @@ type User struct {
 	TimeFormat  string // auto | 24 | 12
 	Units       string // metric | imperial
 	CreatedAt   time.Time
+	LastSeen    time.Time // last signed-in visit; zero = never
 }
 
 func (u User) Admin() bool { return u.Role == RoleAdmin }
 
-// Name is how the user is shown: the display name, else the user name.
+// Name is how the user is shown: the display name, else the user name. A user name that is an
+// email (single sign-on without a preferred user name) shows only the part before the @.
 func (u User) Name() string {
 	if u.DisplayName != "" {
 		return u.DisplayName
+	}
+	if local, _, ok := strings.Cut(u.Username, "@"); ok && local != "" {
+		return local
 	}
 	return u.Username
 }
@@ -45,16 +50,17 @@ var (
 	ErrLastAdmin  = errors.New("the last admin can't be removed or demoted")
 )
 
-const userCols = `id, username, display_name, role, COALESCE(sso,''), password_hash != '', time_format, units, created_at`
+const userCols = `id, username, display_name, role, COALESCE(sso,''), password_hash != '', time_format, units, created_at, COALESCE(last_seen,'')`
 
 func scanUser(sc interface{ Scan(...any) error }) (User, error) {
 	var u User
-	var created string
-	err := sc.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Role, &u.SSO, &u.HasPassword, &u.TimeFormat, &u.Units, &created)
+	var created, seen string
+	err := sc.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Role, &u.SSO, &u.HasPassword, &u.TimeFormat, &u.Units, &created, &seen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return u, ErrNoUser
 	}
 	u.CreatedAt, _ = time.Parse(time.RFC3339, created)
+	u.LastSeen, _ = time.Parse(time.RFC3339, seen)
 	return u, err
 }
 
@@ -85,6 +91,12 @@ func (s *Store) Users(ctx context.Context) ([]User, error) {
 
 func (s *Store) User(ctx context.Context, id int64) (User, error) {
 	return scanUser(s.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE id=?`, id))
+}
+
+// TouchUser records a signed-in visit of the account at t.
+func (s *Store) TouchUser(ctx context.Context, id int64, t time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET last_seen=? WHERE id=?`, t.UTC().Format(time.RFC3339), id)
+	return err
 }
 
 // UserByName returns a local account and its password hash; ErrNoUser if unknown or without password.

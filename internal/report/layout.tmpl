@@ -73,7 +73,7 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
     <form method="post" action="logout" class="side__user">
       <a class="side__me" href="profile"{{if eq .Active "profile"}} aria-current="page"{{end}} title="Your profile">
         <span class="avatar" aria-hidden="true">{{.Initials}}</span>
-        <span class="side__who"><b>{{.Who}}</b><span>{{.User}}</span></span>
+        <span class="side__who"><b>{{.Who}}</b><span>{{.Sub}}</span></span>
       </a>
       <button type="submit" class="btn btn--ghost btn--icon" aria-label="Sign out" title="Sign out">{{icon "logout"}}</button>
     </form>

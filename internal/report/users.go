@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/samumatic/commute-start-optimizer/internal/collector"
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
 
@@ -189,33 +190,185 @@ func (s *Server) setPassword(r *http.Request, id int64, pw string) error {
 type usersView struct {
 	shell
 	Me      int64
-	Users   []store.User
+	People  []person
+	Sel     *person // the person whose panel is open (users?u=ID)
+	New     bool    // the add-account panel is open (users?new=1)
 	Errors  map[string]string
 	Done    string
 	Min     int
 	SignUp  bool
 	OIDC    bool
+	SSOName string
 	NewUser struct{ Username, Name, Role string }
+
+	// tiles
+	Admins, ActiveWeek int
+	NeverIn            []string // names of people who never signed in
+	Load               *usersLoad
+}
+
+// person is one account with what an admin wants to know at a glance.
+type person struct {
+	store.User
+	Commutes, Paused int
+	Calls, Pct       int    // requests on the busiest day of the most loaded provider, and that as % of its cap
+	Seen             string // "Today 08:12", "Yesterday", "Wed 2 Dec"; "" = never
+	Recent           bool   // seen in the last 7 days
+	Tokens           int
+	TokenUsed        string // when a token last read data, "" = never
+}
+
+// SeenPhrase is the last visit as a phrase: "seen today 08:12", "seen Wed 2 Dec", "never signed in".
+func (p person) SeenPhrase() string {
+	switch {
+	case p.Seen == "":
+		return "never signed in"
+	case strings.HasPrefix(p.Seen, "Today"), p.Seen == "Yesterday":
+		return "seen " + strings.ToLower(p.Seen)
+	}
+	return "seen " + p.Seen
+}
+
+// Initials for the person's avatar.
+func (p person) Initials() string { return initials(p.Name()) }
+
+// usersLoad is the projected requests of everyone on the busiest day of the provider closest to its cap.
+type usersLoad struct {
+	Provider       string
+	Calls, Cap     int
+	Pct            int
+	Level, PeakDay string
 }
 
 func (s *Server) usersGet(w http.ResponseWriter, r *http.Request) {
-	s.renderUsers(w, r, http.StatusOK, &usersView{Done: r.URL.Query().Get("done")})
+	q := r.URL.Query()
+	v := &usersView{Done: q.Get("done"), New: q.Get("new") != ""}
+	if id, err := strconv.ParseInt(q.Get("u"), 10, 64); err == nil {
+		v.Sel = &person{User: store.User{ID: id}}
+	}
+	s.renderUsers(w, r, http.StatusOK, v)
+}
+
+// seenLabel says when, relative to now: "Today 08:12", "Yesterday", else the date.
+func seenLabel(t, now time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	t = t.In(now.Location())
+	switch daysAhead(time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, now.Location()), now) {
+	case 0:
+		return "Today " + t.Format("15:04")
+	case -1:
+		return "Yesterday"
+	}
+	return fmtDate(t, now, false)
 }
 
 func (s *Server) renderUsers(w http.ResponseWriter, r *http.Request, code int, v *usersView) {
+	ctx := r.Context()
 	cfg := s.Live.Get()
-	v.shell, v.Me, v.Min, v.SignUp, v.OIDC = s.frame(r, "users"), uid(r), minPassword, cfg.SignUp, cfg.OIDCEnabled()
+	v.shell, v.Me, v.Min, v.SignUp, v.OIDC, v.SSOName = s.frame(r, "users"), uid(r), minPassword, cfg.SignUp, cfg.OIDCEnabled(), cfg.OIDCName
 	if v.Errors == nil {
 		v.Errors = map[string]string{}
 	}
-	us, err := s.Store.Users(r.Context())
-	if err != nil {
+	fail := func(err error) {
 		slog.Error("users", "err", err)
 		http.Error(w, "loading accounts failed", http.StatusInternalServerError)
+	}
+	us, err := s.Store.Users(ctx)
+	if err != nil {
+		fail(err)
 		return
 	}
-	v.Users = us
+	all, err := s.Store.Commutes(ctx)
+	if err != nil {
+		fail(err)
+		return
+	}
+	now := s.now().In(cfg.Location)
+
+	// The provider closest to its cap on its busiest day, and each person's part of that day.
+	var peak *collector.Budget
+	bs := collector.Budgets(cfg, all)
+	for i := range bs {
+		if peak == nil || bs[i].Peak*max(peak.Cap, 1) > peak.Peak*max(bs[i].Cap, 1) {
+			peak = &bs[i]
+		}
+	}
+	if peak != nil {
+		v.Load = &usersLoad{Provider: providerName(peak.Provider), Calls: peak.Peak, Cap: peak.Cap, PeakDay: peak.PeakDay.String(), Level: "ok"}
+		v.Load.Pct = pct(peak.Peak, peak.Cap)
+		if peak.Over() {
+			v.Load.Level = "over"
+		} else if v.Load.Pct >= 80 {
+			v.Load.Level = "warn"
+		}
+	}
+	mine := map[int64][]store.Commute{}
+	for _, c := range all {
+		mine[c.UserID] = append(mine[c.UserID], c)
+	}
+	for _, u := range us {
+		p := person{User: u, Seen: seenLabel(u.LastSeen, now), Recent: !u.LastSeen.IsZero() && now.Sub(u.LastSeen) < 7*24*time.Hour}
+		for _, c := range mine[u.ID] {
+			p.Commutes++
+			if !c.Enabled {
+				p.Paused++
+			}
+		}
+		if peak != nil {
+			for _, b := range collector.Budgets(cfg, mine[u.ID]) {
+				if b.Provider == peak.Provider {
+					p.Calls = b.PerDay[peak.PeakDay]
+				}
+			}
+			p.Pct = pct(p.Calls, peak.Cap)
+		}
+		if u.Admin() {
+			v.Admins++
+		}
+		if p.Recent {
+			v.ActiveWeek++
+		}
+		if u.LastSeen.IsZero() {
+			v.NeverIn = append(v.NeverIn, u.Name())
+		}
+		if v.Sel != nil && v.Sel.ID == u.ID {
+			ts, err := s.Store.Tokens(ctx, u.ID)
+			if err != nil {
+				fail(err)
+				return
+			}
+			p.Tokens = len(ts)
+			var last time.Time
+			for _, t := range ts {
+				if t.LastUsed.After(last) {
+					last = t.LastUsed
+				}
+			}
+			p.TokenUsed = strings.ToLower(seenLabel(last, now))
+			sel := p
+			v.Sel = &sel
+		}
+		v.People = append(v.People, p)
+	}
+	if v.Sel != nil && v.Sel.Username == "" { // unknown id
+		v.Sel = nil
+	}
+	if v.Sel != nil {
+		v.New = false
+	}
 	render(w, usersPage, code, v)
+}
+
+func pct(n, cap int) int {
+	if cap <= 0 {
+		if n > 0 {
+			return 100
+		}
+		return 0
+	}
+	return min(100, n*100/cap)
 }
 
 func (s *Server) usersPost(w http.ResponseWriter, r *http.Request) {
@@ -224,10 +377,20 @@ func (s *Server) usersPost(w http.ResponseWriter, r *http.Request) {
 	v := &usersView{Errors: map[string]string{}}
 	fail := func(field, msg string) {
 		v.Errors[field] = msg
+		if id, err := strconv.ParseInt(field, 10, 64); err == nil {
+			v.Sel = &person{User: store.User{ID: id}}
+		} else {
+			v.New = true
+		}
 		s.renderUsers(w, r, http.StatusUnprocessableEntity, v)
 	}
-	done := func(msg string) {
-		http.Redirect(w, r, "users?"+url.Values{"done": {msg}}.Encode(), http.StatusSeeOther)
+	// done goes back to the list, or to the person's panel when they are still there
+	done := func(msg string, id int64) {
+		q := url.Values{"done": {msg}}
+		if id != 0 {
+			q.Set("u", strconv.FormatInt(id, 10))
+		}
+		http.Redirect(w, r, "users?"+q.Encode(), http.StatusSeeOther)
 	}
 	if f("action") == "create" {
 		v.NewUser.Username, v.NewUser.Name, v.NewUser.Role = f("username"), f("name"), f("role")
@@ -248,7 +411,8 @@ func (s *Server) usersPost(w http.ResponseWriter, r *http.Request) {
 			fail("create", "That password can't be used (at most 72 bytes).")
 			return
 		}
-		_, err = s.Store.CreateUser(ctx, store.User{Username: v.NewUser.Username, DisplayName: v.NewUser.Name, Role: v.NewUser.Role}, string(hash), false)
+		nu := store.User{Username: v.NewUser.Username, DisplayName: v.NewUser.Name, Role: v.NewUser.Role}
+		_, err = s.Store.CreateUser(ctx, nu, string(hash), false)
 		if errors.Is(err, store.ErrUserExists) {
 			fail("create", "That user name is taken.")
 			return
@@ -259,7 +423,11 @@ func (s *Server) usersPost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.Info("account created by admin", "user", v.NewUser.Username, "role", v.NewUser.Role)
-		done("Account " + v.NewUser.Username + " created. Pass on the password; they can change it on their profile.")
+		msg := nu.Name() + " can sign in now"
+		if nu.Name() != nu.Username {
+			msg += " as " + nu.Username
+		}
+		done(msg+". Pass on the password; they can change it on their profile.", 0)
 		return
 	}
 
@@ -285,7 +453,7 @@ func (s *Server) usersPost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.Info("password reset by admin", "user", u.Username)
-		done("New password set for " + u.Username + ".")
+		done("New password set for "+u.Name()+".", id)
 	case "role":
 		role := store.RoleUser
 		if !u.Admin() {
@@ -302,7 +470,7 @@ func (s *Server) usersPost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.Info("role changed", "user", u.Username, "role", role)
-		done(u.Username + " is now " + map[string]string{store.RoleAdmin: "an admin", store.RoleUser: "a user"}[role] + ".")
+		done(u.Name()+" is now "+map[string]string{store.RoleAdmin: "an admin", store.RoleUser: "a user"}[role]+".", id)
 	case "unlink":
 		if !u.HasPassword {
 			fail(key, "Set a password first, or this account can't sign in any more.")
@@ -313,7 +481,7 @@ func (s *Server) usersPost(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "saving failed", http.StatusInternalServerError)
 			return
 		}
-		done("Single sign-on unlinked from " + u.Username + ".")
+		done("Single sign-on unlinked from "+u.Name()+".", id)
 	case "delete":
 		if id == uid(r) {
 			fail(key, "Delete your own account from your profile.")
@@ -330,7 +498,7 @@ func (s *Server) usersPost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.Info("account deleted by admin", "user", u.Username)
-		done("Account " + u.Username + " and its commutes deleted.")
+		done(u.Name()+"'s account and commutes deleted.", 0)
 	default:
 		http.Error(w, "unknown action", http.StatusBadRequest)
 	}

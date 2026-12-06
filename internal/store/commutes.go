@@ -325,7 +325,7 @@ func (s *Store) SampleCounts(ctx context.Context) (map[int64]int, error) {
 }
 
 // schemaVersion is bumped with each migration in migrate.
-const schemaVersion = 5
+const schemaVersion = 6
 
 // legacyRoute holds the settings keys of the single home <-> work route used before commutes,
 // with the defaults they had, so a database that never saved them migrates like the app behaved.
@@ -373,6 +373,11 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
+	if v < 6 {
+		if err := migrateV6(ctx, tx); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 		return err
 	}
@@ -396,6 +401,16 @@ func migrateV5(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `ALTER TABLE commutes ADD COLUMN place TEXT NOT NULL DEFAULT ''`)
+	return err
+}
+
+// v6: accounts remember their last signed-in visit (a fresh database has the column).
+func migrateV6(ctx context.Context, tx *sql.Tx) error {
+	cols, err := columns(ctx, tx, "users")
+	if err != nil || cols["last_seen"] {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `ALTER TABLE users ADD COLUMN last_seen TEXT`)
 	return err
 }
 

@@ -213,3 +213,16 @@ func TestMigrateV4Users(t *testing.T) {
 		t.Fatal("profiles table left")
 	}
 }
+
+func TestUserNameNeverEmail(t *testing.T) {
+	for in, want := range map[User]string{
+		{Username: "kim"}:                       "kim",
+		{Username: "kim", DisplayName: "Kim L"}: "Kim L",
+		{Username: "mira@example.org"}:          "mira",
+		{Username: "@odd"}:                      "@odd",
+	} {
+		if got := in.Name(); got != want {
+			t.Errorf("%+v: %q, want %q", in, got, want)
+		}
+	}
+}

@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
 
 func TestUsersAndRoles(t *testing.T) {
@@ -142,5 +144,64 @@ func TestUsersAndRoles(t *testing.T) {
 	// data export holds only the signed-in user's samples
 	if code, body := do(t, admin, srv, "GET", "/profile/export.csv", nil); code != 200 || !strings.HasPrefix(body, "fetched_at,") {
 		t.Fatalf("export: %d %.40s", code, body)
+	}
+}
+
+// The Users page shows each person's commutes, requests and last visit, opens one person in a
+// panel, and never shows an email-like user name.
+func TestUsersAtAGlance(t *testing.T) {
+	srv, _, st := settingsServer(t)
+	ctx := context.Background()
+	admin := client(t)
+	register(t, admin, srv)
+	do(t, admin, srv, "POST", "/settings", baseForm())
+	if code, _ := do(t, admin, srv, "POST", "/commute", commuteValues()); code != http.StatusSeeOther {
+		t.Fatalf("commute: %d", code)
+	}
+	if _, err := st.CreateUser(ctx, store.User{Username: "mira@example.org", SSO: "iss|mira"}, "", false); err != nil {
+		t.Fatal(err)
+	}
+
+	code, body := do(t, admin, srv, "GET", "/users", nil)
+	if code != 200 {
+		t.Fatalf("users: %d", code)
+	}
+	if strings.Contains(body, "mira@example.org") || !strings.Contains(body, "<b>mira</b>") {
+		t.Fatal("email shown instead of the name")
+	}
+	for _, want := range []string{"Active this week", "1 <small>of 2</small>", "mira never signed in", "Busiest day", "Today "} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("list lacks %q", want)
+		}
+	}
+	if strings.Contains(body, `<aside class="drawer"`) {
+		t.Fatal("panel open without a pick")
+	}
+
+	// a person's panel; an unknown id shows just the list
+	if _, body := do(t, admin, srv, "GET", "/users?u=2", nil); !strings.Contains(body, `<aside class="drawer"`) || !strings.Contains(body, "never signed in") || !strings.Contains(body, "Delete mira") {
+		t.Fatal("panel for mira")
+	}
+	if _, body := do(t, admin, srv, "GET", "/users?u=1", nil); strings.Contains(body, `value="delete"`) {
+		t.Fatal("own account deletable from Users")
+	}
+	if _, body := do(t, admin, srv, "GET", "/users?u=99", nil); strings.Contains(body, `<aside class="drawer"`) {
+		t.Fatal("panel for an unknown id")
+	}
+
+	// a failed action reopens the person's panel with the error; success returns to it
+	if code, body := do(t, admin, srv, "POST", "/users", url.Values{"action": {"unlink"}, "id": {"2"}}); code != http.StatusUnprocessableEntity || !strings.Contains(body, "Set a password first") || !strings.Contains(body, `<aside class="drawer"`) {
+		t.Fatalf("unlink without password: %d", code)
+	}
+	if code, loc := do(t, admin, srv, "POST", "/users", url.Values{"action": {"password"}, "id": {"2"}, "password": {"miras-pass"}}); code != http.StatusSeeOther || !strings.Contains(loc, "u=2") {
+		t.Fatalf("password: %d %s", code, loc)
+	}
+	// a create error keeps the add panel open
+	if code, body := do(t, admin, srv, "POST", "/users", url.Values{"action": {"create"}, "username": {"x"}, "password": {"short"}, "password2": {"short"}}); code != http.StatusUnprocessableEntity || !strings.Contains(body, "Add an account") {
+		t.Fatalf("create error: %d", code)
+	}
+	// the first visit was recorded
+	if u, _ := st.User(ctx, 1); u.LastSeen.IsZero() {
+		t.Fatal("last visit not stored")
 	}
 }
