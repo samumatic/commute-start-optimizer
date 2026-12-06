@@ -176,8 +176,8 @@ func (c *Collector) Due(t time.Time, commutes []store.Commute) []Job {
 		jobs = append(jobs, c.DayJobs(t, "predicted", commutes)...)
 	}
 	for _, cm := range Active(commutes) {
-		if !slots.HasDay(cm.Weekdays, t.Weekday()) {
-			continue
+		if !cm.Runs(t) {
+			continue // not its day, or a public holiday: no trip to learn from
 		}
 		for _, s := range cm.On(t.Weekday()).Window.Clocks(c.Cfg.Step) {
 			if s == now {
@@ -194,7 +194,7 @@ func (c *Collector) DayJobs(d time.Time, kind string, commutes []store.Commute) 
 	now := c.Now()
 	wd := d.In(c.Cfg.Location).Weekday()
 	for _, cm := range Active(commutes) {
-		if !slots.HasDay(cm.Weekdays, wd) {
+		if !cm.Runs(d.In(c.Cfg.Location)) {
 			continue
 		}
 		for _, s := range cm.On(wd).Window.Clocks(c.Cfg.Step) {

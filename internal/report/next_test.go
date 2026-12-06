@@ -102,3 +102,32 @@ func TestNextBorrowsNearestSampledDay(t *testing.T) {
 		t.Fatalf("no data: %+v", n)
 	}
 }
+
+func TestNextSkipsPublicHoliday(t *testing.T) {
+	days, _ := slots.ParseWeekdays("Mon,Tue,Wed,Thu,Fri")
+	w, _ := slots.ParseWindow("06:30-08:30")
+	cm := store.Commute{Weekdays: days, Window: w, Origin: "51.614,7.197", Destination: "50.938,6.960"}
+	now := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC) // Thu after the window; Fri is Christmas Day
+	d, ok := nextDay(cm, now)
+	if got := dayLabel(d, now); !ok || got != "Mon 28 Dec" {
+		t.Fatalf("next day %q", got)
+	}
+	if got := skippedHoliday(cm, now, d); got != "Fri 25 Dec is Christmas Day" {
+		t.Errorf("skip %q", got)
+	}
+	if got := skippedHoliday(cm, now.AddDate(0, 0, -2), now); got != "" {
+		t.Errorf("no holiday passed: %q", got)
+	}
+}
+
+func TestWorkdaysDropsHolidays(t *testing.T) {
+	cm := store.Commute{Origin: "51.614,7.197", Destination: "50.938,6.960"}
+	pts := []store.Point{{LocalDate: "2026-12-24"}, {LocalDate: "2026-12-25"}, {LocalDate: "2026-12-28"}}
+	kept, dropped := cm.Workdays(pts)
+	if dropped != 1 || len(kept) != 2 || kept[1].LocalDate != "2026-12-28" {
+		t.Fatalf("kept %v, dropped %d", kept, dropped)
+	}
+	if kept, dropped := (store.Commute{Origin: "home", Destination: "work"}).Workdays(pts); dropped != 0 || len(kept) != 3 {
+		t.Fatalf("text addresses: kept %v, dropped %d", kept, dropped)
+	}
+}

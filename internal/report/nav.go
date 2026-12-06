@@ -113,7 +113,7 @@ func nextTrip(r navRow, now time.Time) store.Commute {
 	cur := slots.Clock(now.Hour()*60 + now.Minute())
 	best, found := r.Trips[0], false
 	for _, c := range r.Trips {
-		if !slots.HasDay(c.Weekdays, now.Weekday()) {
+		if !c.Runs(now) {
 			continue
 		}
 		w := c.On(now.Weekday()).Window
@@ -138,7 +138,7 @@ func nextTrip(r navRow, now time.Time) store.Commute {
 // todayLeave is when to leave on commute c today: the pick from its data, else the start of
 // today's window; "" when it has no trip today.
 func todayLeave(c store.Commute, now time.Time, picks map[int64]string) string {
-	if !slots.HasDay(c.Weekdays, now.Weekday()) {
+	if !c.Runs(now) {
 		return ""
 	}
 	if p := picks[c.ID]; p != "" {
@@ -252,7 +252,7 @@ func (s *Server) todayPicks(ctx context.Context, commutes []store.Commute, now t
 		return out
 	}
 	for _, c := range commutes {
-		if !slots.HasDay(c.Weekdays, now.Weekday()) {
+		if !c.Runs(now) {
 			continue
 		}
 		key := strconv.FormatInt(c.ID, 10) + "|" + prov + "|" + day + "|" + c.On(now.Weekday()).Window.String() + "|" + targetText(c)
@@ -267,6 +267,7 @@ func (s *Server) todayPicks(ctx context.Context, commutes []store.Commute, now t
 		if err != nil {
 			continue
 		}
+		obs, _ = c.Workdays(obs)
 		var xs []string
 		for _, x := range c.Span().Clocks(cfg.Step) {
 			xs = append(xs, x.String())

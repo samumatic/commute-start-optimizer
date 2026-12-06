@@ -233,6 +233,7 @@ func (s *Server) apiReport(w http.ResponseWriter, r *http.Request) {
 		apiFail(w, err)
 		return
 	}
+	obs, holidays := cm.Workdays(obs)
 	pred, err := s.Store.Points(ctx, cm, prov, "predicted")
 	if err != nil {
 		apiFail(w, err)
@@ -284,7 +285,8 @@ func (s *Server) apiReport(w http.ResponseWriter, r *http.Request) {
 		"provider":          prov,
 		"providers":         provs,
 		"observed_samples":  len(obs),
-		"note":              "durations in minutes; only samples for the commute's current addresses count",
+		"holiday_samples":   holidays,
+		"note":              "durations in minutes; only samples for the commute's current addresses count, public holidays left out",
 		"days":              out,
 		"months":            Months(obs),
 		"seasons":           Seasons(obs),

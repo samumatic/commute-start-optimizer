@@ -306,3 +306,22 @@ func TestSweepChecksAllAutobahns(t *testing.T) {
 		t.Fatalf("run: %+v %v", r, err)
 	}
 }
+
+func TestDueSkipsPublicHolidays(t *testing.T) {
+	loc, _ := time.LoadLocation("Europe/Berlin")
+	xmas := time.Date(2026, 12, 25, 0, 0, 0, 0, loc) // a Friday, Christmas Day
+	c, _, _ := setup(t, xmas)
+	german := commute(t, 1, "To work", "51.614,7.197", "50.938,6.960", "Mon,Tue,Wed,Thu,Fri", "05:00-09:00")
+	abroad := commute(t, 2, "Abroad", "52.370,4.895", "52.090,5.120", "Mon,Tue,Wed,Thu,Fri", "05:00-09:00")
+	cs := []store.Commute{german, abroad}
+	if j := c.Due(xmas.Add(5*time.Hour), cs); len(j) != 1 || j[0].Commute.ID != 2 {
+		t.Fatalf("Christmas Day 05:00: %+v", j)
+	}
+	c.Now = func() time.Time { return xmas.Add(3 * time.Hour) }
+	if j := c.DayJobs(xmas, "predicted", cs); len(j) != 25 {
+		t.Fatalf("Christmas Day forecast: %d jobs, want only the Dutch commute's 25", len(j))
+	}
+	if j := c.Due(xmas.AddDate(0, 0, -1).Add(5*time.Hour), cs); len(j) != 2 {
+		t.Fatalf("Christmas Eve is a workday: %+v", j)
+	}
+}

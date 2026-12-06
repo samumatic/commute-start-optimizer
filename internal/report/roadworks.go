@@ -15,7 +15,6 @@ import (
 
 	"github.com/samumatic/commute-start-optimizer/internal/geo"
 	"github.com/samumatic/commute-start-optimizer/internal/roadworks"
-	"github.com/samumatic/commute-start-optimizer/internal/slots"
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
 
@@ -838,7 +837,7 @@ func clash(v rwView, c store.Commute, now time.Time, loc *time.Location) string 
 		}
 		start := w.From.In(loc)
 		for d := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, loc); d.Before(w.To); d = d.AddDate(0, 0, 1) {
-			if !slots.HasDay(c.Weekdays, d.Weekday()) {
+			if !c.Runs(d) {
 				continue
 			}
 			win := c.On(d.Weekday()).Window

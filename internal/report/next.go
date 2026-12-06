@@ -19,6 +19,7 @@ type nextView struct {
 	At     time.Time      // the pick as an instant, for the "in 25 min" countdown
 	Day    string         // the trip's weekday, "Monday"
 	From   string         // the weekday whose pick stands in while the trip's own weekday has no drives
+	Skip   string         // a public holiday passed over on the way to the trip: "Fri 25 Dec is Christmas Day"
 }
 
 // LeaveAt is At for a <time datetime> and the page's countdown; empty when unknown.
@@ -42,7 +43,7 @@ func (n nextView) Safer() *OnTime {
 func nextDay(cm store.Commute, now time.Time) (time.Time, bool) {
 	for i := 0; i < 8; i++ {
 		d := now.AddDate(0, 0, i)
-		if !slots.HasDay(cm.Weekdays, d.Weekday()) {
+		if !cm.Runs(d) {
 			continue
 		}
 		if i == 0 && cm.On(d.Weekday()).Window.To < slots.ClockOf(now) {
@@ -161,7 +162,8 @@ func newNext(cm store.Commute, recs []Recommendation, months []MonthStat, now ti
 		rec, borrowed, _ = pickFor(recs, d.Weekday())
 		at = leaveAt(d, rec.Slot)
 	}
-	n := &nextView{When: dayLabel(d, now), Rec: rec, Others: othersText(rec, recs), At: at, Day: weekdayNames[d.Weekday()]}
+	n := &nextView{When: dayLabel(d, now), Rec: rec, Others: othersText(rec, recs), At: at, Day: weekdayNames[d.Weekday()],
+		Skip: skippedHoliday(cm, now, d)}
 	if borrowed {
 		n.From = weekdayNames[rec.Weekday]
 	}
@@ -174,6 +176,24 @@ func newNext(cm store.Commute, recs []Recommendation, months []MonthStat, now ti
 		n.Since = monthName(months[0].Month)
 	}
 	return n
+}
+
+// skippedHoliday names the first public holiday on one of the commute's days from now up to the trip
+// day d, so the page can say why the next trip is later than usual; "" when none was passed over.
+func skippedHoliday(cm store.Commute, now, d time.Time) string {
+	for i := 0; i < daysAhead(d, now); i++ {
+		day := now.AddDate(0, 0, i)
+		if !slots.HasDay(cm.Weekdays, day.Weekday()) {
+			continue
+		}
+		if i == 0 && cm.On(day.Weekday()).Window.To < slots.ClockOf(now) {
+			continue
+		}
+		if h := cm.Holiday(day); h != "" {
+			return day.Format("Mon 2 Jan") + " is " + h
+		}
+	}
+	return ""
 }
 
 // leaveAt is clock slot ("07:10") on day d, in d's time zone; zero if slot doesn't parse.

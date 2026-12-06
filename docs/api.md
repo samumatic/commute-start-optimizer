@@ -17,7 +17,7 @@ Without an `Authorization` header, a signed-in browser session works too. A wron
 | Endpoint | Returns |
 | --- | --- |
 | `GET /api/v1/status` | Settings without secrets (time zone, step, schedule, daily caps), providers with a key, commutes, sample counts per commute/provider/kind, request use of the last 14 days, the last 5 errors |
-| `GET /api/v1/report?commute=ID&provider=tomtom` | The numbers behind a commute's report: per-weekday slot stats and best departure, months, seasons, latest prediction. Durations in minutes. `commute` defaults to the first commute, `provider` to the one the page shows |
+| `GET /api/v1/report?commute=ID&provider=tomtom` | The numbers behind a commute's report: per-weekday slot stats and best departure, months, seasons, latest prediction. Durations in minutes. Drives on public holidays (German states, at either end of the route) are left out; `holiday_samples` counts them. `commute` defaults to the first commute, `provider` to the one the page shows |
 | `GET /api/v1/query?sql=SELECT…` or `POST /api/v1/query` with the SQL as body | Rows of one read-only `SELECT` |
 
 ## Query endpoint
