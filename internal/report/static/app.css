@@ -520,7 +520,7 @@ code.clip { display: block; overflow: hidden; text-overflow: ellipsis; white-spa
 .rw__meta { font-size: 12px; color: var(--color-fg-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rw__chev { display: flex; align-items: center; gap: var(--space-4); color: var(--color-fg-subtle); font-size: 12px; }
 .rw__chev svg { transition: transform var(--transition-base); }
-.rw[open] .rw__chev svg { transform: rotate(180deg); }
+.rw[open] > summary .rw__chev svg { transform: rotate(180deg); }
 .rw__new { color: var(--color-warning-fg, var(--color-fg-default)); font-weight: 500; }
 /* A row's key numbers: what it costs and how long it stays. Everything else is under Details. */
 .rw__nums { display: flex; gap: var(--space-12); flex: none; }
@@ -830,6 +830,8 @@ code.clip { display: block; overflow: hidden; text-overflow: ellipsis; white-spa
 .rw-stop.is-current .rw summary { background: color-mix(in srgb, var(--color-accent-default) 14%, transparent); }
 .rw-stop.is-current .rw-stop__km { color: var(--color-fg-default); font-weight: 600; }
 .rw-stop.is-flash .rw summary, .rw-list > li.is-flash summary { background: var(--color-accent-subtle); }
+/* a merged stop's parts: the direction is the drive's own, so it goes */
+.rw-parts .rw__title > span { display: none; }
 .rw-nearby { margin-top: var(--space-16); }
 .rw-nearby > summary { display: flex; align-items: center; gap: var(--space-6); list-style: none; cursor: pointer; font-size: 13px; color: var(--color-fg-muted); min-height: 32px; }
 .rw-nearby > summary::-webkit-details-marker { display: none; }
