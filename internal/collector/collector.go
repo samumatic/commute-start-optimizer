@@ -179,7 +179,7 @@ func (c *Collector) Due(t time.Time, commutes []store.Commute) []Job {
 		if !cm.Runs(t) {
 			continue // not its day, or a public holiday: no trip to learn from
 		}
-		for _, s := range cm.On(t.Weekday()).Window.Clocks(c.Cfg.Step) {
+		for _, s := range cm.Slots(t.Weekday(), c.Cfg.Step) {
 			if s == now {
 				jobs = append(jobs, Job{cm, t, "observed"})
 			}
@@ -197,7 +197,7 @@ func (c *Collector) DayJobs(d time.Time, kind string, commutes []store.Commute) 
 		if !cm.Runs(d.In(c.Cfg.Location)) {
 			continue
 		}
-		for _, s := range cm.On(wd).Window.Clocks(c.Cfg.Step) {
+		for _, s := range cm.Slots(wd, c.Cfg.Step) {
 			dep := s.On(d, c.Cfg.Location)
 			if kind == "predicted" && !dep.After(now) {
 				continue // APIs reject past departure times

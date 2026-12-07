@@ -50,6 +50,20 @@ func ParseWindow(s string) (Window, error) {
 	return Window{from, to}, nil
 }
 
+// Grid lists the times in the window that are whole multiples of every, counted from midnight, so
+// windows that start at different times still share departures.
+func (w Window) Grid(every time.Duration) []Clock {
+	m := Clock(every / time.Minute)
+	if m <= 0 {
+		return nil
+	}
+	var out []Clock
+	for c := (w.From + m - 1) / m * m; c <= w.To; c += m {
+		out = append(out, c)
+	}
+	return out
+}
+
 // Clocks lists every departure slot in the window, step apart, inclusive of both ends when aligned.
 func (w Window) Clocks(step time.Duration) []Clock {
 	m := Clock(step / time.Minute)

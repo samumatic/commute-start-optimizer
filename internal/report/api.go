@@ -243,7 +243,7 @@ func (s *Server) apiReport(w http.ResponseWriter, r *http.Request) {
 	days := append([]time.Weekday(nil), cm.Weekdays...)
 	sort.Slice(days, func(i, j int) bool { return (days[i]+6)%7 < (days[j]+6)%7 })
 	var xs []string
-	for _, c := range cm.Span().Clocks(cfg.Step) {
+	for _, c := range cm.SpanSlots(cfg.Step) {
 		xs = append(xs, c.String())
 	}
 	var out []apiDay

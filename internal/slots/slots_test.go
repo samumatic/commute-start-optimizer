@@ -43,3 +43,11 @@ func TestClockOnDST(t *testing.T) {
 		t.Fatalf("winter: got UTC hour %d", got)
 	}
 }
+
+func TestWindowGrid(t *testing.T) {
+	w, _ := ParseWindow("06:45-08:30")
+	g := w.Grid(30 * time.Minute) // on the half hours from midnight, not from 06:45
+	if len(g) != 4 || g[0].String() != "07:00" || g[3].String() != "08:30" {
+		t.Fatalf("got %v", g)
+	}
+}

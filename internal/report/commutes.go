@@ -87,6 +87,7 @@ type commuteForm struct {
 	StepMin   int
 	FromSetup bool // the first-run guide sent the user here
 	Summary   formSummary
+	Every     []everyOption // "Sample every" choices
 }
 
 var dayOrder = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
@@ -106,6 +107,7 @@ func formOf(cfg *config.Config, c store.Commute) *commuteForm {
 		v.Target = c.Target.String()
 	}
 	v.PerDay = len(c.PerDay) > 0
+	v.Every = everyOptions(cfg.Step, c)
 	for _, n := range dayOrder {
 		d, _ := slots.ParseWeekdays(n)
 		t := c.On(d[0])
@@ -243,6 +245,11 @@ func (s *Server) commutePost(w http.ResponseWriter, r *http.Request) {
 		if len(dayErrs) > 0 {
 			errs["perday"] = "Fix the times marked below."
 		}
+	}
+	if e, ok := parseEvery(cfg.Step, f("every")); ok {
+		next.EveryMin = e
+	} else {
+		errs["every"] = "Pick one of the offered intervals."
 	}
 	switch next.Provider = f("provider"); next.Provider {
 	case "", "google", "tomtom":

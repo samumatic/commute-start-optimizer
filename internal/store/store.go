@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS commutes (
 	enabled           INTEGER NOT NULL DEFAULT 1,
 	position          INTEGER NOT NULL DEFAULT 0,
 	user_id           INTEGER,          -- owner
-	place             TEXT    NOT NULL DEFAULT '' -- name of the route in the sidebar; empty = derived
+	place             TEXT    NOT NULL DEFAULT '', -- name of the route in the sidebar; empty = derived
+	every_min         INTEGER NOT NULL DEFAULT 0   -- sample every N minutes; 0 = the app's step
 );
 
 -- per-weekday departure window and arrival target of a commute with "different times per day"
