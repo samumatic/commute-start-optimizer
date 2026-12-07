@@ -238,7 +238,7 @@ func (s *Server) registerGet(w http.ResponseWriter, r *http.Request) {
 func (s *Server) registerPost(w http.ResponseWriter, r *http.Request) {
 	user := strings.TrimSpace(r.PostFormValue("username"))
 	name := strings.TrimSpace(r.PostFormValue("name"))
-	pw := r.PostFormValue("password") // one field with Show, no repeat
+	pw, pw2 := r.PostFormValue("password"), r.PostFormValue("password2")
 	open, first, err := s.registration(r.Context())
 	if err != nil || !open {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -252,6 +252,8 @@ func (s *Server) registerPost(w http.ResponseWriter, r *http.Request) {
 		v.Error = "Pick a user name (up to 64 characters)."
 	case len([]rune(pw)) < minPassword:
 		v.Error = fmt.Sprintf("The password needs at least %d characters.", minPassword)
+	case pw != pw2:
+		v.Error = "The two passwords don't match."
 	}
 	if v.Error != "" {
 		s.renderAuth(w, http.StatusUnprocessableEntity, v)
