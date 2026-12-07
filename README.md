@@ -26,17 +26,15 @@
        ports:
          - "8080:8080"
        volumes:
-         - commute-data:/data
+         - wannlos-data:/data
    volumes:
-     commute-data:
+     wannlos-data:
    ```
 
 2. Open `http://localhost:8080` and create your account. The first account is the admin.
 3. Follow the short setup. It explains how to get a free API key, checks the key, then asks for your addresses.
 
 Everything you enter stays in the SQLite file on the `/data` volume.
-
-This project was called commute-start-optimizer until December 2026. The old image name `ghcr.io/samumatic/commute-start-optimizer` keeps getting updates until March 2027. To move, change only the `image:` line in your compose file to `ghcr.io/samumatic/wannlos:latest`; your volume and data stay as they are.
 
 Several people can share one instance: each has their own commutes, report and API tokens. The admin adds accounts on the Users page, or opens sign-up (off by default); single sign-on (OIDC) creates an account for each allowed person at their first sign-in.
 

@@ -40,11 +40,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          # The repo was renamed from commute-start-optimizer; keep pushing the old image name
-          # until 2027-03-07 so existing installs keep updating, then drop the second line.
-          images: |
-            ghcr.io/${{ github.repository }}
-            ghcr.io/samumatic/commute-start-optimizer
+          images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha

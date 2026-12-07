@@ -118,7 +118,7 @@ func LoadWith(saved map[string]string) (*Config, error) {
 		OIDCName:         get("OIDC_NAME"),
 		PublicReport:     get("PUBLIC_REPORT") == "on",
 		SignUp:           get("SIGNUP") == "on",
-		DBPath:           envOr("COMMUTE_DB", "/data/commute.db"),
+		DBPath:           envOr("COMMUTE_DB", "/data/wannlos.db"),
 		Listen:           envOr("COMMUTE_LISTEN", ":8080"),
 	}
 	var err error

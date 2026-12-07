@@ -19,7 +19,7 @@ COPY --from=build /out/wannlos /wannlos
 # Pre-create /data owned by nonroot so a fresh named volume is writable.
 COPY --from=build --chown=65532:65532 /out/data /data
 VOLUME /data
-ENV COMMUTE_DB=/data/commute.db COMMUTE_LISTEN=:8080
+ENV COMMUTE_DB=/data/wannlos.db COMMUTE_LISTEN=:8080
 EXPOSE 8080
 USER nonroot:nonroot
 ENTRYPOINT ["/wannlos"]
