@@ -108,7 +108,7 @@ func TestCommuteFlow(t *testing.T) {
 	// a trip and its return trip are one route, named after the place; the header switches direction
 	_, body = do(t, c, srv, "GET", "/c/2", nil)
 	for _, want := range []string{"<h1>Work</h1>", `aria-label="Direction"`, `href="c/1">To work</a>`, `href="c/2" aria-current="page">Back home</a>`,
-		"commute-pause", `href="roadworks"`, "Add a commute", "<title>Work · Commute</title>", `class="side__subitem" href="c/2#trends"`} {
+		"commute-pause", `href="roadworks"`, "Add a commute", "<title>Work · Wannlos</title>", `class="side__subitem" href="c/2#trends"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("pair: missing %q", want)
 		}

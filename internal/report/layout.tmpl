@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Commute">
+<meta name="apple-mobile-web-app-title" content="Wannlos">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="{{asset "manifest.webmanifest"}}">
 <link rel="expect" href="#page-end" blocking="render">
@@ -27,14 +27,15 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
 </script>
 {{end}}
 
-{{define "brand"}}<span class="brand__mark"><svg class="ico ico--lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M19 7a2 2 0 1 0 0 -4a2 2 0 0 0 0 4"/><path d="M11 19h5.5a3.5 3.5 0 0 0 0 -7h-8a3.5 3.5 0 0 1 0 -7h4.5"/></svg></span>{{end}}
+{{define "brand"}}<span class="brand__mark"><svg class="brand__svg" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 10.5h2.5C10.5 10.5 11 21 16 21s5.5-11.5 9.5-11.5H28" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="16" cy="21" r="3.6" fill="#FF4700" style="stroke:var(--color-accent-default)" stroke-width="1.6"/></svg></span>{{end}}
+{{define "emptycurve"}}<svg class="empty__curve" viewBox="0 0 96 40" aria-hidden="true"><path d="M4 9h8c12 0 14 24 30 24s19-27 33-27h17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="2 6"/><circle cx="42" cy="33" r="4.5" fill="none" stroke="#FF4700" stroke-width="2"/></svg>{{end}}
 
 {{define "top"}}
 <a class="skip" href="#main">Skip to content</a>
 <div class="app">
   <input type="checkbox" id="nav" class="sr" aria-hidden="true" tabindex="-1">
   <aside class="side" id="side" aria-label="Main navigation">
-    <div class="brand">{{template "brand"}}<div><div class="brand__name">Commute</div><div class="brand__sub">Departure optimizer</div></div></div>
+    <div class="brand">{{template "brand"}}<div><div class="brand__name">Wannlos</div><div class="brand__sub">When to leave</div></div></div>
     {{if .Multi}}
     <a class="side__item" href="./"{{if .Today}} aria-current="page"{{end}}>{{icon "calendar-stats"}} Today</a>
     {{with .Nav}}

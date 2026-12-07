@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640">
+<rect width="1280" height="640" fill="#0F0E0C"/>
+<svg x="80" y="90" width="96" height="96" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#141414"/><path d="M4 10.5h2.5C10.5 10.5 11 21 16 21s5.5-11.5 9.5-11.5H28" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="16" cy="21" r="3.6" fill="#FF4700" stroke="#141414" stroke-width="1.6"/></svg>
+<text x="80" y="300" fill="#fff" font-family="Geist, system-ui, sans-serif" font-weight="650" font-size="104" letter-spacing="-3">Wannlos</text>
+<text x="80" y="370" fill="#DBDAD7" font-family="Geist, system-ui, sans-serif" font-weight="500" font-size="34">Wann los? The best time to leave,</text>
+<text x="80" y="414" fill="#DBDAD7" font-family="Geist, system-ui, sans-serif" font-weight="500" font-size="34">for every drive you make.</text>
+<text x="80" y="560" fill="#A8A29B" font-family="Geist Mono, ui-monospace, monospace" font-size="22">self-hosted · one Go binary · AGPL-3.0</text>
+<rect x="700" y="150" width="500" height="340" rx="24" fill="#141414" stroke="#2A2826" stroke-width="2"/>
+<g stroke="#2A2826" stroke-width="2"><line x1="740" x2="1160" y1="210" y2="210"/><line x1="740" x2="1160" y1="280" y2="280"/><line x1="740" x2="1160" y1="350" y2="350"/><line x1="740" x2="1160" y1="420" y2="420"/></g>
+<path d="M740 240h40c60 0 70 160 150 160s90-200 190-200h40" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+<circle cx="930" cy="400" r="11" fill="#FF4700" stroke="#141414" stroke-width="4"/>
+<text x="930" y="462" fill="#FF4700" font-family="Geist Mono, ui-monospace, monospace" font-size="26" font-weight="600" text-anchor="middle">leave 06:40</text>
+</svg>

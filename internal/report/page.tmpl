@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-<title>{{.Title}} · Commute</title>
+<title>{{.Title}} · Wannlos</title>
 {{with .Base}}<base href="{{.}}">{{end}}
 {{template "head"}}
 </head>
@@ -124,7 +124,7 @@
           </div>
           <div class="heat__scale">best<span class="heat__ramp"></span>{{.MaxFmt}}</div>
           {{else}}
-          <div class="empty"><span class="empty__icon">{{icon "chart-line"}}</span><b>No data yet</b><span>Nothing sampled in this window so far.</span></div>
+          <div class="empty">{{template "emptycurve"}}<b>No data yet</b><span>Nothing sampled in this window so far.</span></div>
           {{end}}
         </div>
       </div>

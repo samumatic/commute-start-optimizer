@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-<title>{{if .Register}}Create account{{else}}Sign in{{end}} · Commute</title>
+<title>{{if .Register}}Create account{{else}}Sign in{{end}} · Wannlos</title>
 {{template "head"}}
 </head>
 <body>
@@ -9,14 +9,14 @@
   <div class="split card{{if not .Rail}} split--intro{{end}}">
     {{if .Rail}}
     <aside class="rail">
-      <div class="rail__brand">{{template "brand"}}<b>Commute</b></div>
+      <div class="rail__brand">{{template "brand"}}<b>Wannlos</b></div>
       <p class="rail__lead">Set up this Commute instance. You become its admin.</p>
       {{template "rail-steps" .Rail}}
       <p class="rail__foot">{{icon "clock"}} About two minutes. Everything can be changed later in Settings.</p>
     </aside>
     {{else}}
     <aside class="rail rail--intro">
-      <div class="rail__brand">{{template "brand"}}<b>Commute</b></div>
+      <div class="rail__brand">{{template "brand"}}<b>Wannlos</b></div>
       <div class="sample" aria-label="Example of what the report shows">
         <span class="sample__k">{{icon "sunrise"}} Next trip · Home → Work <span class="badge">example</span></span>
         <b>Leave 07:10</b>
