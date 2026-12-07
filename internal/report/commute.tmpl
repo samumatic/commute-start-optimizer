@@ -9,9 +9,16 @@
   <div class="page-head">
     <div>
       <h1>{{if .IsNew}}Add a commute{{else}}Edit {{.Name}}{{end}}</h1>
-      <p>{{if .ReverseOf}}Return trip of {{.ReverseOf}}: start and destination are swapped, check the times.{{else}}One trip you make regularly. Its departure window is sampled every {{.StepMin}} minutes on the days you pick.{{end}}</p>
+      <p>{{if .ReverseOf}}Way back of {{.ReverseOf}}: start and destination are swapped, check the times.{{else if .IsNew}}One trip you make regularly. The summary shows what it will cost.{{else}}Changes apply from the next {{.StepMin}}-minute slot.{{end}}</p>
     </div>
-    <a class="btn btn--ghost btn--sm" href="{{if .IsNew}}./{{else}}c/{{.ID}}{{end}}">{{icon "arrow-back-up"}} {{if .IsNew}}Back{{else}}Back to the report{{end}}</a>
+    <div class="page-head__acts">
+      {{if .IsNew}}<input type="hidden" name="enabled" value="1" form="commute-form">{{else}}
+      <div class="seg seg--sm" role="radiogroup" aria-label="Sampling">
+        <label><input type="radio" name="enabled" value="1" form="commute-form" data-enabled{{if .Enabled}} checked{{end}}><span>Sampling</span></label>
+        <label><input type="radio" name="enabled" value="" form="commute-form" data-enabled{{if not .Enabled}} checked{{end}}><span>Paused</span></label>
+      </div>{{end}}
+      <a class="btn btn--ghost btn--sm" href="{{if .IsNew}}./{{else}}c/{{.ID}}{{end}}">{{icon "arrow-back-up"}} {{if .IsNew}}Back{{else}}Back to the report{{end}}</a>
+    </div>
   </div>
 
   {{if not .CanSearch}}
@@ -20,45 +27,35 @@
   {{if .Errors}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div><b>Not saved.</b>Fix the fields marked below.</div></div>{{end}}
 
   {{if .FromSetup}}<div class="alert alert--info" role="status">{{icon "info-circle"}}<div><b>Last setup step.</b>Search for start and destination, pick a suggestion each, check the window, then save.</div></div>{{end}}
-  <form method="post" action="commute" autocomplete="off" class="stack" id="commute-form">
+  {{if not .IsNew}}<form method="post" action="commute-delete" id="commute-delete" hidden data-confirm="Delete {{.Name}} and all its samples? This can't be undone."><input type="hidden" name="id" value="{{.ID}}"></form>{{end}}
+  <form method="post" action="commute" autocomplete="off" class="cform" id="commute-form"
+        data-step="{{.StepMin}}" data-predict="{{.Summary.PredictAt}}" data-provider="{{.Provider}}">
     <input type="hidden" name="id" value="{{.ID}}">
     {{if .FromSetup}}<input type="hidden" name="guide" value="1">{{end}}
+    <div class="cform__grid">
+    <div class="cform__main">
     <section class="card">
-      <div class="form-grid">
-        <div class="field{{if index .Errors "name"}} field--error{{end}}">
-          <label for="name">Name</label>
-          <input type="text" id="name" name="name" value="{{.Name}}" placeholder="To work, Back home, Football …" maxlength="60" required>
-          {{with index .Errors "name"}}<p class="err">{{.}}</p>{{end}}
-        </div>
-        <div class="field{{if index .Errors "place"}} field--error{{end}}">
-          <label for="place">Place name in the list <span class="badge">optional</span></label>
-          <input type="text" id="place" name="place" value="{{.Place}}" placeholder="Work, Football …" maxlength="40">
-          {{with index .Errors "place"}}<p class="err">{{.}}</p>{{else}}<p class="help">A trip and its return trip share one row, named after the place. Leave empty to use this commute's name without “To”.</p>{{end}}
-        </div>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card__head"><div><h2>Where</h2><p>Search an address or a place name, then pick a suggestion to pin the exact spot.</p></div></div>
-      <div class="form-grid">
+      <div class="card__head"><div><h2>Route</h2><p>Search an address or a place name, then pick a suggestion to pin the exact spot.</p></div></div>
+      <div class="stops">
+        <span class="stops__line" aria-hidden="true"><i class="stops__dot"></i><i class="stops__dot stops__dot--end"></i></span>
         {{template "addr" .Origin}}
+        <div class="stops__mid">
+          <button type="button" class="btn btn--outline btn--icon btn--sm" id="swap" title="Swap start and destination" aria-label="Swap start and destination">{{icon "arrows-up-down"}}</button>
+          <button type="button" class="btn btn--outline btn--sm" id="test"{{if not .CanSearch}} disabled{{end}}>{{icon "player-play"}} Test route now</button>
+          <span class="help" id="test-out">{{if .CanSearch}}One live drive with what is in the form; one request per provider.{{else}}Needs an API key.{{end}}</span>
+        </div>
         {{template "addr" .Dest}}
       </div>
-      <div class="card__foot">
-        <button type="button" class="btn btn--outline btn--sm" id="swap">{{icon "arrows-up-down"}} Swap</button>
-        <button type="button" class="btn btn--outline btn--sm" id="test"{{if not .CanSearch}} disabled{{end}}>{{icon "player-play"}} Test route now</button>
-        <span class="help" id="test-out">{{if .CanSearch}}Asks for one live drive with what is in the form; uses one request per provider from today's cap.{{else}}Needs an API key.{{end}}</span>
-      </div>
     </section>
 
     <section class="card">
-      <div class="card__head"><div><h2>When</h2><p>Departure times inside the window are sampled live, and once a day the provider's forecast for them is stored.</p></div></div>
-      <div class="form-grid">
-        <div class="field{{if index .Errors "weekdays"}} field--error{{end}}">
-          <span class="field__label">Days</span>
-          <div class="chips">{{range .Days}}<label class="chip"><input type="checkbox" name="weekday" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Name}}</span></label>{{end}}</div>
-          {{with index .Errors "weekdays"}}<p class="err">{{.}}</p>{{end}}
-        </div>
+      <div class="card__head"><div><h2>When</h2><p>Every departure in the window is sampled live, and once a day the provider's forecast for it is stored.</p></div></div>
+      <div class="field{{if index .Errors "weekdays"}} field--error{{end}}">
+        <span class="field__label">Days</span>
+        <div class="chips">{{range .Days}}<label class="chip"><input type="checkbox" name="weekday" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Name}}</span></label>{{end}}</div>
+        {{with index .Errors "weekdays"}}<p class="err">{{.}}</p>{{end}}
+      </div>
+      <div class="when">
         <div class="field{{if index .Errors "window"}} field--error{{end}}">
           <span class="field__label">{{icon "clock"}} Leave between</span>
           <div class="inline"><input type="time" name="from" value="{{.From}}" required aria-label="Earliest departure"> and <input type="time" name="to" value="{{.To}}" required aria-label="Latest departure"></div>
@@ -67,59 +64,93 @@
         <div class="field{{if index .Errors "target"}} field--error{{end}}">
           <label for="target">{{icon "flag"}} Arrive by <span class="badge">optional</span></label>
           <input type="time" id="target" name="target" value="{{.Target}}">
-          <p class="help">Then the report shows how likely each departure gets you there in time. Leave empty for none.</p>
           {{with index .Errors "target"}}<p class="err">{{.}}</p>{{end}}
         </div>
-        <label class="switch wide"><input type="checkbox" name="per_day" value="1" data-perday{{if .PerDay}} checked{{end}}><span><b>Different times per day</b><span class="help">E.g. later on Fridays, or an earlier start on Mondays. Each day starts with the times above.</span></span></label>
-        <div class="perday wide" data-perday-rows{{if not .PerDay}} hidden{{end}}>
-          {{with index .Errors "perday"}}<p class="err">{{.}}</p>{{end}}
-          <table>
-            <thead><tr><th>Day</th><th>Leave between</th><th>Arrive by</th></tr></thead>
-            <tbody>{{range .Days}}<tr data-day="{{.Name}}"{{if not .Checked}} hidden{{end}}{{if .Err}} class="field--error"{{end}}>
-              <th scope="row">{{.Name}}</th>
-              <td><div class="inline"><input type="time" name="d_{{.Name}}_from" value="{{.From}}" aria-label="{{.Name}}: earliest departure"> and <input type="time" name="d_{{.Name}}_to" value="{{.To}}" aria-label="{{.Name}}: latest departure"></div>{{with .Err}}<p class="err">{{.}}</p>{{end}}</td>
-              <td><input type="time" name="d_{{.Name}}_target" value="{{.Target}}" aria-label="{{.Name}}: arrive by"></td>
-            </tr>{{end}}</tbody>
-          </table>
-        </div>
+      </div>
+      {{with .Summary.Strip}}<div class="wstrip" data-strip aria-hidden="true">
+        <span class="wstrip__lab" data-strip-n>{{len .Ticks}} departures, every {{$.StepMin}} min</span>
+        <div class="wstrip__track"></div>
+        <div class="wstrip__win" style="left:{{printf "%.2f" .Left}}%;width:{{printf "%.2f" .Width}}%"></div>
+        {{range .Ticks}}<i class="wstrip__tick" style="left:{{printf "%.2f" .}}%"></i>{{end}}
+        {{if ge .Flag 0.0}}<div class="wstrip__flag" style="left:{{printf "%.2f" .Flag}}%"><span>arrive by {{$.Target}}</span></div>{{end}}
+        {{range .Axis}}<span class="wstrip__ax" style="left:{{printf "%.2f" .Pct}}%">{{.Label}}</span>{{end}}
+      </div>{{end}}
+      <p class="help">With an arrive-by time the report shows how likely each departure gets you there in time.</p>
+      <label class="switch"><input type="checkbox" name="per_day" value="1" data-perday{{if .PerDay}} checked{{end}}><span><b>Different times on some days</b><span class="help">E.g. later on Fridays. Each day starts with the times above.</span></span></label>
+      <div class="perday" data-perday-rows{{if not .PerDay}} hidden{{end}}>
+        {{with index .Errors "perday"}}<p class="err">{{.}}</p>{{end}}
+        <table>
+          <thead><tr><th>Day</th><th>Leave between</th><th>Arrive by</th></tr></thead>
+          <tbody>{{range .Days}}<tr data-day="{{.Name}}"{{if not .Checked}} hidden{{end}}{{if .Err}} class="field--error"{{end}}>
+            <th scope="row">{{.Name}}</th>
+            <td><div class="inline"><input type="time" name="d_{{.Name}}_from" value="{{.From}}" aria-label="{{.Name}}: earliest departure"> and <input type="time" name="d_{{.Name}}_to" value="{{.To}}" aria-label="{{.Name}}: latest departure"></div>{{with .Err}}<p class="err">{{.}}</p>{{end}}</td>
+            <td><input type="time" name="d_{{.Name}}_target" value="{{.Target}}" aria-label="{{.Name}}: arrive by"></td>
+          </tr>{{end}}</tbody>
+        </table>
       </div>
     </section>
 
     <section class="card">
-      <div class="card__head"><div><h2>Source</h2><p>Requests count against the providers' daily caps, shared by all commutes.</p></div></div>
+      <div class="card__head"><div><h2>Name</h2></div></div>
       <div class="form-grid">
-        <div class="field wide{{if index .Errors "provider"}} field--error{{end}}">
-          <span class="field__label">Ask</span>
-          <div class="chips">{{range .Providers}}<label class="chip"><input type="radio" name="provider" value="{{.Value}}"{{if eq .Value $.Provider}} checked{{end}}{{if and .NoKey (ne .Value $.Provider)}} disabled{{end}}><span>{{.Label}}{{if .NoKey}} (no key){{end}}</span></label>{{end}}</div>
-          {{range .Providers}}{{if and .NoKey (eq .Value $.Provider)}}<p class="err">{{.Label}} has no key, so this commute isn't sampled. Pick another source{{if $.Admin}} or <a href="settings#keys">add the key</a>{{end}}.</p>{{end}}{{end}}
-          <p class="help">Sources without a key can't be picked. Asking only one provider halves the requests this commute uses.</p>
-          {{with index .Errors "provider"}}<p class="err">{{.}}</p>{{end}}
+        <div class="field{{if index .Errors "name"}} field--error{{end}}">
+          <label for="name">Name</label>
+          <input type="text" id="name" name="name" value="{{.Name}}" placeholder="To work, Back home, Football …" maxlength="60" required>
+          {{with index .Errors "name"}}<p class="err">{{.}}</p>{{end}}
         </div>
-        <label class="switch wide"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}><span><b>Sample this commute</b><span class="help">Switch off to pause it; its data stays in the report.</span></span></label>
+        <div class="field{{if index .Errors "place"}} field--error{{end}}">
+          <label for="place">Sidebar row <span class="badge">optional</span></label>
+          <input type="text" id="place" name="place" value="{{.Place}}" placeholder="Work, Football …" maxlength="40">
+          {{with index .Errors "place"}}<p class="err">{{.}}</p>{{else}}<p class="help">Shared with the way back. Empty: the name without “To”.</p>{{end}}
+        </div>
       </div>
     </section>
+    </div>
 
-    <div class="savebar">
-      <span class="help">{{if .CallsPerDay}}≈ {{.CallsPerDay}} requests per provider on a sampled day.{{else}}Saved commutes start sampling at the next slot.{{end}}</span>
+    <aside class="card cform__rail" aria-label="Summary">
+      <div class="cform__sec">
+        <h3>This commute</h3>
+        <p class="cform__sent" data-sentence>{{.Summary.Sentence}}</p>
+      </div>
+      <div class="cform__sec">
+        <h3>Requests per sampled day</h3>
+        <p class="cform__sum"><b data-deps>{{.Summary.Departures}}</b> departures · <b data-calls>≈ {{.Summary.Calls}}</b> requests per provider</p>
+        <div class="cform__ask{{if index .Errors "provider"}} field--error{{end}}">
+          <span class="field__label">Ask</span>
+          <div class="seg seg--sm seg--block" role="radiogroup" aria-label="Ask">{{range .Providers}}<label><input type="radio" name="provider" value="{{.Value}}"{{if eq .Value $.Provider}} checked{{end}}{{if and .NoKey (ne .Value $.Provider)}} disabled{{end}}><span>{{if eq .Value ""}}Both{{else if eq .Value "google"}}Google{{else}}TomTom{{end}}</span></label>{{end}}</div>
+        </div>
+        {{range .Providers}}{{if and .NoKey (eq .Value $.Provider)}}<p class="err">{{.Label}} has no key, so this commute isn't sampled. Pick another source{{if $.Admin}} or <a href="settings#keys">add the key</a>{{end}}.</p>{{end}}{{end}}
+        {{with index .Errors "provider"}}<p class="err">{{.}}</p>{{end}}
+        {{range .Summary.Providers}}<div class="cform__cap" data-cap="{{.Cap}}" data-prov="{{.Name}}" data-others="{{.OthersJSON}}">
+          <div class="cform__capl"><span>{{.Label}}</span><span data-cap-text>{{if .Asked}}<b>{{.Mine}}</b> + {{.OthersPeak}} of {{.Cap}}{{else}}not asked · {{.OthersPeak}} of {{.Cap}}{{end}}</span></div>
+          <div class="meter cform__meter meter--{{.Level}}"><i class="cform__mine" style="width:{{printf "%.1f" .MinePct}}%"></i><i class="cform__others" style="width:{{printf "%.1f" .OthersPct}}%"></i></div>
+        </div>{{else}}<p class="help">No provider has a key yet, so nothing is sampled.</p>{{end}}
+        {{if .Summary.Providers}}<p class="help" data-paused-note{{if .Enabled}} hidden{{end}}>Paused: this commute uses no requests.</p>
+        <p class="help">Bright: this commute on its busiest day. Dim: everyone's other commutes.</p>{{end}}
+      </div>
+      <div class="cform__sec">
+        <h3>Way back</h3>
+        {{with .Summary.Back}}<div class="cform__back"><span><b>{{.Name}}</b><span>{{.Window}} · {{.Days}}</span></span><a href="commute?id={{.ID}}">Edit {{icon "chevron-right"}}</a></div>
+        {{else}}{{if .Summary.CanAddBack}}<label class="switch"><input type="checkbox" name="also_back" value="1"{{if .Summary.AddBack}} checked{{end}}><span><b>Also add the way back</b><span class="help" data-back-text>{{if and .Summary.BackFrom .Summary.BackTo}}From {{.Summary.BackFrom}} back to {{.Summary.BackTo}}, {{.Summary.BackWindow}}.{{else}}Start and destination swapped, {{.Summary.BackWindow}}.{{end}} You can change it after saving.</span></span></label>
+        {{else if .ReverseOf}}<p class="help">This is the way back of {{.ReverseOf}}.</p>
+        {{else}}<p class="help">None yet.</p><a class="btn btn--outline btn--sm" href="commute?reverse={{.ID}}">{{icon "arrows-up-down"}} Add the way back</a>{{end}}{{end}}
+      </div>
+      <div class="cform__sec cform__save">
+        <button type="submit" class="btn btn--primary">{{if .IsNew}}{{icon "plus"}} Add commute{{else}}{{icon "check"}} Save commute{{end}}</button>
+        <a class="btn btn--ghost btn--sm" href="{{if .IsNew}}./{{else}}c/{{.ID}}{{end}}">Cancel</a>
+        {{if not .IsNew}}<button type="submit" form="commute-delete" class="btn btn--ghost btn--sm cform__del">{{icon "trash"}} Delete this commute…</button>{{end}}
+      </div>
+    </aside>
+
+    <div class="savebar cform__bar">
+      <span class="savebar__state cform__barstate"><b data-bar>{{.Summary.Departures}} departures · ≈ {{.Summary.Calls}} requests</b><span>per provider on a sampled day</span></span>
       <span class="row-actions">
-        <a class="btn btn--ghost" href="{{if .IsNew}}./{{else}}c/{{.ID}}{{end}}">Cancel</a>
         <button type="submit" class="btn btn--primary">{{if .IsNew}}{{icon "plus"}} Add commute{{else}}{{icon "check"}} Save commute{{end}}</button>
       </span>
     </div>
+    </div>
+    {{if not .IsNew}}<p class="cform__bardel"><button type="submit" form="commute-delete" class="btn btn--ghost btn--sm cform__del">{{icon "trash"}} Delete this commute…</button></p>{{end}}
   </form>
-
-  {{if not .IsNew}}
-  <section class="card" style="margin-top:16px">
-    <details class="danger-zone">
-      <summary>Delete this commute</summary>
-      <form method="post" action="commute-delete" class="inline" data-confirm="Delete {{.Name}} and all its samples? This can't be undone.">
-        <input type="hidden" name="id" value="{{.ID}}">
-        <span class="help">Stops sampling and deletes it with all its samples. To keep them, <a href="profile#data">download your data</a> first.</span>
-        <button type="submit" class="btn btn--danger btn--sm">{{icon "trash"}} Delete {{.Name}}</button>
-      </form>
-    </details>
-  </section>
-  {{end}}
 {{template "bottom" .}}
 <script>
 (function () {
@@ -252,6 +283,112 @@
   document.querySelectorAll('input[name=weekday]').forEach(function (b) { b.addEventListener('change', days); });
   sw.addEventListener('change', function () { if (sw.checked) follow(); box.hidden = !sw.checked; });
   days();
+})();
+// The summary beside the form follows what is typed: the sentence, the window strip, departures and
+// requests per provider against the shared caps (same count as the server: one live request per
+// departure, plus the forecast for departures after the daily forecast run).
+(function () {
+  const form = document.getElementById('commute-form');
+  if (!form) return;
+  const step = +form.dataset.step || 10, predict = +form.dataset.predict || 0;
+  const order = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const wdIdx = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  const $ = s => form.querySelector(s);
+  const mins = v => { const m = /^(\d{1,2}):(\d{2})/.exec(v || ''); return m ? +m[1] * 60 + +m[2] : null; };
+  const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  const esc = t => t.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function days() { return order.filter(d => { const b = $('input[name=weekday][value=' + d + ']'); return b && b.checked; }); }
+  function times(d) {
+    const own = $('[data-perday]') && $('[data-perday]').checked;
+    const k = n => own ? $('input[name=d_' + d + '_' + n + ']').value : $('input[name=' + n + ']').value;
+    return { from: mins(k('from')), to: mins(k('to')), target: mins(k('target')) };
+  }
+  function count(t) {
+    let deps = 0, calls = 0;
+    if (t.from === null || t.to === null || t.to < t.from) return [0, 0];
+    for (let c = t.from; c <= t.to; c += step) { deps++; calls += c > predict ? 2 : 1; }
+    return [deps, calls];
+  }
+  function daysText(ds) {
+    if (ds.length === 7) return 'every day';
+    if (ds.join() === 'Sat,Sun') return 'weekends';
+    const out = []; let i = 0;
+    while (i < ds.length) {
+      let j = i;
+      while (j + 1 < ds.length && order.indexOf(ds[j + 1]) === order.indexOf(ds[j]) + 1) j++;
+      if (j - i >= 2) out.push(ds[i] + '–' + ds[j]); else out.push(...ds.slice(i, j + 1));
+      i = j + 1;
+    }
+    return out.join(', ');
+  }
+  function place(name) {
+    const lab = $('input[name=' + name + '_label]').value || $('input[name=' + name + '_q]').value;
+    const s = lab.trim();
+    if (!s || /^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(s)) return '';
+    return s.split(',')[0];
+  }
+  function strip(t) {
+    const box = document.querySelector('[data-strip]');
+    if (!box || t.from === null || t.to === null || t.to < t.from) return;
+    let end = t.to; if (t.target !== null && t.target > end) end = t.target;
+    const a = Math.max(0, Math.floor(t.from / 60) - 1) * 60;
+    let b = Math.min(1440, Math.ceil(end / 60) * 60 + 60);
+    if (b - a < 240) b = Math.min(1440, a + 240);
+    const pct = c => ((c - a) * 100 / (b - a)).toFixed(2) + '%';
+    const n = count(t)[0];
+    let h = '<span class="wstrip__lab">' + n + ' departures, every ' + step + ' min</span><div class="wstrip__track"></div>' +
+      '<div class="wstrip__win" style="left:' + pct(t.from) + ';width:calc(' + pct(t.to) + ' - ' + pct(t.from) + ')"></div>';
+    for (let c = t.from; c <= t.to; c += step) h += '<i class="wstrip__tick" style="left:' + pct(c) + '"></i>';
+    if (t.target !== null) h += '<div class="wstrip__flag" style="left:' + pct(t.target) + '"><span>arrive by ' + hhmm(t.target) + '</span></div>';
+    for (let x = a; x <= b; x += 60) h += '<span class="wstrip__ax" style="left:' + pct(x) + '">' + hhmm(x) + '</span>';
+    box.innerHTML = h;
+  }
+  function update() {
+    const ds = days(), own = $('[data-perday]') && $('[data-perday]').checked;
+    const shared = { from: mins($('input[name=from]').value), to: mins($('input[name=to]').value), target: mins($('input[name=target]').value) };
+    let deps = 0, calls = 0, peak = 1;
+    ds.forEach(d => { const [n, c] = count(times(d)); if (c > calls) { deps = n; calls = c; peak = wdIdx[d]; } });
+    const sent = document.querySelector('[data-sentence]');
+    if (sent) {
+      const o = place('origin'), de = place('dest');
+      let t = 'Leave' + (o ? ' <b>' + esc(o) + '</b>' : '') + (de ? ' for <b>' + esc(de) + '</b>' : '');
+      if (shared.from !== null && shared.to !== null) t += ' between <b>' + hhmm(shared.from) + '</b> and <b>' + hhmm(shared.to) + '</b>';
+      if (ds.length) t += ' on <b>' + daysText(ds) + '</b>';
+      if (shared.target !== null) t += ', to arrive by <b>' + hhmm(shared.target) + '</b>';
+      if (own) t += ' (some days differ)';
+      sent.innerHTML = t + '.';
+    }
+    strip(shared);
+    const set = (sel, v) => { const e = document.querySelector(sel); if (e) e.textContent = v; };
+    set('[data-deps]', deps); set('[data-calls]', '≈ ' + calls);
+    set('[data-bar]', deps + ' departures · ≈ ' + calls + ' requests');
+    const on = !document.querySelector('[data-enabled]') || document.querySelector('[data-enabled][value="1"]').checked;
+    const note = document.querySelector('[data-paused-note]'); if (note) note.hidden = on;
+    const picked = (form.querySelector('input[name=provider]:checked') || {}).value || '';
+    document.querySelectorAll('[data-cap]').forEach(function (box) {
+      const cap = +box.dataset.cap, others = JSON.parse(box.dataset.others)[peak] || 0;
+      const asked = picked === '' || picked === box.dataset.prov;
+      const mine = asked && on ? calls : 0;
+      const minePct = cap ? Math.min(100, mine * 100 / cap) : 0, othersPct = cap ? Math.min(100 - minePct, others * 100 / cap) : 0;
+      box.querySelector('[data-cap-text]').innerHTML = asked ? '<b>' + mine + '</b> + ' + others + ' of ' + cap : 'not asked · ' + others + ' of ' + cap;
+      const m = box.querySelector('.meter');
+      m.className = 'meter cform__meter meter--' + (mine + others > cap ? 'over' : (mine + others) * 100 >= cap * 80 ? 'warn' : 'ok');
+      m.children[0].style.width = minePct.toFixed(1) + '%'; m.children[1].style.width = othersPct.toFixed(1) + '%';
+    });
+    const back = document.querySelector('[data-back-text]');
+    if (back) {
+      const o = place('origin'), de = place('dest'), w = back.textContent.match(/\d\d:\d\d–\d\d:\d\d/);
+      if (w) back.textContent = (o && de ? 'From ' + de + ' back to ' + o + ', ' : 'Start and destination swapped, ') + w[0] + '. You can change it after saving.';
+    }
+  }
+  form.addEventListener('input', update);
+  form.addEventListener('change', update);
+  document.querySelectorAll('[data-enabled]').forEach(e => e.addEventListener('change', update));
+  // picking a suggestion or swapping sets the hidden fields without an input event
+  form.addEventListener('click', () => setTimeout(update, 0));
+  form.addEventListener('mousedown', () => setTimeout(update, 0));
+  form.addEventListener('keydown', e => { if (e.key === 'Enter') setTimeout(update, 0); });
+  update();
 })();
 </script>
 </body>

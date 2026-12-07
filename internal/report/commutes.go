@@ -68,25 +68,25 @@ type providerOption struct {
 
 type commuteForm struct {
 	shell
-	ID          int64
-	IsNew       bool
-	Name        string
-	Place       string // the route's name in the sidebar, empty = derived from the name
-	Origin      addrView
-	Dest        addrView
-	Days        []dayView
-	From, To    string
-	Target      string
-	PerDay      bool // "different times per day" is on
-	Provider    string
-	Providers   []providerOption
-	Enabled     bool
-	Errors      map[string]string
-	CanSearch   bool
-	ReverseOf   string // name of the commute this form was prefilled from, reversed
-	StepMin     int
-	CallsPerDay int  // requests per provider on a sampled day with the saved window
-	FromSetup   bool // the first-run guide sent the user here
+	ID        int64
+	IsNew     bool
+	Name      string
+	Place     string // the route's name in the sidebar, empty = derived from the name
+	Origin    addrView
+	Dest      addrView
+	Days      []dayView
+	From, To  string
+	Target    string
+	PerDay    bool // "different times per day" is on
+	Provider  string
+	Providers []providerOption
+	Enabled   bool
+	Errors    map[string]string
+	CanSearch bool
+	ReverseOf string // name of the commute this form was prefilled from, reversed
+	StepMin   int
+	FromSetup bool // the first-run guide sent the user here
+	Summary   formSummary
 }
 
 var dayOrder = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
@@ -117,13 +117,6 @@ func formOf(cfg *config.Config, c store.Commute) *commuteForm {
 	}
 	v.Providers = []providerOption{{"", "Every provider with a key", false},
 		{"google", "Google only", cfg.GoogleKey == ""}, {"tomtom", "TomTom only", cfg.TomTomKey == ""}}
-	if c.Ready() {
-		cc := c
-		cc.Enabled = true
-		for wd := time.Sunday; wd <= time.Saturday; wd++ {
-			v.CallsPerDay = max(v.CallsPerDay, collector.Calls(cfg, cc, wd))
-		}
-	}
 	return v
 }
 
@@ -134,9 +127,16 @@ func newCommute() store.Commute {
 	return store.Commute{Weekdays: days, Window: w, Enabled: true}
 }
 
-func (s *Server) renderCommute(w http.ResponseWriter, r *http.Request, code int, v *commuteForm) {
+func (s *Server) renderCommute(w http.ResponseWriter, r *http.Request, code int, v *commuteForm, c store.Commute) {
 	v.shell = s.frame(r, "commute")
 	v.FromSetup = r.FormValue("guide") == "1"
+	all, mine := s.formData(r.Context(), uid(r))
+	summarizeForm(s.Live.Get(), v, c, all, mine)
+	if r.Method == http.MethodPost {
+		v.Summary.AddBack = r.PostFormValue("also_back") == "1"
+	} else {
+		v.Summary.AddBack = v.Summary.CanAddBack
+	}
 	render(w, commutePage, code, v)
 }
 
@@ -154,7 +154,7 @@ func (s *Server) commuteGet(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "loading the commute failed", http.StatusInternalServerError)
 			return
 		}
-		s.renderCommute(w, r, http.StatusOK, formOf(cfg, c))
+		s.renderCommute(w, r, http.StatusOK, formOf(cfg, c), c)
 		return
 	}
 	c := newCommute()
@@ -165,19 +165,16 @@ func (s *Server) commuteGet(w http.ResponseWriter, r *http.Request) {
 			c.ID, c.HasTarget, c.Name = 0, false, ""
 			c.Origin, c.Destination = o.Destination, o.Origin
 			c.OriginLabel, c.DestinationLabel = o.DestinationLabel, o.OriginLabel
-			c.Window, _ = slots.ParseWindow("15:30-19:30")
+			c.Window, _ = slots.ParseWindow(backWindow)
 			from = o.Name
 		}
 	}
 	v := formOf(cfg, c)
 	v.ReverseOf = from
 	if from != "" {
-		v.Name = "Back from " + strings.TrimPrefix(strings.TrimPrefix(from, "To "), "to ")
-		if strings.EqualFold(from, "to work") {
-			v.Name = "Back home"
-		}
+		v.Name = reverseName(from)
 	}
-	s.renderCommute(w, r, http.StatusOK, v)
+	s.renderCommute(w, r, http.StatusOK, v, c)
 }
 
 func (s *Server) commutePost(w http.ResponseWriter, r *http.Request) {
@@ -299,7 +296,7 @@ func (s *Server) commutePost(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		v.From, v.To, v.Target = f("from"), f("to"), f("target")
-		s.renderCommute(w, r, http.StatusUnprocessableEntity, v)
+		s.renderCommute(w, r, http.StatusUnprocessableEntity, v, next)
 		return
 	}
 
@@ -308,6 +305,15 @@ func (s *Server) commutePost(w http.ResponseWriter, r *http.Request) {
 		slog.Error("save commute", "err", err)
 		http.Error(w, "saving failed", http.StatusInternalServerError)
 		return
+	}
+	if cur.ID == 0 && r.PostFormValue("also_back") == "1" {
+		back := wayBackOf(next)
+		if _, err := s.Store.SaveCommute(ctx, back); err != nil {
+			slog.Error("save way back", "err", err)
+			notes = append(notes, "The way back could not be added. Add it from the ⋯ menu.")
+		} else {
+			notes = append(notes, "Added the way back too: "+back.Name+", "+back.Window.From.String()+"–"+back.Window.To.String()+". Check its times in the sidebar.")
+		}
 	}
 	if cur.ID != 0 && (cur.Origin != next.Origin || cur.Destination != next.Destination) {
 		notes = append(notes, "The route changed: earlier samples stay in the database and the CSV export, and the report starts fresh for the new route.")
