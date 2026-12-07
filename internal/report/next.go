@@ -132,7 +132,7 @@ func othersText(pick Recommendation, recs []Recommendation) string {
 	}
 	switch {
 	case len(slower) == 0 && len(faster) == 0:
-		return "Other days take about as long"
+		return "About as long"
 	case len(faster) == 0:
 		return days(slower) + " take " + span() + " longer"
 	case len(slower) == 0:
@@ -216,6 +216,15 @@ func monthName(ym string) string {
 
 // MonthFmt is the month as shown: "Oct 2026".
 func (m MonthStat) MonthFmt() string { return monthName(m.Month) }
+
+// MonthShort is the month without its year: "Oct".
+func (m MonthStat) MonthShort() string {
+	t, err := time.Parse("2006-01", m.Month)
+	if err != nil {
+		return m.Month
+	}
+	return t.Format("Jan")
+}
 
 // trendText states how the latest month compares with the one before.
 func trendText(ms []MonthStat) string {

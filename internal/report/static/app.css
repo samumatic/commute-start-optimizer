@@ -1001,3 +1001,64 @@ input[type=time] { max-width: 9em; }
 .btn.is-busy { cursor: progress; }
 .ontime__strip:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 3px; border-radius: var(--radius-sm); }
 .ontime__cell.is-active { outline: 2px solid var(--color-fg-default); outline-offset: -1px; }
+
+/* ---------- report: week at a glance ---------- */
+.hchips { display: flex; flex-wrap: wrap; gap: var(--space-6); margin: var(--space-6) 0 var(--space-4); }
+.hchip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 7px; border-radius: var(--radius-full); background: var(--color-bg-subtle); font-size: 12px; line-height: 18px; color: var(--color-fg-default); white-space: nowrap; }
+.hchip .ico { width: 13px; height: 13px; color: var(--color-fg-muted); }
+
+/* One card per weekday: the pick, how sure it is, and the safer and later options. */
+.days { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: var(--space-12); }
+.day { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; padding: var(--space-14, 14px); border-radius: var(--radius-xl); background: var(--color-bg-surface); border: var(--border-width-100) solid var(--color-border-subtle); }
+.day--next { border-color: color-mix(in srgb, var(--color-accent-default) 55%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent-default) 25%, transparent); }
+.day header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); font-size: 13px; }
+.day header b { font-weight: 600; }
+.day__time { font-size: 28px; line-height: 1.1; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.day__sub { font-size: 12px; color: var(--color-fg-muted); }
+.ontime__strip.day__strip { min-width: 0; height: 10px; margin: var(--space-6) 0 var(--space-2); }
+.day__heat { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; margin: var(--space-6) 0 var(--space-2); }
+.day__heat .heat__cell { height: 10px; border-radius: 2px; }
+.day__facts { display: grid; gap: 2px; margin: var(--space-4) 0 0; font-size: 12px; }
+.day__facts div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--space-6); }
+.day__facts dt { color: var(--color-fg-muted); white-space: nowrap; }
+.day__facts dd { margin: 0 0 0 auto; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.day__plus { color: var(--color-info-fg); }
+
+/* Departures: the line chart and the heatmap side by side in one card. */
+.deps { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--space-24); align-items: start; }
+.deps__cap { font-size: 12px; color: var(--color-fg-muted); margin: 0 0 var(--space-10); }
+
+/* Every table behind one fold. */
+.fold { padding: 0; }
+.fold > summary { display: flex; align-items: center; gap: var(--space-12); padding: var(--space-14, 14px) var(--space-20); cursor: pointer; list-style: none; border-radius: inherit; }
+.fold > summary::-webkit-details-marker, .fold-mini > summary::-webkit-details-marker { display: none; }
+.fold > summary > span { display: flex; flex-direction: column; }
+.fold > summary:focus-visible, .fold-mini > summary:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+.fold[open] > summary .ico, .fold-mini[open] > summary .ico { transform: rotate(90deg); }
+.fold > summary .ico, .fold-mini > summary .ico { flex: none; transition: transform var(--transition-fast); }
+.fold__body { display: flex; flex-direction: column; gap: var(--space-12); padding: 0 var(--space-20) var(--space-20); }
+.fold__body h3 { font-size: 14px; font-weight: 600; margin-top: var(--space-8); }
+
+/* Trends: four figures over the chart, the tables behind a fold. */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-10); margin: 0 0 var(--space-16); }
+.kpis > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-8); padding: var(--space-10) var(--space-12); border-radius: var(--radius-lg); background: var(--color-bg-subtle); }
+.kpis dt { font-size: 12px; color: var(--color-fg-muted); }
+.kpis dd { margin: 0; font-weight: 600; font-size: 16px; grid-row: span 2; align-self: center; white-space: nowrap; }
+.fold-mini > summary { display: inline-flex; align-items: center; gap: var(--space-6); margin-top: var(--space-12); font-size: 13px; color: var(--color-fg-muted); cursor: pointer; list-style: none; min-height: 24px; }
+.fold-mini[open] > summary { margin-bottom: var(--space-12); }
+
+@media (max-width: 900px) { .deps { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1100px) { .fold-mini .grid--half { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  /* Phones: one row per day in one card. */
+  .days { grid-template-columns: minmax(0, 1fr); gap: 0; border: var(--border-width-100) solid var(--color-border-subtle); border-radius: var(--radius-xl); background: var(--color-bg-surface); overflow: hidden; }
+  .day { display: grid; grid-template-columns: 44px auto minmax(0, 1fr); grid-template-areas: "d t s" "d x x"; column-gap: var(--space-12); row-gap: 2px; border: 0; border-radius: 0; border-bottom: var(--border-width-100) solid var(--color-border-subtle); padding: var(--space-10) var(--space-14, 14px); }
+  .day:last-child { border-bottom: 0; }
+  .day--next { box-shadow: inset 3px 0 0 var(--color-accent-default); }
+  .day header { grid-area: d; flex-direction: column; align-items: flex-start; }
+  .day header .badge { font-size: 10px; padding: 0 5px; }
+  .day__time { grid-area: t; font-size: 22px; }
+  .day__sub { grid-area: s; align-self: center; }
+  .ontime__strip.day__strip, .day__heat { grid-area: x; margin: var(--space-4) 0 0; }
+  .day__facts { display: none; }
+}
