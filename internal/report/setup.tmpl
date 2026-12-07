@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="en">
 <head>
-<title>Getting started · Commute</title>
+<title>Getting started · Wannlos</title>
 {{template "head"}}
 </head>
 <body>
 <main class="auth auth--split">
   <div class="split card">
     <aside class="rail">
-      <div class="rail__brand">{{template "brand"}}<b>Commute</b></div>
+      <div class="rail__brand">{{template "brand"}}<b>Wannlos</b></div>
       <p class="rail__lead">{{if eq .Step "done"}}You're all set{{with .Who}}, {{.}}{{end}}.{{else}}Welcome{{with .Who}}, {{.}}{{end}}. {{if eq .Num .Of}}Last step.{{else}}Two short steps left.{{end}}{{end}}</p>
       {{template "rail-steps" .Rail}}
       <p class="rail__foot">{{icon "clock"}} About two minutes. Everything can be changed later in {{if .Admin}}Settings{{else}}your profile{{end}}.</p>
