@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/collector"
-	"github.com/samumatic/commute-start-optimizer/internal/config"
-	"github.com/samumatic/commute-start-optimizer/internal/provider"
-	"github.com/samumatic/commute-start-optimizer/internal/slots"
-	"github.com/samumatic/commute-start-optimizer/internal/store"
+	"github.com/samumatic/wannlos/internal/collector"
+	"github.com/samumatic/wannlos/internal/config"
+	"github.com/samumatic/wannlos/internal/provider"
+	"github.com/samumatic/wannlos/internal/slots"
+	"github.com/samumatic/wannlos/internal/store"
 )
 
 // First-run guide: account (done at /register), then a traffic data key, then the commute.

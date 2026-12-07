@@ -11,8 +11,8 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/samumatic/commute-start-optimizer/internal/collector"
-	"github.com/samumatic/commute-start-optimizer/internal/store"
+	"github.com/samumatic/wannlos/internal/collector"
+	"github.com/samumatic/wannlos/internal/store"
 )
 
 // Accounts: /profile is each user's own page (name, display preferences, password, API tokens,

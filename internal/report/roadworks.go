@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/geo"
-	"github.com/samumatic/commute-start-optimizer/internal/roadworks"
-	"github.com/samumatic/commute-start-optimizer/internal/store"
+	"github.com/samumatic/wannlos/internal/geo"
+	"github.com/samumatic/wannlos/internal/roadworks"
+	"github.com/samumatic/wannlos/internal/store"
 )
 
 // delayDays is how far back slowdowns are averaged.

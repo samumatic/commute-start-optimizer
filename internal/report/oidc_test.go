@@ -13,7 +13,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/samumatic/commute-start-optimizer/internal/config"
+	"github.com/samumatic/wannlos/internal/config"
 )
 
 // fakeIdP is a minimal OpenID provider: discovery, JWKS and a token endpoint

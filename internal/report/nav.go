@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/slots"
-	"github.com/samumatic/commute-start-optimizer/internal/store"
+	"github.com/samumatic/wannlos/internal/slots"
+	"github.com/samumatic/wannlos/internal/store"
 )
 
 // The sidebar lists the commutes. A trip and its return trip (origin and destination swapped)

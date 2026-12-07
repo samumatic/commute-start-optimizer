@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/collector"
-	"github.com/samumatic/commute-start-optimizer/internal/store"
+	"github.com/samumatic/wannlos/internal/collector"
+	"github.com/samumatic/wannlos/internal/store"
 )
 
 // Read-only JSON API for scripts and assistants. Every endpoint needs an API token

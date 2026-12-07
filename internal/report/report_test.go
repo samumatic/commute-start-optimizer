@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/config"
-	"github.com/samumatic/commute-start-optimizer/internal/slots"
-	"github.com/samumatic/commute-start-optimizer/internal/store"
+	"github.com/samumatic/wannlos/internal/config"
+	"github.com/samumatic/wannlos/internal/slots"
+	"github.com/samumatic/wannlos/internal/store"
 )
 
 func TestRecommendRespectsTarget(t *testing.T) {

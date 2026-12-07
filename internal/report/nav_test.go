@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/slots"
-	"github.com/samumatic/commute-start-optimizer/internal/store"
+	"github.com/samumatic/wannlos/internal/slots"
+	"github.com/samumatic/wannlos/internal/store"
 )
 
 func trip(id int64, name, from, to, days, window string) store.Commute {

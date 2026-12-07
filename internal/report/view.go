@@ -16,7 +16,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/samumatic/commute-start-optimizer/internal/store"
+	"github.com/samumatic/wannlos/internal/store"
 )
 
 // heatmap shows, per weekday and departure slot, how many minutes a drive takes above that day's

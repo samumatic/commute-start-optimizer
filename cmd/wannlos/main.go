@@ -1,10 +1,10 @@
-// Command commute collects commute travel times and serves an HTML report.
+// Command wannlos collects commute travel times and serves an HTML report.
 //
-//	commute serve      run scheduler + report server (default)
-//	commute sample     one live sample now, every active commute
-//	commute predict    fetch today's predicted curve now
-//	commute roadworks  run the roadworks sweep now
-//	commute demo       fill an empty database with made-up data to try the app
+//	wannlos serve      run scheduler + report server (default)
+//	wannlos sample     one live sample now, every active commute
+//	wannlos predict    fetch today's predicted curve now
+//	wannlos roadworks  run the roadworks sweep now
+//	wannlos demo       fill an empty database with made-up data to try the app
 package main
 
 import (
@@ -19,11 +19,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/collector"
-	"github.com/samumatic/commute-start-optimizer/internal/config"
-	"github.com/samumatic/commute-start-optimizer/internal/demo"
-	"github.com/samumatic/commute-start-optimizer/internal/report"
-	"github.com/samumatic/commute-start-optimizer/internal/store"
+	"github.com/samumatic/wannlos/internal/collector"
+	"github.com/samumatic/wannlos/internal/config"
+	"github.com/samumatic/wannlos/internal/demo"
+	"github.com/samumatic/wannlos/internal/report"
+	"github.com/samumatic/wannlos/internal/store"
 )
 
 func main() {
