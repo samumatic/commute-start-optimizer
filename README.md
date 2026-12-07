@@ -26,9 +26,9 @@
        ports:
          - "8080:8080"
        volumes:
-         - wannlos-data:/data
+         - commute-data:/data
    volumes:
-     wannlos-data:
+     commute-data:
    ```
 
 2. Open `http://localhost:8080` and create your account. The first account is the admin.

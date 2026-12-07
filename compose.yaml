@@ -6,6 +6,6 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      - wannlos-data:/data
+      - commute-data:/data
 volumes:
-  wannlos-data:
+  commute-data:
