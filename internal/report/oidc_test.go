@@ -112,7 +112,7 @@ func TestOIDCLogin(t *testing.T) {
 			t.Fatalf("callback: %d %s, want %s", code, loc, want)
 		}
 		code, body := do(t, b, srv, "GET", "/profile", nil)
-		if ok && (code != 200 || !strings.Contains(body, "<code>me</code>") || !strings.Contains(body, "single sign-on")) {
+		if ok && (code != 200 || !strings.Contains(body, "<code>me</code>") || !strings.Contains(body, "You sign in with Test SSO")) {
 			t.Fatalf("after sso: %d", code)
 		}
 		if !ok && code == 200 {

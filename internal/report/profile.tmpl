@@ -6,24 +6,60 @@
 </head>
 <body>
 {{template "top" .}}
-  <div class="page-head">
-    <div>
-      <h1>Your profile</h1>
-      <p>Signed in as <b>{{.Me.Username}}</b>{{if .Me.Admin}}, an admin{{end}}{{if .Me.SSO}}, with single sign-on{{end}}. Only you see your commutes, report and tokens.</p>
-    </div>
+  <div class="page-head page-head--inline">
+    <h1>Your profile</h1>
+    <p>Only you see your commutes, report and tokens.</p>
   </div>
 
   {{with .Done}}<div class="toast" role="status" data-toast>{{icon "circle-check"}}<div><b>{{.}}</b></div><button type="button" class="btn btn--ghost btn--icon btn--sm" data-toast-close aria-label="Dismiss">{{icon "x"}}</button></div>{{end}}
 
-  <div class="settings">
+  <div class="settings settings--top">
     <nav class="settings__nav" aria-label="Profile sections">
-      <a href="#profile">{{icon "user"}}<span><b>Profile</b><span>Name, time and units</span></span></a>
-      <a href="#password">{{icon "lock"}}<span><b>Password</b><span>{{if .Me.HasPassword}}Change it{{else}}Add one{{end}}</span></span></a>
-      <a href="#api">{{icon "key"}}<span><b>API tokens</b><span>Read-only data access</span></span></a>
-      <a href="#data">{{icon "download"}}<span><b>Your data</b><span>Export or delete</span></span></a>
+      <a href="#overview">{{icon "chart-bar"}}<span><b>Overview</b></span></a>
+      <a href="#profile">{{icon "user"}}<span><b>Profile</b></span></a>
+      <a href="#password">{{icon "lock"}}<span><b>Sign-in</b></span></a>
+      <a href="#api">{{icon "key"}}<span><b><span class="tab-long">API tokens</span><span class="tab-short">Tokens</span></b></span>{{if .Stale}}<i class="tabdot" title="A token is unused"></i>{{end}}</a>
+      <a href="#data">{{icon "download"}}<span><b><span class="tab-long">Your data</span><span class="tab-short">Data</span></b></span></a>
     </nav>
 
     <div class="settings__body">
+      <div class="settings__pane ov" id="overview">
+        <section class="card me">
+          <span class="avatar avatar--xl" aria-hidden="true">{{.Initials}}</span>
+          <div class="me__t">
+            <h2>{{.Me.Name}}{{if .Me.Admin}} <span class="badge badge--accent">Admin</span>{{end}}</h2>
+            <p class="help">{{if .ShowUsername}}<span>User name <b>{{.Me.Username}}</b></span>{{end}}{{if .Me.HasPassword}}<span>{{icon "lock"}} Password</span>{{end}}{{with .SSOName}}<span>{{icon "login"}} {{.}}</span>{{end}}{{with .Since}}<span>Member since {{.}}</span>{{end}}</p>
+          </div>
+          <a class="ov__edit" href="#profile">Edit {{icon "chevron-right"}}</a>
+        </section>
+        <div class="ov__pair">
+          <section class="card">
+            <div class="ov__head"><h2>{{icon "key"}} API tokens</h2><a class="ov__edit" href="#api">Manage {{icon "chevron-right"}}</a></div>
+            {{if .Tokens}}<dl class="ov__rows">{{range .Tokens}}
+              <div><dt>{{.Name}}</dt><dd>{{if .Unused}}<span class="badge badge--warning">{{.Unused}}</span>{{else if .LastUsed}}{{.LastUsed}}{{else}}not used yet{{end}}</dd>
+                <p class="help">{{if .Unused}}{{if .LastUsed}}Last used {{.LastUsed}}. {{end}}Revoke it if nothing needs it.{{else}}{{.Week}} request{{if ne .Week 1}}s{{end}} this week{{end}}</p></div>{{end}}
+            </dl>{{else}}<p class="help">None yet. A token lets a script, Home Assistant or an assistant read your commutes without your password.</p>{{end}}
+          </section>
+          <section class="card">
+            <div class="ov__head"><h2>{{icon "user"}} Preferences</h2><a class="ov__edit" href="#profile">Edit {{icon "chevron-right"}}</a></div>
+            <dl class="ov__rows">
+              <div><dt>Shown as</dt><dd>{{.Me.Name}}</dd><p class="help">In the sidebar and on Users</p></div>
+              <div><dt>Times</dt><dd>{{with .TimeExample}}{{.}}{{else}}auto{{end}}</dd><p class="help">{{if eq .Me.TimeFormat "24"}}24-hour{{else if eq .Me.TimeFormat "12"}}12-hour{{else}}From your browser's language{{end}}</p></div>
+              <div><dt>Distances</dt><dd>{{if eq .Me.Units "imperial"}}mi{{else}}km{{end}}</dd><p class="help">{{if eq .Me.Units "imperial"}}Miles and feet{{else}}Kilometres and metres{{end}}</p></div>
+            </dl>
+          </section>
+        </div>
+        <section class="card">
+          <div class="ov__head"><h2>{{icon "download"}} Your data</h2><a class="ov__edit" href="#data">Export or delete {{icon "chevron-right"}}</a></div>
+          <div class="me__stats">
+            <div><b>{{.Commutes}}</b><span>commute{{if ne .Commutes 1}}s{{end}}</span></div>
+            <div><b>{{.Samples}}</b><span>sample{{if ne .Samples 1}}s{{end}}</span></div>
+            <div><b>{{len .Tokens}}</b><span>API token{{if ne (len .Tokens) 1}}s{{end}}</span></div>
+            <a class="btn btn--outline btn--sm" href="profile/export.csv" download>{{icon "download"}} Download CSV</a>
+          </div>
+        </section>
+      </div>
+
       <form method="post" action="profile#profile" class="settings__pane stack" id="profile">
         <input type="hidden" name="action" value="profile">
         <section class="card">
@@ -35,7 +71,7 @@
             <p class="help">Shown in the sidebar. Empty uses your user name.</p>
             {{with index .Errors "display_name"}}<p class="err">{{.}}</p>{{end}}
           </div>
-          <div class="field"><span class="field__label">User name</span><code>{{.Me.Username}}</code></div>
+          {{if .ShowUsername}}<div class="field"><span class="field__label">User name</span><code>{{.Me.Username}}</code></div>{{end}}
           <div class="field">
             <label for="time_format">Time format</label>
             <select id="time_format" name="time_format">
@@ -54,14 +90,14 @@
           {{with index .Errors "prefs"}}<p class="err wide">{{.}}</p>{{end}}
         </div>
         </section>
-        <div class="savebar"><span class="help">Applies to every page you open.</span><button type="submit" class="btn btn--primary">{{icon "check"}} Save profile</button></div>
+        <div class="savebar"><span class="help savebar__state" data-dirty="Unsaved changes">Applies to every page you open.</span><button type="submit" class="btn btn--primary">{{icon "check"}} Save profile</button></div>
       </form>
 
       <form method="post" action="profile#password" class="settings__pane stack" id="password">
         <input type="hidden" name="action" value="password">
         <input type="text" name="username" value="{{.Me.Username}}" autocomplete="username" hidden>
         <section class="card">
-        <div class="card__head"><div><h2>Password</h2><p>{{if .Me.HasPassword}}The password you sign in with.{{else}}You sign in with single sign-on. A password lets you sign in without it too.{{end}}</p></div></div>
+        <div class="card__head"><div><h2>Password</h2><p>{{if .Me.HasPassword}}The password you sign in with{{with .SSOName}}. You can also sign in with {{.}}{{end}}.{{else}}You sign in with {{.SSOName}}. A password lets you sign in without it too.{{end}}</p></div></div>
         {{with index .Errors "password"}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div>{{.}}</div></div>{{end}}
         <div class="form-grid">
           {{if .Me.HasPassword}}<div class="field wide">
@@ -79,31 +115,50 @@
           </div>
         </div>
         </section>
-        <div class="savebar"><span class="help">Other devices stay signed in.</span><button type="submit" class="btn btn--primary">{{icon "check"}} {{if .Me.HasPassword}}Change password{{else}}Set password{{end}}</button></div>
+        <div class="savebar"><span class="help savebar__state" data-dirty="Other devices stay signed in.">Other devices stay signed in.</span><button type="submit" class="btn btn--primary">{{icon "check"}} {{if .Me.HasPassword}}Change password{{else}}Set password{{end}}</button></div>
       </form>
 
-      <section class="card settings__pane" id="api">
-        <div class="card__head"><div><h2>API tokens</h2><p>Read-only access to your data for scripts and assistants, without your password. A token reads your commutes, their samples and slowdowns, roadworks and request counts; never other people's data, accounts, keys or settings. Revoking takes effect at once.</p></div></div>
-        {{with .NewToken}}<div class="alert alert--success" role="status">{{icon "circle-check"}}<div><b>Copy this token now. It is not shown again.</b><code class="token" id="new-token">{{.}}</code></div></div>{{end}}
-        <form method="post" action="profile/tokens" class="form-grid">
-          <div class="field wide">
-            <label for="token_name">New token name</label>
-            <div class="inline inline--grow">
-              <input type="text" id="token_name" name="token_name" maxlength="64" placeholder="e.g. Laptop">
-              <button type="submit" class="btn btn--outline">{{icon "plus"}} Create token</button>
-            </div>
-          </div>
-        </form>
-        {{if .Tokens}}<form method="post" action="profile/token-delete" class="table-wrap"><table>
-          <thead><tr><th>Name</th><th>Token</th><th>Created</th><th>Last used</th><th></th></tr></thead>
-          <tbody>{{range .Tokens}}<tr>
-            <td><b>{{.Name}}</b></td><td><code>{{.Hint}}</code></td><td>{{.Created}}</td><td>{{.LastUsed}}</td>
-            <td class="num"><button type="submit" class="btn btn--danger btn--sm" name="id" value="{{.ID}}">{{icon "trash"}} Revoke</button></td>
-          </tr>{{end}}</tbody>
-        </table></form>{{else}}<p class="help">No tokens yet.</p>{{end}}
-        <div class="form-grid"><div class="field wide"><span class="field__label">Example</span><code>curl -H "Authorization: Bearer $TOKEN" {{.APIBase}}/status</code>
-          <p class="help">Endpoints: <code>/status</code>, <code>/report?commute=ID&amp;provider=tomtom</code>, <code>/query?sql=SELECT …</code> (or POST the SQL). Details: <a href="https://github.com/samumatic/commute-start-optimizer/blob/main/docs/api.md" target="_blank" rel="noopener">docs/api.md</a>.</p></div></div>
-      </section>
+      <div class="settings__pane stack" id="api">
+        <section class="card">
+          <div class="card__head"><div><h2>API tokens</h2><p>Read-only access to your own data for scripts and assistants, without your password. Never other people's data, keys or settings.</p></div></div>
+          <form method="post" action="profile/tokens" class="tok-create">
+            <label for="token_name" class="sr-only">Name for a new token</label>
+            <input type="text" id="token_name" name="token_name" maxlength="64" placeholder="What will use it? e.g. Home Assistant">
+            <button type="submit" class="btn btn--primary">{{icon "plus"}} Create token</button>
+          </form>
+          {{if and .NewToken (not .NewShown)}}<div class="tok__once" role="status"><p><b>Copy this token now.</b> It is not shown again.</p><div class="copyfield"><code id="new-token">{{.NewToken}}</code><button type="button" class="btn btn--outline btn--sm" data-copy="new-token">{{icon "copy"}} <span>Copy</span></button></div></div>{{end}}
+          {{if .Tokens}}<ul class="toks">{{range .Tokens}}
+            <li class="tok{{if .New}} tok--new{{else if .Unused}} tok--stale{{end}}" id="token-{{.ID}}">
+              <span class="tok__ic" aria-hidden="true">{{icon "key"}}</span>
+              <div class="tok__main">
+                <div class="tok__name"><b>{{.Name}}</b><code>{{.Hint}}</code>{{if .New}}<span class="badge badge--success">new</span>{{else if .Unused}}<span class="badge badge--warning">{{.Unused}}</span>{{end}}</div>
+                <span class="help">{{if .New}}Created just now · not used yet{{else}}Created {{.Created}} · {{with .LastUsed}}last used {{.}}{{else}}not used yet{{end}}{{if .Week}} · {{.Week}} request{{if ne .Week 1}}s{{end}} this week{{end}}{{end}}</span>
+                {{if .New}}<div class="tok__once" role="status">
+                  <p><b>Copy it now.</b> Only a fingerprint is kept, so it is not shown again.</p>
+                  <div class="copyfield"><code id="new-token">{{$.NewToken}}</code><button type="button" class="btn btn--outline btn--sm" data-copy="new-token">{{icon "copy"}} <span>Copy</span></button></div>
+                  <p class="help">Try it:</p>
+                  <div class="copyfield"><code id="new-curl">curl -H "Authorization: Bearer {{$.NewToken}}" {{$.APIBase}}/status</code><button type="button" class="btn btn--outline btn--sm" data-copy="new-curl">{{icon "copy"}} <span>Copy</span></button></div>
+                </div>{{end}}
+                {{if .Confirm}}<form method="post" action="profile/token-delete" class="tok__confirm" role="alert">
+                  {{icon "alert-triangle"}}<span>Revoke <b>{{.Name}}</b>? Anything using it stops working at once.</span>
+                  <button type="submit" class="btn btn--danger btn--sm" name="id" value="{{.ID}}">Revoke</button>
+                  <a class="btn btn--ghost btn--sm" href="profile#api">Cancel</a>
+                </form>{{end}}
+              </div>
+              {{if not (or .New .Confirm)}}<a class="btn btn--ghost btn--sm tok__revoke" href="profile?revoke={{.ID}}#token-{{.ID}}" aria-label="Revoke {{.Name}}">{{icon "trash"}}<span>Revoke</span></a>{{end}}
+            </li>{{end}}
+          </ul>{{else}}<p class="help">No tokens yet.</p>{{end}}
+        </section>
+        <section class="card">
+          <div class="ov__head"><h2>{{icon "book"}} Use a token</h2><a class="ov__edit" href="https://github.com/samumatic/commute-start-optimizer/blob/main/docs/api.md" target="_blank" rel="noopener">docs/api.md {{icon "external-link"}}</a></div>
+          <div class="copyfield"><code id="api-example">curl -H "Authorization: Bearer $TOKEN" {{.APIBase}}/status</code><button type="button" class="btn btn--outline btn--sm" data-copy="api-example">{{icon "copy"}} <span>Copy</span></button></div>
+          <dl class="eps">
+            <div><dt><code>/status</code></dt><dd>Your commutes, the schedule, daily caps and sample counts</dd></div>
+            <div><dt><code>/report?commute=ID</code></dt><dd>The report's numbers for one commute (<code>&amp;provider=tomtom</code> for one provider)</dd></div>
+            <div><dt><code>/query?sql=SELECT …</code></dt><dd>Read-only SQL over your own rows, or POST the SQL</dd></div>
+          </dl>
+        </section>
+      </div>
 
       <section class="card settings__pane" id="data">
         <div class="card__head"><div><h2>Your data</h2><p>Every sample of your {{.Commutes}} commute{{if ne .Commutes 1}}s{{end}}, as a spreadsheet: departure, provider, drive time, distance.</p></div></div>

@@ -147,6 +147,14 @@ CREATE TABLE IF NOT EXISTS api_tokens (
 	last_used  TEXT,                 -- UTC RFC3339
 	user_id    INTEGER               -- owner; the token reads only their data
 );
+
+-- requests per API token per UTC day, so the profile can show which tokens are still in use
+CREATE TABLE IF NOT EXISTS token_uses (
+	token_id INTEGER NOT NULL,
+	day      TEXT    NOT NULL, -- YYYY-MM-DD, UTC
+	n        INTEGER NOT NULL,
+	PRIMARY KEY (token_id, day)
+);
 `
 
 type Store struct {

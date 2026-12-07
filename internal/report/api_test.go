@@ -128,11 +128,38 @@ func TestAPI(t *testing.T) {
 		t.Fatalf("bob reads commute 1: %d", code)
 	}
 	ts, _ := st.Tokens(ctx, 1)
+	if len(ts) != 1 || ts[0].Week < 1 || ts[0].LastUsed.IsZero() {
+		t.Fatalf("token use not counted: %+v", ts)
+	}
+	// Revoke asks first, in the token's own row, without JavaScript.
+	if _, p := do(t, c, srv, "GET", "/profile?revoke=1", nil); !strings.Contains(p, "Revoke <b>Laptop</b>?") || !strings.Contains(p, `name="id" value="1"`) {
+		t.Fatal("no revoke confirmation")
+	}
 	if code, _ := do(t, c, srv, "POST", "/profile/token-delete", url.Values{"id": {"1"}}); code != http.StatusSeeOther || len(ts) != 1 {
 		t.Fatalf("revoke: %d", code)
 	}
 	if code, _ := call("GET", "/api/v1/status", tok[1], ""); code != http.StatusUnauthorized {
 		t.Fatalf("revoked token: %d", code)
+	}
+}
+
+func TestTokenAges(t *testing.T) {
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		d    time.Duration
+		want string
+	}{{63 * 24 * time.Hour, "unused 9 weeks"}, {30 * 24 * time.Hour, "unused 4 weeks"}, {120 * 24 * time.Hour, "unused 4 months"}} {
+		if got := unusedFor(c.d); got != c.want {
+			t.Errorf("unusedFor(%v) = %q, want %q", c.d, got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		ago  time.Duration
+		want string
+	}{{20 * time.Second, "just now"}, {25 * time.Minute, "25 min ago"}, {3 * time.Hour, "07:00"}} {
+		if got := tokenUsed(now.Add(-c.ago), now); got != c.want {
+			t.Errorf("tokenUsed(-%v) = %q, want %q", c.ago, got, c.want)
+		}
 	}
 }
 
