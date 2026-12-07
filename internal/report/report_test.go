@@ -214,3 +214,29 @@ func TestStaticFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestDayCards(t *testing.T) {
+	fast := []Recommendation{{Weekday: time.Monday, Slot: "06:30"}, {Weekday: time.Tuesday, Slot: "06:40"}}
+	recs := []Recommendation{{Weekday: time.Monday, Slot: "07:20", ArrivalLimit: "08:30"}, {Weekday: time.Tuesday, Slot: "07:30", ArrivalLimit: "08:30"}}
+	heat := &heatmap{Rows: []heatRow{{Name: "Mon", Cells: []heatCell{{Has: true}}}, {Name: "Tue", Cells: []heatCell{{Has: true}, {}}}}}
+	v := &commuteView{Fast: fast, Recs: recs, Heat: heat, Next: &nextView{Day: "Tuesday"}}
+	days := v.Days()
+	if len(days) != 2 || days[0].Slot != "06:30" || days[1].Short() != "Tue" || len(days[1].Heat) != 2 {
+		t.Fatalf("without a target the cards show the fastest starts and their heat rows: %+v", days)
+	}
+	if days[0].Next || !days[1].Next {
+		t.Fatalf("next trip is on Tuesday: %+v", days)
+	}
+	v.Target = "08:30"
+	if days := v.Days(); days[0].Slot != "07:20" || days[1].Slot != "07:30" {
+		t.Fatalf("with a target the cards show the leave-by picks: %+v", days)
+	}
+	v.MonthRows = []MonthStat{{Month: "2026-11"}, {Month: "2026-12"}}
+	if v.LastMonth().Month != "2026-12" || v.PrevMonth().Month != "2026-11" {
+		t.Fatal("last and previous month")
+	}
+	v.MonthRows = v.MonthRows[1:]
+	if v.PrevMonth() != nil {
+		t.Fatal("no previous month with one month of data")
+	}
+}

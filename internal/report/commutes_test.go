@@ -237,7 +237,7 @@ func TestCommutePerDayTimes(t *testing.T) {
 		t.Fatalf("friday calls %d", n)
 	}
 	_, body := do(t, c, srv, "GET", "/c/1", nil)
-	if !strings.Contains(body, "06:00–08:00 Mon, 09:00–09:30 Fri") || !strings.Contains(body, "08:30 Mon") {
+	if !strings.Contains(body, "06:00–08:00 Mon</span>") || !strings.Contains(body, "09:00–09:30 Fri</span>") || !strings.Contains(body, "Arrive by 08:30 Mon") {
 		t.Fatal("report doesn't show the per-day times")
 	}
 	if _, body := do(t, c, srv, "GET", "/commute?id=1", nil); !strings.Contains(body, `name="per_day" value="1" data-perday checked`) || !strings.Contains(body, `name="d_Fri_from" value="09:00"`) {

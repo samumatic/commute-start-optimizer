@@ -201,9 +201,10 @@ func (s *Server) Handler() http.Handler {
 type commuteView struct {
 	ID          int64
 	Name        string
-	Route       string // "from → to" labels; only shown to signed-in users
-	Window      string // when and which days: "06:30–08:30, Mon–Fri"
-	Target      string // arrive-by time, if set
+	Route       string     // "from → to" labels; only shown to signed-in users
+	Window      string     // when and which days: "06:30–08:30, Mon–Fri"
+	When        []headChip // the same in pieces for the page head: "06:30–08:30", "Mon–Fri"
+	Target      string     // arrive-by time, if set
 	Observed    template.HTML
 	Heat        *heatmap
 	Predicted   template.HTML
@@ -306,6 +307,49 @@ func (d *pageData) CommuteID() int64 {
 		return 0
 	}
 	return d.C.ID
+}
+
+// dayCard is one weekday in the "day by day" row under the next trip.
+type dayCard struct {
+	Recommendation
+	Next bool       // the next trip is on this weekday
+	Heat []heatCell // the day's heatmap row, shown when there is no arrival target
+}
+
+// Short is the weekday's three-letter name.
+func (c dayCard) Short() string { return c.Day()[:3] }
+
+// Days is one card per weekday that has a pick: with an arrival target the leave-by pick,
+// otherwise the fastest start.
+func (v *commuteView) Days() []dayCard {
+	src := v.Fast
+	if v.Target != "" {
+		src = v.Recs
+	}
+	var out []dayCard
+	for _, r := range src {
+		c := dayCard{Recommendation: r, Next: v.Next != nil && v.Next.Day == r.Day()}
+		if v.Heat != nil {
+			for _, row := range v.Heat.Rows {
+				if row.Name == c.Short() {
+					c.Heat = row.Cells
+				}
+			}
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// LastMonth and PrevMonth are the newest two months with drives, for the trend figures.
+func (v *commuteView) LastMonth() *MonthStat { return v.month(1) }
+func (v *commuteView) PrevMonth() *MonthStat { return v.month(2) }
+
+func (v *commuteView) month(back int) *MonthStat {
+	if len(v.MonthRows) < back {
+		return nil
+	}
+	return &v.MonthRows[len(v.MonthRows)-back]
 }
 
 var weekdayNames = map[time.Weekday]string{
@@ -550,6 +594,23 @@ func scheduleText(cm store.Commute) string {
 	return w + ", " + daysText(cm.Weekdays)
 }
 
+// scheduleParts splits the schedule for the page head: the window and its days, or one piece per
+// group when days differ ("15:30–18:30 Mon–Thu", "13:00–16:00 Fri").
+func scheduleParts(cm store.Commute) []headChip {
+	w := windowText(cm)
+	if !strings.Contains(w, " ") {
+		return []headChip{{"clock", w}, {"calendar-stats", daysText(cm.Weekdays)}}
+	}
+	var out []headChip
+	for _, p := range strings.Split(w, ", ") {
+		out = append(out, headChip{"clock", p})
+	}
+	return out
+}
+
+// headChip is one fact in the page head, with its icon.
+type headChip struct{ Icon, Text string }
+
 func targetText(cm store.Commute) string {
 	return byDays(cm, func(t store.DayTimes) string {
 		if !t.HasTarget {
@@ -676,7 +737,7 @@ func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int
 	}
 	d.Samples = len(obs)
 	d.noteDrives(obs, s.now().In(cfg.Location))
-	v := &commuteView{ID: cm.ID, Name: cm.Name, Window: scheduleText(cm), Target: targetText(cm),
+	v := &commuteView{ID: cm.ID, Name: cm.Name, Window: scheduleText(cm), When: scheduleParts(cm), Target: targetText(cm),
 		Paused: pausedReason(cfg, cm), Enabled: cm.Enabled}
 	if signedIn {
 		v.Route = routeText(cm)
