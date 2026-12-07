@@ -195,7 +195,8 @@ type authView struct {
 	Name     string
 	Error    string
 	Min      int
-	OIDC     string // button label when OIDC is configured
+	OIDC     string     // button label when OIDC is configured
+	Rail     []railStep // the first account: the setup guide's steps beside the form
 }
 
 func (s *Server) renderAuth(w http.ResponseWriter, code int, v authView) {
@@ -205,6 +206,9 @@ func (s *Server) renderAuth(w http.ResponseWriter, code int, v authView) {
 		v.OIDC = cfg.OIDCName
 	}
 	v.SignUp = cfg.SignUp && !v.Register
+	if v.First {
+		v.Rail = rail(true, "", "", 0, "")
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	render(w, authPage, code, v)
 }
@@ -234,7 +238,7 @@ func (s *Server) registerGet(w http.ResponseWriter, r *http.Request) {
 func (s *Server) registerPost(w http.ResponseWriter, r *http.Request) {
 	user := strings.TrimSpace(r.PostFormValue("username"))
 	name := strings.TrimSpace(r.PostFormValue("name"))
-	pw, pw2 := r.PostFormValue("password"), r.PostFormValue("password2")
+	pw := r.PostFormValue("password") // one field with Show, no repeat
 	open, first, err := s.registration(r.Context())
 	if err != nil || !open {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -248,8 +252,6 @@ func (s *Server) registerPost(w http.ResponseWriter, r *http.Request) {
 		v.Error = "Pick a user name (up to 64 characters)."
 	case len([]rune(pw)) < minPassword:
 		v.Error = fmt.Sprintf("The password needs at least %d characters.", minPassword)
-	case pw != pw2:
-		v.Error = "The two passwords don't match."
 	}
 	if v.Error != "" {
 		s.renderAuth(w, http.StatusUnprocessableEntity, v)

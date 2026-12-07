@@ -83,7 +83,7 @@ func TestOIDCLogin(t *testing.T) {
 	login := func(ok bool) {
 		t.Helper()
 		b := client(t)
-		if code, body := do(t, b, srv, "GET", "/login", nil); code != 200 || !strings.Contains(body, "Sign in with Test SSO") {
+		if code, body := do(t, b, srv, "GET", "/login", nil); code != 200 || !strings.Contains(body, "Continue with Test SSO") {
 			t.Fatalf("login page: %d", code)
 		}
 		code, loc := do(t, b, srv, "GET", "/auth/oidc/login", nil)

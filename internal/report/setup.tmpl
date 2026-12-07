@@ -5,82 +5,99 @@
 {{template "head"}}
 </head>
 <body>
-<main class="auth auth--wide">
-  <div class="auth__box">
-    <div class="auth__head">
-      {{template "brand"}}
-      <h1>{{if eq .Reached "done"}}You're all set{{else}}Welcome{{with .Who}}, {{.}}{{end}}{{end}}</h1>
-      <p>{{if .Admin}}Three steps, about two minutes. You can change everything later in settings.{{else}}Add the trips you want to time. The app samples them on schedule.{{end}}</p>
-    </div>
-
-    <ol class="stepper" aria-label="Setup steps">
-      <li class="stepper__item is-done"><span class="stepper__dot">{{icon "check"}}</span><span>Account</span></li>
-      <li class="stepper__item{{if .Done 2}} is-done{{else if eq .Step "key"}} is-current{{end}}"><span class="stepper__dot">{{if .Done 2}}{{icon "check"}}{{else}}2{{end}}</span><span>Traffic data</span></li>
-      <li class="stepper__item{{if .Done 3}} is-done{{else if eq .Step "route"}} is-current{{end}}"><span class="stepper__dot">{{if .Done 3}}{{icon "check"}}{{else}}3{{end}}</span><span>Your commute</span></li>
-    </ol>
+<main class="auth auth--split">
+  <div class="split card">
+    <aside class="rail">
+      <div class="rail__brand">{{template "brand"}}<b>Commute</b></div>
+      <p class="rail__lead">{{if eq .Step "done"}}You're all set{{with .Who}}, {{.}}{{end}}.{{else}}Welcome{{with .Who}}, {{.}}{{end}}. {{if eq .Num .Of}}Last step.{{else}}Two short steps left.{{end}}{{end}}</p>
+      {{template "rail-steps" .Rail}}
+      <p class="rail__foot">{{icon "clock"}} About two minutes. Everything can be changed later in {{if .Admin}}Settings{{else}}your profile{{end}}.</p>
+    </aside>
 
     {{if eq .Step "key"}}
-    <form class="card step" method="post" action="setup" data-keycheck>
-      <div class="step__head">
-        <h2>Connect a traffic data source</h2>
-        <p>The app asks a routing service how long your drive takes at each departure time. That needs a free API key from TomTom or Google.</p>
+    <form class="pane" method="post" action="setup" data-keycheck data-gate>
+      <div class="pane__head">
+        <span class="eyebrow">Step {{.Num}} of {{.Of}}</span>
+        <h1>Connect a traffic data source</h1>
+        <p>A routing service tells the app how long your drive takes at each departure time. TomTom and Google both have a free start.</p>
       </div>
       {{if .Error}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div>{{.Error}}</div></div>{{end}}
-      <div class="choice" role="radiogroup" aria-label="Provider">
+      <div class="choice choice--compact" role="radiogroup" aria-label="Provider">
         <label class="choice__item">
           <input type="radio" name="provider" value="tomtom"{{if eq .Provider "tomtom"}} checked{{end}}>
-          <span><b>TomTom <span class="badge badge--accent">recommended</span></b><span>Free tier, no credit card. One key covers travel times and address search.</span></span>
+          <span><b>TomTom</b><span>Recommended · free, no card</span></span>
         </label>
         <label class="choice__item">
           <input type="radio" name="provider" value="google"{{if eq .Provider "google"}} checked{{end}}>
-          <span><b>Google Maps</b><span>Very accurate traffic. Needs a Google Cloud project with billing.</span></span>
+          <span><b>Google Maps</b><span>Needs billing set up</span></span>
         </label>
       </div>
+      <details class="kguide" open data-guide>
+        <summary>{{icon "book"}}<b class="for-tomtom">Get a free TomTom key</b><b class="for-google">Get a Google Maps key</b><span class="kguide__more">Hide steps</span><span class="kguide__less">Show steps</span></summary>
+        <div class="for-tomtom">{{template "guide-tomtom"}}</div>
+        <div class="for-google">{{template "guide-google"}}</div>
+      </details>
       <div class="field">
         <label for="key">{{icon "key"}} API key</label>
         <div class="inline inline--grow">
           <input type="text" id="key" name="key" data-key autocomplete="off" autocapitalize="none" spellcheck="false" class="mono" placeholder="Paste your key" required autofocus>
           <button type="button" class="btn btn--outline" data-check>Check</button>
         </div>
-        <p class="keystatus" aria-live="polite"></p>
+        <p class="help">Pasting checks the key straight away. Nothing is saved until it works.</p>
+        <div class="keystatus" aria-live="polite"></div>
       </div>
-      <div class="step__foot">
-        <button type="button" class="btn btn--ghost" data-open-guide="auto">{{icon "help-circle"}} How do I get a key?</button>
-        <button type="submit" class="btn btn--primary">Save and continue {{icon "arrow-right"}}</button>
+      <div class="pane__act">
+        <a class="pane__skip" href="./">Skip for now</a>
+        <button type="submit" class="btn btn--primary">Continue {{icon "arrow-right"}}</button>
       </div>
     </form>
 
     {{else if eq .Step "route"}}
-    <section class="card step">
-      <div class="step__head">
-        <h2>Add your first commute</h2>
-        <p>Where do you start, where do you go, and when? Address search works now, so just start typing. Add more trips (the way back, football, …) any time later.</p>
+    <section class="pane">
+      <div class="pane__head">
+        <span class="eyebrow">Step {{.Num}} of {{.Of}}</span>
+        <h1>Add your first commute</h1>
+        <p>The next page asks for three things, with defaults filled in. Add more trips (the way back, football, …) any time later.</p>
       </div>
-      {{if .KeyHint}}<p class="keystatus" data-state="ok">{{icon "circle-check"}}<span><b>{{.KeyHint}} works.</b>{{if .Admin}} <a href="setup?step=key">Change</a>{{end}}</span></p>{{end}}
-      <div class="step__foot">
-        <a class="btn btn--ghost" href="./">Skip for now</a>
+      {{if .KeyHint}}<p class="keystatus" data-state="ok">{{icon "circle-check"}}<span><b>{{.KeyHint}} works.</b> Address search is ready.{{if .Admin}} <a href="setup?step=key">Change</a>{{end}}</span></p>
+      {{else}}<p class="keystatus" data-state="warn">{{icon "info-circle"}}<span><b>No traffic data key yet.</b> Sampling starts once the admin adds one.</span></p>{{end}}
+      <ul class="whatnext">
+        <li>{{icon "map-pin"}}<span><b>Start and destination</b><span>Type an address and pick it from the list.</span></span></li>
+        <li>{{icon "calendar-stats"}}<span><b>Days</b><span>{{.New.Days}}</span></span></li>
+        <li>{{icon "clock"}}<span><b>Departure window</b><span>{{.New.Window}}. The way back can be added on the same page.</span></span></li>
+      </ul>
+      <div class="pane__act">
+        <a class="pane__skip" href="./">Skip for now</a>
         <a class="btn btn--primary" href="commute?guide=1">Add your commute {{icon "arrow-right"}}</a>
       </div>
     </section>
 
     {{else}}
-    <section class="card step step--done">
-      <span class="done-mark">{{icon "circle-check"}}</span>
-      <div class="step__head">
-        <h2>Sampling has started</h2>
-        <p>The app now checks your departure windows on schedule. The first numbers show up after the next window, and recommendations firm up over a few weeks.</p>
+    <section class="pane">
+      <div class="pane__head">
+        <span class="done-mark">{{icon "circle-check"}}</span>
+        <h1>Sampling has started</h1>
+        {{with .Next}}
+        <p>{{if eq .When "now"}}A window is open right now, so the first numbers come in within minutes.{{else}}First numbers after the next window, <b>{{.When}}</b>.{{end}} Recommendations firm up over a few weeks.</p>
+        {{else}}
+        <p>The app checks your departure windows on schedule. Recommendations firm up over a few weeks.</p>
+        {{end}}
       </div>
-      <div class="step__foot step__foot--center">
+      {{with .Next}}
+      <figure class="daystrip">
+        <div class="daystrip__bar">{{range .Spans}}<i style="left:{{printf "%.2f" .Left}}%;width:{{printf "%.2f" .Width}}%"></i>{{end}}{{if .Today}}<b style="left:{{printf "%.2f" .Now}}%" title="now"></b>{{end}}</div>
+        <div class="daystrip__ticks" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+        <figcaption class="help">{{if .Today}}Today's{{else}}That day's{{end}} sampling windows{{if .Today}}; the line is now{{end}}.</figcaption>
+      </figure>
+      {{end}}
+      <div class="pane__act">
         <a class="btn btn--outline" href="commute">{{icon "plus"}} Add another commute</a>
         <a class="btn btn--primary" href="./">Open the report {{icon "arrow-right"}}</a>
       </div>
     </section>
     {{end}}
-
-    {{if ne .Step "done"}}<p class="auth__foot"><a href="./">Skip setup and look around</a></p>{{end}}
   </div>
 </main>
-{{template "keyguide"}}
 {{template "keycheck-script"}}
 {{template "forms-script"}}
 {{template "theme-script"}}

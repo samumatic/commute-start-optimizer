@@ -5,18 +5,41 @@
 {{template "head"}}
 </head>
 <body>
-<main class="auth">
-  <div class="auth__box">
-    <div class="auth__head">
-      {{template "brand"}}
-      <h1>{{if .First}}Create the admin account{{else if .Register}}Create your account{{else}}Sign in to Commute{{end}}</h1>
-      <p>{{if .First}}Step 1 of 3. Next you'll add a traffic data key and your commute. Takes about two minutes.{{else if .Register}}Then add your commutes. Only you see them.{{else}}Departure times, trends and roadworks for your commute.{{end}}</p>
-    </div>
-    <div class="card">
-      {{if .Error}}<div class="alert alert--danger" role="alert" style="margin-bottom:16px">{{icon "alert-triangle"}}<div>{{.Error}}</div></div>{{end}}
+<main class="auth auth--split">
+  <div class="split card{{if not .Rail}} split--intro{{end}}">
+    {{if .Rail}}
+    <aside class="rail">
+      <div class="rail__brand">{{template "brand"}}<b>Commute</b></div>
+      <p class="rail__lead">Set up this Commute instance. You become its admin.</p>
+      {{template "rail-steps" .Rail}}
+      <p class="rail__foot">{{icon "clock"}} About two minutes. Everything can be changed later in Settings.</p>
+    </aside>
+    {{else}}
+    <aside class="rail rail--intro">
+      <div class="rail__brand">{{template "brand"}}<b>Commute</b></div>
+      <div class="sample" aria-label="Example of what the report shows">
+        <span class="sample__k">{{icon "sunrise"}} Next trip · Home → Work <span class="badge">example</span></span>
+        <b>Leave 07:10</b>
+        <span>27 min · 12 min faster than at 07:40</span>
+        <svg viewBox="0 0 220 56" class="sample__line" aria-hidden="true"><path d="M0 40 C30 38 45 30 70 22 S110 8 130 14 S170 38 220 44"/><circle cx="58" cy="26" r="4"/></svg>
+      </div>
+      <ul class="rail__list">
+        <li>{{icon "clock"}} Best departure time per weekday</li>
+        <li>{{icon "chart-line"}} Monthly and seasonal trends</li>
+        <li>{{icon "barrier-block"}} Roadworks on your route</li>
+      </ul>
+    </aside>
+    {{end}}
+    <div class="pane">
+      <div class="pane__head">
+        {{if .First}}<span class="eyebrow">Step 1 of 3</span>{{end}}
+        <h1>{{if .First}}Create the admin account{{else if .Register}}Create your account{{else}}Sign in{{end}}</h1>
+        <p>{{if .First}}You'll sign in with this. Single sign-on can be added later in Settings.{{else if .Register}}Then add your commutes. Only you see them.{{else}}Departure times, trends and roadworks for your commute.{{end}}</p>
+      </div>
+      {{if .Error}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div>{{.Error}}</div></div>{{end}}
       {{if .OIDC}}
-      <a class="btn btn--outline btn--block" href="auth/oidc/login">{{icon "shield-lock"}} Sign in with {{.OIDC}}</a>
-      <div class="divider" style="margin:16px 0">or with your password</div>
+      <a class="btn btn--primary btn--block" href="auth/oidc/login">{{icon "shield-lock"}} Continue with {{.OIDC}}</a>
+      <div class="divider">or with user name and password</div>
       {{end}}
       <form method="post" action="{{if .Register}}register{{else}}login{{end}}" novalidate>
         {{if .Register}}
@@ -25,33 +48,33 @@
         <div class="field">
           <label for="name">Your name</label>
           <input type="text" id="name" name="name" value="{{.Name}}" autocomplete="name" maxlength="64" placeholder="e.g. Alex" autofocus>
-          <p class="help">Shown in the app. You can change it later.</p>
+          <p class="help">Shown in the app instead of your user name.</p>
         </div>
         {{end}}
-        <div class="field">
-          <label for="username">User name</label>
-          <input type="text" id="username" name="username" value="{{.Username}}" autocomplete="username" autocapitalize="none" spellcheck="false" required{{if not .Register}} autofocus{{end}}>
-        </div>
-        <div class="field">
-          <label for="password">Password</label>
-          <div class="inline inline--grow">
-            <input id="password" name="password" type="password" {{if .Register}}minlength="{{.Min}}" autocomplete="new-password"{{else}}autocomplete="current-password"{{end}} required>
-            <button type="button" class="btn btn--outline" data-reveal="password" aria-pressed="false" aria-label="Show password" hidden>Show</button>
+        <div class="{{if .Register}}pane__row{{else}}pane__col{{end}}">
+          <div class="field">
+            <label for="username">User name</label>
+            <input type="text" id="username" name="username" value="{{.Username}}" autocomplete="username" autocapitalize="none" spellcheck="false" required{{if and (not .Register) (not .OIDC)}} autofocus{{end}}>
           </div>
-          {{if .Register}}<p class="help">At least {{.Min}} characters.</p>{{end}}
+          <div class="field">
+            <label for="password">Password</label>
+            <div class="pw">
+              <input id="password" name="password" type="password" {{if .Register}}minlength="{{.Min}}" autocomplete="new-password"{{else}}autocomplete="current-password"{{end}} required>
+              <button type="button" class="btn btn--ghost btn--sm" data-reveal="password" aria-pressed="false" aria-label="Show password" hidden>Show</button>
+            </div>
+            {{if .Register}}<p class="help">At least {{.Min}} characters.</p>{{end}}
+          </div>
         </div>
-        {{if .Register}}
-        <div class="field">
-          <label for="password2">Repeat password</label>
-          <input id="password2" name="password2" type="password" minlength="{{.Min}}" autocomplete="new-password" required>
+        <div class="pane__act">
+          <button type="submit" class="btn {{if .OIDC}}btn--outline{{else}}btn--primary{{end}}{{if not .Register}} btn--block{{end}}">{{if .Register}}Create account {{icon "arrow-right"}}{{else}}{{icon "login"}} Sign in{{end}}</button>
         </div>
-        {{end}}
-        <button type="submit" class="btn btn--primary btn--block">{{if .Register}}{{icon "user-plus"}} Create account{{else}}{{icon "login"}} Sign in{{end}}</button>
       </form>
+      <p class="pane__foot">
+        {{if .SignUp}}<span>No account yet? <a href="register">Create one</a></span>{{end}}
+        {{if and .Register (not .First)}}<span>Have an account? <a href="login">Sign in</a></span>{{end}}
+        {{if not .First}}<span class="pane__note">{{icon "lock"}} Stays signed in for 30 days</span>{{end}}
+      </p>
     </div>
-    {{if .SignUp}}<p class="auth__foot">No account yet? <a href="register">Create one</a></p>{{end}}
-    {{if and .Register (not .First)}}<p class="auth__foot">Have an account? <a href="login">Sign in</a></p>{{end}}
-    <p class="auth__foot">{{icon "lock"}} Sessions stay signed in for 30 days after the last visit.</p>
   </div>
 </main>
 {{template "forms-script"}}
