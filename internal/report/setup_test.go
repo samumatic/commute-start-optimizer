@@ -15,6 +15,7 @@ import (
 	"github.com/samumatic/commute-start-optimizer/internal/config"
 	"github.com/samumatic/commute-start-optimizer/internal/geo"
 	"github.com/samumatic/commute-start-optimizer/internal/provider"
+	"github.com/samumatic/commute-start-optimizer/internal/slots"
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
 
@@ -100,7 +101,7 @@ func TestSetupFlow(t *testing.T) {
 	if live.Get().TomTomKey != "good-key-1234" {
 		t.Fatal("key not applied")
 	}
-	if code, body := do(t, c, srv, "GET", "/setup", nil); code != 200 || !strings.Contains(body, "Add your first commute") || !strings.Contains(body, "TomTom key …1234 works") {
+	if code, body := do(t, c, srv, "GET", "/setup", nil); code != 200 || !strings.Contains(body, "Add your first commute") || !strings.Contains(body, "TomTom key …1234 works") || !strings.Contains(body, "Monday to Friday") {
 		t.Fatalf("route step: %d", code)
 	}
 	// Address search works now, so the guide's last step is the first commute, then back to the guide.
@@ -272,5 +273,47 @@ func TestSettingsOverview(t *testing.T) {
 	_, body = do(t, c, srv, "GET", "/settings", nil)
 	if !strings.Contains(body, "Failing</span>") || !strings.Contains(body, "HTTP 429: slow down") || !strings.Contains(body, "Failed ") || !strings.Contains(body, "timeout") {
 		t.Fatal("failures not shown")
+	}
+}
+
+// The done step names the next sampling window: later today, now, or the next day the commute runs.
+func TestNextSampling(t *testing.T) {
+	days, _ := slots.ParseWeekdays("Mon,Tue,Wed,Thu,Fri")
+	am, _ := slots.ParseWindow("06:00-09:00")
+	pm, _ := slots.ParseWindow("15:30-19:00")
+	a, b := "52.500000,13.400000", "52.520000,13.370000"
+	cs := []store.Commute{{ID: 1, Origin: a, Destination: b, Weekdays: days, Window: am, Enabled: true}, {ID: 2, Origin: b, Destination: a, Weekdays: days, Window: pm, Enabled: true}}
+	at := func(s string) time.Time { t, _ := time.Parse("2006-01-02 15:04", s); return t }
+	for _, tc := range []struct{ now, want string }{
+		{"2026-12-07 05:00", "today at 06:00"},      // Monday morning
+		{"2026-12-07 07:00", "now"},                 // inside the morning window
+		{"2026-12-07 11:12", "today at 15:30"},      // between the two
+		{"2026-12-07 20:00", "tomorrow at 06:00"},   // after the last one
+		{"2026-12-11 20:00", "Mon 14 Dec at 06:00"}, // Friday evening: the weekend is skipped
+	} {
+		n := nextSampling(cs, at(tc.now))
+		if n == nil || n.When != tc.want {
+			t.Errorf("%s: got %+v, want %q", tc.now, n, tc.want)
+		}
+	}
+	if n := nextSampling(cs, at("2026-12-07 11:12")); len(n.Spans) != 2 || !n.Today || n.Spans[0].Left != 25 {
+		t.Errorf("spans: %+v", n)
+	}
+	if n := nextSampling(nil, at("2026-12-07 11:12")); n != nil {
+		t.Errorf("no commutes: %+v", n)
+	}
+}
+
+// The rail shows the admin three steps and someone joining two, with what each step did.
+func TestSetupRail(t *testing.T) {
+	r := rail(true, "Sam", "TomTom key …1234", 0, stepRoute)
+	if len(r) != 3 || r[0].Sub != "Sam · admin" || r[1].Sub != "TomTom · …1234 works" || r[1].State != "done" || r[2].State != "now" {
+		t.Errorf("admin rail: %+v", r)
+	}
+	if r := rail(false, "Kim", "", 0, stepRoute); len(r) != 2 || r[1].State != "now" {
+		t.Errorf("joining rail: %+v", r)
+	}
+	if r := rail(true, "", "", 0, ""); r[0].State != "now" || r[1].State != "todo" {
+		t.Errorf("first account rail: %+v", r)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/samumatic/commute-start-optimizer/internal/collector"
 	"github.com/samumatic/commute-start-optimizer/internal/config"
 	"github.com/samumatic/commute-start-optimizer/internal/provider"
+	"github.com/samumatic/commute-start-optimizer/internal/slots"
 	"github.com/samumatic/commute-start-optimizer/internal/store"
 )
 
@@ -50,17 +51,116 @@ type setupView struct {
 	KeyHint   string // e.g. "TomTom key …ab12"
 	HasGoogle bool
 	HasTomTom bool
+	Rail      []railStep
+	Num       int         // the open step's number, for "Step 2 of 3"
+	Of        int         // steps in this user's guide: 3 for the admin, 2 for someone joining
+	New       newDefaults // what a blank commute form starts with, for the commute step
+	Next      *nextWindow // done step: when sampling first runs
 }
 
-// Done reports whether step n (2 = key, 3 = route) is complete.
-func (v setupView) Done(n int) bool {
-	switch n {
-	case 2:
-		return v.Reached != stepKey
-	case 3:
-		return v.Reached == stepDone
+// railStep is one entry of the guide's step list: what it is for, or what was done.
+type railStep struct {
+	Icon, Title, Sub string
+	State            string // done | now | todo
+}
+
+// rail lists the guide's steps; open is the step shown ("" on the account form, before anyone exists).
+// The key step is the admin's; someone joining an instance only has account and commute.
+func rail(admin bool, who, keyHint string, commutes int, open string) []railStep {
+	acct := railStep{"user", "Account", "Your name and sign-in", "todo"}
+	if who != "" {
+		acct.Sub, acct.State = who, "done"
+		if admin {
+			acct.Sub += " · admin"
+		}
 	}
-	return true
+	key := railStep{"key", "Traffic data", "A free routing key", "todo"}
+	if keyHint != "" {
+		key.Sub, key.State = strings.Replace(keyHint, " key", " ·", 1)+" works", "done"
+	}
+	route := railStep{"route", "Your commute", "Start, destination, days", "todo"}
+	if commutes > 0 {
+		route.Sub, route.State = plural(commutes, "commute")+" · sampling", "done"
+	}
+	switch open {
+	case "":
+		acct.State = "now"
+	case stepKey:
+		key.State = "now"
+	case stepRoute:
+		route.State = "now"
+	}
+	if !admin {
+		return []railStep{acct, route}
+	}
+	return []railStep{acct, key, route}
+}
+
+// newDefaults is what the commute form starts with, told in words.
+type newDefaults struct{ Days, Window string }
+
+func describeNew() newDefaults {
+	c := newCommute()
+	days := []string{}
+	for _, d := range c.Weekdays {
+		days = append(days, d.String())
+	}
+	text := strings.Join(days, ", ")
+	if len(days) == 5 && c.Weekdays[0] == time.Monday && c.Weekdays[4] == time.Friday {
+		text = "Monday to Friday"
+	}
+	return newDefaults{text, c.Window.From.String() + "–" + c.Window.To.String()}
+}
+
+// nextWindow is when sampling next runs, with that day's windows drawn on a 24-hour strip.
+type nextWindow struct {
+	When  string // "today at 15:30", "tomorrow at 06:00", "Mon 14 Dec at 06:00"; "now" while a window is open
+	Spans []span // the day's windows, in percent of the day
+	Now   float64
+	Today bool
+}
+
+type span struct{ Left, Width float64 }
+
+// nextSampling finds the first window of the active commutes that has not ended yet, from now on.
+func nextSampling(cs []store.Commute, now time.Time) *nextWindow {
+	clock := slots.ClockOf(now)
+	for i := 0; i < 8; i++ {
+		d := now.AddDate(0, 0, i)
+		var spans []span
+		first, open, found := slots.Clock(24*60), false, false
+		for _, c := range collector.Active(cs) {
+			if !c.Runs(d) {
+				continue
+			}
+			w := c.On(d.Weekday()).Window
+			spans = append(spans, span{float64(w.From) / 14.4, float64(w.To-w.From) / 14.4})
+			if i == 0 && w.To < clock {
+				continue
+			}
+			found = true
+			if i == 0 && w.From <= clock {
+				open = true
+			}
+			first = min(first, w.From)
+		}
+		if !found {
+			continue
+		}
+		n := &nextWindow{Spans: spans, Today: i == 0, Now: float64(clock) / 14.4}
+		switch {
+		case open:
+			n.When = "now"
+		case i == 0:
+			n.When = "today at " + first.String()
+		case i == 1:
+			n.When = "tomorrow at " + first.String()
+		default:
+			n.When = d.Format("Mon 2 Jan") + " at " + first.String()
+		}
+		return n
+	}
+	return nil
 }
 
 func (s *Server) setupView(r *http.Request) setupView {
@@ -78,6 +178,25 @@ func (s *Server) setupView(r *http.Request) setupView {
 	case v.HasGoogle:
 		v.KeyHint = "Google key …" + tail(cfg.GoogleKey)
 		v.Provider = "google"
+	}
+	cs, err := s.Store.CommutesOf(r.Context(), u.ID)
+	if err != nil {
+		slog.Error("setup: commutes", "err", err)
+	}
+	hint := v.KeyHint
+	if v.Step == stepKey {
+		hint = "" // changing the key: the step is open again
+	}
+	v.Rail = rail(u.Admin(), v.Who, hint, len(collector.Active(cs)), v.Step)
+	v.Of = len(v.Rail)
+	for i, st := range v.Rail {
+		if st.State == "now" {
+			v.Num = i + 1
+		}
+	}
+	v.New = describeNew()
+	if v.Step == stepDone {
+		v.Next = nextSampling(cs, time.Now().In(cfg.Location))
 	}
 	return v
 }
