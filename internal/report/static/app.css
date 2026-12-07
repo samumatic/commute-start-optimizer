@@ -741,6 +741,73 @@ input[type=time] { max-width: 9em; }
 .menu__body label { font-size: 13px; color: var(--color-fg-muted); }
 .menu__body .inline { justify-content: flex-start; }
 
+/* Commute form: the fields, and beside them a summary (sentence, requests against the caps, way back,
+   save) that stays in view. Narrow: one column, the summary under the fields, a save bar instead. */
+.cform { container-type: inline-size; }
+.cform__grid { display: grid; grid-template-columns: minmax(0, 1fr) 272px; gap: var(--space-16); align-items: start; }
+.cform__main { display: flex; flex-direction: column; gap: var(--space-16); min-width: 0; }
+.cform__rail { position: sticky; top: var(--space-16); padding: 0; overflow: hidden; }
+.cform__rail > .cform__sec { margin-top: 0 !important; }
+.cform__sec { padding: 14px 18px; border-top: var(--border-width-100) solid var(--color-border-subtle); display: flex; flex-direction: column; gap: var(--space-10); }
+.cform__sec:first-child { border-top: 0; }
+.cform__sec h3 { font-size: 12px; font-weight: 500; color: var(--color-fg-muted); letter-spacing: .02em; }
+.cform__sent { font-size: 14px; line-height: 21px; }
+.cform__sent b { font-weight: 600; }
+.cform__sum { font-size: 13px; color: var(--color-fg-muted); }
+.cform__sum b { color: var(--color-fg-default); font-weight: 600; font-variant-numeric: tabular-nums; }
+.cform__ask { display: flex; flex-direction: column; gap: var(--space-6); }
+.cform__ask .field__label { margin: 0; }
+.cform__facts { display: grid; grid-template-columns: 1fr auto; gap: var(--space-6) var(--space-12); font-size: 13px; margin: 0; }
+.cform__facts dt { color: var(--color-fg-muted); }
+.cform__facts dd { margin: 0; text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
+.cform__capl { display: flex; justify-content: space-between; gap: var(--space-8); font-size: 12px; color: var(--color-fg-muted); margin-bottom: var(--space-4); font-variant-numeric: tabular-nums; }
+.cform__capl b { color: var(--color-fg-default); font-weight: 500; }
+.cform__meter { display: flex; }
+.cform__meter i { border-radius: 0; }
+.cform__meter .cform__others { opacity: .4; }
+.cform__back { display: flex; align-items: center; gap: var(--space-10); font-size: 13px; }
+.cform__back > span { flex: 1; min-width: 0; color: var(--color-fg-muted); }
+.cform__back b { display: block; font-size: 14px; font-weight: 500; color: var(--color-fg-default); }
+.cform__back a { display: inline-flex; align-items: center; gap: 2px; font-weight: 500; color: var(--color-fg-default); text-decoration: none; }
+.cform__back a .ico { width: 14px; height: 14px; }
+.cform__save { background: var(--color-bg-subtle); gap: var(--space-8); }
+.cform__save .btn { width: 100%; justify-content: center; }
+.cform__del { color: var(--color-danger-fg); }
+.cform__bar, .cform__bardel { display: none; }
+.cform__barstate { flex-direction: column; align-items: flex-start; gap: 0; font-size: 12px; line-height: 16px; color: var(--color-fg-muted); }
+.cform__barstate b { font-size: 13px; font-weight: 500; color: var(--color-fg-default); }
+.cform__bardel { margin: 0; text-align: center; }
+@container (max-width: 760px) {
+  .cform__grid { grid-template-columns: minmax(0, 1fr); }
+  .cform__rail { position: static; }
+  .cform__save { display: none; }
+  .cform__bar { display: flex; }
+  .cform__bardel { display: block; }
+}
+/* the route as two stops on a line, swap and the live test between them */
+.stops { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: var(--space-12); }
+.stops > .field, .stops > .stops__mid { grid-column: 2; }
+.stops__line { grid-column: 1; grid-row: 1 / span 3; position: relative; }
+.stops__line::before { content: ""; position: absolute; left: 13px; top: 40px; bottom: 40px; border-left: 2px dashed var(--color-border-strong); }
+.stops__dot { position: absolute; left: 4px; top: 30px; width: 20px; height: 20px; border-radius: 50%; background: var(--color-bg-surface); border: 2px solid var(--color-fg-default); }
+.stops__dot--end { top: auto; bottom: 30px; background: var(--color-fg-default); box-shadow: inset 0 0 0 4px var(--color-fg-default), inset 0 0 0 7px var(--color-bg-surface); }
+.stops__mid { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); padding: var(--space-12) 0; }
+.stops .status { font-size: 12px; }
+/* the departure window drawn on the hours around it: one tick per sampled departure, the arrive-by flag */
+.when { display: flex; flex-wrap: wrap; gap: var(--space-16) var(--space-32); align-items: flex-start; }
+.wstrip { position: relative; height: 56px; }
+.wstrip__track, .wstrip__win { position: absolute; top: 18px; height: 18px; border-radius: 6px; }
+.wstrip__track { left: 0; right: 0; background: var(--color-bg-subtle); }
+.wstrip__win { background: color-mix(in srgb, var(--color-success-500) 30%, transparent); box-shadow: inset 0 0 0 1px var(--color-success-500); }
+.wstrip__tick { position: absolute; top: 22px; width: 2px; height: 10px; margin-left: -1px; border-radius: 1px; background: var(--color-success-fg); }
+.wstrip__flag { position: absolute; top: 0; height: 40px; border-left: 2px solid var(--color-fg-default); }
+.wstrip__flag span { position: absolute; right: 4px; top: -2px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.wstrip__lab { position: absolute; left: 0; top: 0; font-size: 11px; color: var(--color-fg-muted); white-space: nowrap; }
+.wstrip__ax { position: absolute; top: 40px; font-size: 11px; color: var(--color-fg-subtle); transform: translateX(-50%); font-variant-numeric: tabular-nums; }
+.wstrip__ax:nth-last-child(1 of .wstrip__ax) { transform: translateX(-100%); }
+.wstrip__ax:nth-child(1 of .wstrip__ax) { transform: none; }
+@container (max-width: 420px) { .wstrip__lab { display: none; } .wstrip__ax:nth-child(even of .wstrip__ax) { display: none; } }
+
 /* Commute form: one row of times per day when they differ. */
 .perday table { width: 100%; border-collapse: collapse; }
 .perday th, .perday td { padding: var(--space-8) var(--space-8) var(--space-8) 0; text-align: left; vertical-align: top; }

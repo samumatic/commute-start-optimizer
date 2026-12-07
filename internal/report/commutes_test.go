@@ -96,6 +96,11 @@ func TestCommuteFlow(t *testing.T) {
 	if code, loc := do(t, c, srv, "POST", "/commute", back); code != http.StatusSeeOther || !strings.HasPrefix(loc, "/c/2?") {
 		t.Fatalf("add back: %d %s", code, loc)
 	}
+	// the form's summary: the commute in one sentence, its way back, no offer to add one
+	if _, body := do(t, c, srv, "GET", "/commute?id=1", nil); !strings.Contains(body, "Leave Picked Home for Resolved Some Street 2 between 06:00 and 08:00 on Mon, Wed, to arrive by 08:30.") ||
+		!strings.Contains(body, `href="commute?id=2"`) || !strings.Contains(body, "<b>Back home</b>") || strings.Contains(body, `name="also_back"`) {
+		t.Fatal("form summary wrong")
+	}
 	if _, body := do(t, c, srv, "GET", "/c/1?saved=1&new=1", nil); strings.Contains(body, "commute?reverse=1") {
 		t.Fatal("return trip offered although it exists")
 	}
@@ -254,5 +259,39 @@ func TestCommutePerDayTimes(t *testing.T) {
 	do(t, c, srv, "POST", "/commute", f)
 	if cm, _ := st.CommuteOf(ctx, 1, 1); len(cm.PerDay) != 0 {
 		t.Fatalf("per day left: %+v", cm.PerDay)
+	}
+}
+
+func TestCommuteAddWithWayBack(t *testing.T) {
+	srv, _, st := settingsServer(t)
+	ctx := context.Background()
+	c := client(t)
+	register(t, c, srv)
+	if _, body := do(t, c, srv, "GET", "/commute", nil); !strings.Contains(body, `name="also_back" value="1" checked`) {
+		t.Fatal("new commute should offer the way back, ticked")
+	}
+	v := commuteValues()
+	v.Set("also_back", "1")
+	code, loc := do(t, c, srv, "POST", "/commute", v)
+	if code != http.StatusSeeOther || !strings.HasPrefix(loc, "/c/1?") {
+		t.Fatalf("add: %d %s", code, loc)
+	}
+	cs, _ := st.Commutes(ctx)
+	if len(cs) != 2 {
+		t.Fatalf("stored %d, want the commute and its way back", len(cs))
+	}
+	w, b := cs[0], cs[1]
+	if b.Name != "Back home" || b.Origin != w.Destination || b.Destination != w.Origin || b.OriginLabel != w.DestinationLabel ||
+		b.Window.String() != "15:30-19:30" || b.HasTarget || len(b.Weekdays) != 2 || !b.Enabled || b.Place != "" {
+		t.Fatalf("way back %+v", b)
+	}
+	if _, body := do(t, c, srv, "GET", loc, nil); !strings.Contains(body, "Added the way back too: Back home, 15:30–19:30.") {
+		t.Fatal("way back note missing")
+	}
+	// a failed form keeps the choice
+	bad := commuteValues()
+	bad.Del("name")
+	if code, body := do(t, c, srv, "POST", "/commute", bad); code != http.StatusUnprocessableEntity || strings.Contains(body, `name="also_back" value="1" checked`) {
+		t.Fatalf("unticked way back should stay unticked: %d", code)
 	}
 }
