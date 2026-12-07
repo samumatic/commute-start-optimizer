@@ -11,12 +11,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/config"
-	"github.com/samumatic/commute-start-optimizer/internal/geo"
-	"github.com/samumatic/commute-start-optimizer/internal/provider"
-	"github.com/samumatic/commute-start-optimizer/internal/roadworks"
-	"github.com/samumatic/commute-start-optimizer/internal/slots"
-	"github.com/samumatic/commute-start-optimizer/internal/store"
+	"github.com/samumatic/wannlos/internal/config"
+	"github.com/samumatic/wannlos/internal/geo"
+	"github.com/samumatic/wannlos/internal/provider"
+	"github.com/samumatic/wannlos/internal/roadworks"
+	"github.com/samumatic/wannlos/internal/slots"
+	"github.com/samumatic/wannlos/internal/store"
 )
 
 type Collector struct {

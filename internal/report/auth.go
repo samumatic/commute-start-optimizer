@@ -20,8 +20,8 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/oauth2"
 
-	"github.com/samumatic/commute-start-optimizer/internal/config"
-	"github.com/samumatic/commute-start-optimizer/internal/store"
+	"github.com/samumatic/wannlos/internal/config"
+	"github.com/samumatic/wannlos/internal/store"
 )
 
 // Auth: accounts with a role (admin or user). The first account, created at /register on a fresh

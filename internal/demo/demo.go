@@ -15,9 +15,9 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/samumatic/commute-start-optimizer/internal/geo"
-	"github.com/samumatic/commute-start-optimizer/internal/slots"
-	"github.com/samumatic/commute-start-optimizer/internal/store"
+	"github.com/samumatic/wannlos/internal/geo"
+	"github.com/samumatic/wannlos/internal/slots"
+	"github.com/samumatic/wannlos/internal/store"
 )
 
 // route is a 50 km drive along the A7, encoded like a provider's polyline.

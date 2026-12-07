@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/geo"
+	"github.com/samumatic/wannlos/internal/geo"
 )
 
 func TestEaster(t *testing.T) {

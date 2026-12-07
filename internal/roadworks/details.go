@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/geo"
+	"github.com/samumatic/wannlos/internal/geo"
 )
 
 // Window is one period in which a roadwork is in place.

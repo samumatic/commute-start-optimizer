@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/geo"
+	"github.com/samumatic/wannlos/internal/geo"
 )
 
 // TomTom uses the Routing API calculateRoute with live + historic traffic.

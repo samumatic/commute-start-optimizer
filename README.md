@@ -1,6 +1,12 @@
-# Commute start optimizer
-
-Find the best time to leave for the drives you make every week.
+<p align="center"><img src="docs/brand/mark.svg" width="72" height="72" alt=""></p>
+<h1 align="center">Wannlos</h1>
+<p align="center"><b>Wann los?</b> (VAHN-lohs) is German for “when do we leave?”.<br>Wannlos finds the best time to leave for the drives you make every week.</p>
+<p align="center">
+<a href="https://github.com/samumatic/wannlos/actions/workflows/ci.yml"><img src="https://github.com/samumatic/wannlos/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+<a href="https://github.com/samumatic/wannlos/pkgs/container/wannlos"><img src="https://img.shields.io/badge/image-ghcr.io%2Fsamumatic%2Fwannlos-1f6feb" alt="Image"></a>
+<a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/samumatic/wannlos" alt="Go"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-d29922" alt="License: AGPL-3.0"></a>
+</p>
 
 ![The report: when to leave to arrive on time, drive time by departure time, heatmap](docs/screenshot.jpg)
 
@@ -14,8 +20,8 @@ Find the best time to leave for the drives you make every week.
 
    ```yaml
    services:
-     commute:
-       image: ghcr.io/samumatic/commute-start-optimizer:latest
+     wannlos:
+       image: ghcr.io/samumatic/wannlos:latest
        restart: unless-stopped
        ports:
          - "8080:8080"
@@ -30,6 +36,8 @@ Find the best time to leave for the drives you make every week.
 
 Everything you enter stays in the SQLite file on the `/data` volume.
 
+This project was called commute-start-optimizer until December 2026. The old image name `ghcr.io/samumatic/commute-start-optimizer` keeps getting updates until March 2027. To move, change only the `image:` line in your compose file to `ghcr.io/samumatic/wannlos:latest`; your volume and data stay as they are.
+
 Several people can share one instance: each has their own commutes, report and API tokens. The admin adds accounts on the Users page, or opens sign-up (off by default); single sign-on (OIDC) creates an account for each allowed person at their first sign-in.
 
 ![Roadworks: the routes on a map, the roadworks on them with the delay they cause](docs/roadworks.jpg)
@@ -37,7 +45,7 @@ Several people can share one instance: each has their own commutes, report and A
 To look around before you have a key, fill an empty database with made-up data and sign in as `admin` / `demo-password`:
 
 ```sh
-docker compose run --rm commute demo
+docker compose run --rm wannlos demo
 ```
 
 The screenshots show that demo data.

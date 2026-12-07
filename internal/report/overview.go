@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/store"
+	"github.com/samumatic/wannlos/internal/store"
 )
 
 // overviewCard is one commute on the Today page.

@@ -1,4 +1,4 @@
-module github.com/samumatic/commute-start-optimizer
+module github.com/samumatic/wannlos
 
 go 1.26.0
 

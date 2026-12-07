@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/holidays"
-	"github.com/samumatic/commute-start-optimizer/internal/slots"
+	"github.com/samumatic/wannlos/internal/holidays"
+	"github.com/samumatic/wannlos/internal/slots"
 )
 
 // Commute is one trip to optimise: where from, where to, on which days and in which departure window.

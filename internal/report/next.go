@@ -5,8 +5,8 @@ import (
 	"math"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/slots"
-	"github.com/samumatic/commute-start-optimizer/internal/store"
+	"github.com/samumatic/wannlos/internal/slots"
+	"github.com/samumatic/wannlos/internal/store"
 )
 
 // nextView is the head of a commute's report: when to leave on the next trip.

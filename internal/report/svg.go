@@ -3,7 +3,7 @@ package report
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/samumatic/commute-start-optimizer/internal/slots"
+	"github.com/samumatic/wannlos/internal/slots"
 	"html"
 	"html/template"
 	"math"

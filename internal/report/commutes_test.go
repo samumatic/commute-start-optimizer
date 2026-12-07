@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/collector"
+	"github.com/samumatic/wannlos/internal/collector"
 )
 
 func commuteValues() url.Values {

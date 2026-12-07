@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/geo"
-	"github.com/samumatic/commute-start-optimizer/internal/provider"
+	"github.com/samumatic/wannlos/internal/geo"
+	"github.com/samumatic/wannlos/internal/provider"
 )
 
 // states.txt holds one line per state: its ISO 3166-2 code without "DE-", then its outlines as encoded

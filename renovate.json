@@ -39,6 +39,7 @@
     {
       "description": "The app's own image in compose.yaml stays on :latest for people who run it",
       "matchPackageNames": [
+        "ghcr.io/samumatic/wannlos",
         "ghcr.io/samumatic/commute-start-optimizer"
       ],
       "enabled": false

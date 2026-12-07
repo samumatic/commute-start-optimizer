@@ -12,7 +12,7 @@ import (
 	"time"
 	_ "time/tzdata" // the image has no system zoneinfo
 
-	"github.com/samumatic/commute-start-optimizer/internal/slots"
+	"github.com/samumatic/wannlos/internal/slots"
 )
 
 // Config holds the app-wide settings. The trips themselves (addresses, days, departure windows)

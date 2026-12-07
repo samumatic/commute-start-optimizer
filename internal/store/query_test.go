@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/slots"
+	"github.com/samumatic/wannlos/internal/slots"
 )
 
 func TestQueryReadOnly(t *testing.T) {

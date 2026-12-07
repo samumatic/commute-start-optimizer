@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/samumatic/commute-start-optimizer/internal/store"
+	"github.com/samumatic/wannlos/internal/store"
 )
 
 func TestUsersAndRoles(t *testing.T) {

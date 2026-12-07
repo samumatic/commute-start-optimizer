@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/samumatic/commute-start-optimizer/internal/collector"
-	"github.com/samumatic/commute-start-optimizer/internal/config"
-	"github.com/samumatic/commute-start-optimizer/internal/store"
+	"github.com/samumatic/wannlos/internal/collector"
+	"github.com/samumatic/wannlos/internal/config"
+	"github.com/samumatic/wannlos/internal/store"
 )
 
 // providerStatus is one provider on the Settings overview and its Providers card: whether its
