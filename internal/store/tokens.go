@@ -20,6 +20,7 @@ type Token struct {
 	Hint      string
 	CreatedAt time.Time
 	LastUsed  time.Time // zero if never used
+	Week      int       // requests in the last 7 days
 }
 
 func hashToken(plain string) string {
@@ -44,7 +45,10 @@ func (s *Store) CreateToken(ctx context.Context, uid int64, name string) (string
 
 // Tokens lists the user's tokens, newest first.
 func (s *Store) Tokens(ctx context.Context, uid int64) ([]Token, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, hint, created_at, COALESCE(last_used,'') FROM api_tokens WHERE user_id=? ORDER BY id DESC`, uid)
+	since := time.Now().UTC().AddDate(0, 0, -6).Format(time.DateOnly)
+	rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.name, t.hint, t.created_at, COALESCE(t.last_used,''),
+		(SELECT COALESCE(SUM(n),0) FROM token_uses u WHERE u.token_id = t.id AND u.day >= ?)
+		FROM api_tokens t WHERE t.user_id=? ORDER BY t.id DESC`, since, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +57,7 @@ func (s *Store) Tokens(ctx context.Context, uid int64) ([]Token, error) {
 	for rows.Next() {
 		var t Token
 		var created, used string
-		if err := rows.Scan(&t.ID, &t.Name, &t.Hint, &created, &used); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.Hint, &created, &used, &t.Week); err != nil {
 			return nil, err
 		}
 		t.CreatedAt, _ = time.Parse(time.RFC3339, created)
@@ -65,11 +69,18 @@ func (s *Store) Tokens(ctx context.Context, uid int64) ([]Token, error) {
 
 // DeleteToken revokes one of the user's tokens at once.
 func (s *Store) DeleteToken(ctx context.Context, uid, id int64) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM api_tokens WHERE id=? AND user_id=?`, id, uid)
+	res, err := s.db.ExecContext(ctx, `DELETE FROM api_tokens WHERE id=? AND user_id=?`, id, uid)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		_, err = s.db.ExecContext(ctx, `DELETE FROM token_uses WHERE token_id=?`, id)
+	}
 	return err
 }
 
-// CheckToken returns the owner of a valid token (0 if invalid) and records its use.
+// CheckToken returns the owner of a valid token (0 if invalid) and records its use: the time, and
+// one more request on today's count.
 func (s *Store) CheckToken(ctx context.Context, plain string) (int64, error) {
 	if len(plain) <= len(tokenPrefix) || plain[:len(tokenPrefix)] != tokenPrefix {
 		return 0, nil
@@ -82,6 +93,11 @@ func (s *Store) CheckToken(ctx context.Context, plain string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE api_tokens SET last_used=? WHERE id=?`, time.Now().UTC().Format(time.RFC3339), id)
+	now := time.Now().UTC()
+	if _, err = s.db.ExecContext(ctx, `UPDATE api_tokens SET last_used=? WHERE id=?`, now.Format(time.RFC3339), id); err != nil {
+		return uid, err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO token_uses(token_id, day, n) VALUES (?,?,1)
+		ON CONFLICT(token_id, day) DO UPDATE SET n = n + 1`, id, now.Format(time.DateOnly))
 	return uid, err
 }

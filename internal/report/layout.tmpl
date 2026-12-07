@@ -545,7 +545,7 @@ document.querySelectorAll('.theme-toggle').forEach(function (b) {
 {{define "tabs-script"}}
 <script>
 // Section tabs for pages whose sections each have their own form (profile): one section at a time,
-// chosen from the list on the left. Without JavaScript all sections show, one below the other.
+// chosen from the tabs on top. Without JavaScript all sections show, one below the other.
 (function () {
   const root = document.querySelector('.settings'); if (!root) return;
   const panes = [].slice.call(root.querySelectorAll('.settings__pane'));
@@ -561,6 +561,31 @@ document.querySelectorAll('.theme-toggle').forEach(function (b) {
   show((err && err.closest('.settings__pane')) || paneFor(location.hash.slice(1)) || panes[0], false);
   links.forEach(function (a) {
     a.addEventListener('click', function (e) { e.preventDefault(); history.replaceState(null, '', a.hash); show(paneFor(a.hash.slice(1)), true); });
+  });
+  // Links inside the page that point at another section (an overview's Edit) switch to it.
+  root.querySelectorAll('.settings__body a[href^="#"]').forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      const p = paneFor(a.hash.slice(1)); if (!p) return;
+      e.preventDefault(); history.replaceState(null, '', a.hash); show(p, true); scrollTo(0, 0);
+    });
+  });
+  addEventListener('hashchange', function () { const p = paneFor(location.hash.slice(1)); if (p) show(p, false); });
+  // A section's save bar shows once its form has changes.
+  root.querySelectorAll('form.settings__pane').forEach(function (form) {
+    const bar = form.querySelector('.savebar'), state = bar && bar.querySelector('.savebar__state');
+    if (!bar) return;
+    const dirty = function () { bar.classList.add('is-dirty'); if (state && state.dataset.dirty) state.textContent = state.dataset.dirty; };
+    if (form.querySelector('.field--error, .err, .alert--danger')) dirty();
+    form.addEventListener('input', dirty);
+  });
+  // Copy buttons. Without the clipboard API (plain http) they select the text instead.
+  root.querySelectorAll('[data-copy]').forEach(function (b) {
+    const src = document.getElementById(b.dataset.copy), label = b.querySelector('span');
+    b.addEventListener('click', function () {
+      const done = function () { label.textContent = 'Copied'; setTimeout(function () { label.textContent = 'Copy'; }, 1500); };
+      const select = function () { const r = document.createRange(); r.selectNodeContents(src); const s = getSelection(); s.removeAllRanges(); s.addRange(r); };
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(src.textContent).then(done, select); else select();
+    });
   });
   const toast = document.querySelector('[data-toast]');
   if (toast) {

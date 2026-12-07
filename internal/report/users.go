@@ -26,12 +26,67 @@ type profileView struct {
 	Units       string
 	Errors      map[string]string
 	Done        string // what was just saved
-	Tokens      []tokenRow
-	NewToken    string // shown once, right after creation
+	Tokens      []profileToken
+	NewToken    string // shown once, right after creation, in its own row
+	NewShown    bool   // the new token found its row
+	Stale       int    // tokens unused for staleAfter or longer
 	APIBase     string
 	Min         int
 	LastAdmin   bool // the only admin can't delete their account
 	Commutes    int
+	Samples     int
+	SSOName     string // the single sign-on the account is linked to, "" if none
+	Since       string // when the account was made
+}
+
+// profileToken is one API token as the profile lists it.
+type profileToken struct {
+	ID         int64
+	Name, Hint string
+	Created    string
+	LastUsed   string // "" = never
+	Week       int    // requests in the last 7 days
+	Unused     string // "unused 9 weeks" or "never used" once stale, else ""
+	New        bool   // just created: its secret is shown in the row, once
+	Confirm    bool   // asking whether to revoke it (profile?revoke=ID)
+}
+
+// staleAfter is how long a token may go unused before the profile suggests revoking it.
+const staleAfter = 30 * 24 * time.Hour
+
+// ShowUsername says whether the user name can be shown: a single sign-on user name that is an
+// email address is not.
+func (v profileView) ShowUsername() bool { return !strings.Contains(v.Me.Username, "@") }
+
+// TimeExample is how a time looks with the chosen format; "" when it follows the browser.
+func (v profileView) TimeExample() string {
+	switch v.Me.TimeFormat {
+	case "24":
+		return "17:30"
+	case "12":
+		return "5:30 PM"
+	}
+	return ""
+}
+
+// tokenUsed says when a token was last used: "12 min ago" within the hour, else like when.
+func tokenUsed(t, now time.Time) string {
+	if d := now.Sub(t); d < time.Hour {
+		if d < time.Minute {
+			return "just now"
+		}
+		return strconv.Itoa(int(d/time.Minute)) + " min ago"
+	}
+	return when(t, now)
+}
+
+// unusedFor phrases how long a stale token has gone unused: "unused 9 weeks", "unused 4 months".
+func unusedFor(d time.Duration) string {
+	days := int(d / (24 * time.Hour))
+	if days < 90 {
+		return "unused " + strconv.Itoa(days/7) + " weeks"
+	}
+	return "unused " + strconv.Itoa(days/30) + " months"
 }
 
 func (s *Server) profileGet(w http.ResponseWriter, r *http.Request) {
@@ -53,18 +108,46 @@ func (s *Server) renderProfile(w http.ResponseWriter, r *http.Request, code int,
 		slog.Error("tokens", "err", err)
 	}
 	loc := s.Live.Get().Location
+	now := time.Now().In(loc)
+	confirm, _ := strconv.ParseInt(r.URL.Query().Get("revoke"), 10, 64)
 	for _, t := range toks {
-		row := tokenRow{ID: t.ID, Name: t.Name, Hint: t.Hint, Created: fmtDate(t.CreatedAt.In(loc), time.Now().In(loc), false), LastUsed: "never"}
+		row := profileToken{ID: t.ID, Name: t.Name, Hint: t.Hint, Created: fmtDate(t.CreatedAt.In(loc), now, false), Week: t.Week, Confirm: t.ID == confirm}
+		last := t.CreatedAt
 		if !t.LastUsed.IsZero() {
-			row.LastUsed = fmtDate(t.LastUsed.In(loc), time.Now().In(loc), true)
+			row.LastUsed, last = tokenUsed(t.LastUsed.In(loc), now), t.LastUsed
+		}
+		if now.Sub(last) >= staleAfter {
+			row.Unused = unusedFor(now.Sub(last))
+			if t.LastUsed.IsZero() {
+				row.Unused = "never used"
+			}
+			v.Stale++
+		}
+		// Tokens are listed newest first, so the first one ending like the new secret is it.
+		if v.NewToken != "" && !v.NewShown && strings.HasSuffix(v.NewToken, strings.TrimPrefix(t.Hint, "…")) {
+			row.New, v.NewShown = true, true
 		}
 		v.Tokens = append(v.Tokens, row)
+	}
+	if u.SSO != "" {
+		v.SSOName = s.Live.Get().OIDCName
+		if v.SSOName == "" {
+			v.SSOName = "single sign-on"
+		}
+	}
+	if !u.CreatedAt.IsZero() {
+		v.Since = fmtDate(u.CreatedAt.In(loc), now, false)
 	}
 	if u.Admin() {
 		v.LastAdmin = s.onlyAdmin(r, u.ID)
 	}
 	if cs, err := s.Store.CommutesOf(ctx, u.ID); err == nil {
 		v.Commutes = len(cs)
+		if n, err := s.Store.SampleCounts(ctx); err == nil {
+			for _, c := range cs {
+				v.Samples += n[c.ID]
+			}
+		}
 	}
 	render(w, profilePage, code, v)
 }

@@ -59,12 +59,6 @@ type settingsView struct {
 	Live    *config.Config // the settings in use, which the overview describes
 }
 
-type tokenRow struct {
-	ID                int64
-	Name, Hint        string
-	Created, LastUsed string
-}
-
 // view renders effective raw values (saved over env over default).
 func view(saved map[string]string) *settingsView {
 	get := func(k string) string { return config.Value(k, saved) }

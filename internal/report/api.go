@@ -18,7 +18,7 @@ import (
 // Read-only JSON API for scripts and assistants. Every endpoint needs an API token
 // (Authorization: Bearer cso_…, created in Profile → API tokens) or a signed-in session.
 // Everything is scoped to the token's owner: their commutes and samples only.
-// Nothing under /api writes to the database except a token's last-used time.
+// Nothing under /api writes to the database except a token's use: last-used time, count per day.
 
 const (
 	maxQueryRows  = 10000

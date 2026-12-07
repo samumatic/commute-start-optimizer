@@ -1,6 +1,6 @@
 # Read-only API
 
-A small JSON API for scripts and assistants. It only reads: the one thing it writes is a token's last-used time.
+A small JSON API for scripts and assistants. It only reads: the one thing it writes is a token's use (its last-used time and a count per day).
 
 ## Access
 
