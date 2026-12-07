@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -70,6 +71,46 @@ type formSummary struct {
 	BackTo     string
 	BackWindow string
 	PredictAt  int // minute of the day the forecast is fetched
+	EveryMin   int // how often the commute is sampled
+}
+
+// everyFactors are the sampling intervals offered, as multiples of the app's step.
+var everyFactors = []int{1, 2, 3, 6}
+
+type everyOption struct {
+	Min     int
+	Checked bool
+}
+
+// everyOptions are the "Sample every" choices for a commute, the current one ticked.
+func everyOptions(step time.Duration, c store.Commute) []everyOption {
+	cur := int(c.Every(step) / time.Minute)
+	var out []everyOption
+	for _, f := range everyFactors {
+		m := f * int(step/time.Minute)
+		out = append(out, everyOption{m, m == cur})
+	}
+	return out
+}
+
+// parseEvery reads the form's interval: a multiple of the step it offers, stored as 0 for the step itself.
+func parseEvery(step time.Duration, s string) (int, bool) {
+	if s == "" {
+		return 0, true
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, false
+	}
+	for _, f := range everyFactors {
+		if m := f * int(step/time.Minute); m == n {
+			if f == 1 {
+				return 0, true
+			}
+			return n, true
+		}
+	}
+	return 0, false
 }
 
 // callsOn is the requests one commute needs per asked provider on weekday wd, sampled or not:
@@ -79,7 +120,7 @@ func callsOn(cfg *config.Config, c store.Commute, wd time.Weekday) (deps, calls 
 	if !slots.HasDay(c.Weekdays, wd) {
 		return 0, 0
 	}
-	for _, s := range c.On(wd).Window.Clocks(cfg.Step) {
+	for _, s := range c.Slots(wd, cfg.Step) {
 		deps++
 		calls++
 		if s > cfg.PredictAt {
@@ -127,7 +168,8 @@ func sentence(v *commuteForm, c store.Commute) string {
 }
 
 // newStrip draws a window on an axis from the hour before it to the hour after it (or after arrive-by).
-func newStrip(w slots.Window, target slots.Clock, hasTarget bool, step time.Duration) stripView {
+func newStrip(c store.Commute, step time.Duration) stripView {
+	w, target, hasTarget := c.Window, c.Target, c.HasTarget
 	end := w.To
 	if hasTarget && target > end {
 		end = target
@@ -139,8 +181,9 @@ func newStrip(w slots.Window, target slots.Clock, hasTarget bool, step time.Dura
 	}
 	pct := func(c int) float64 { return float64(c-a) * 100 / float64(b-a) }
 	s := stripView{Left: pct(int(w.From)), Width: pct(int(w.To)) - pct(int(w.From)), Flag: -1}
-	for _, c := range w.Clocks(step) {
-		s.Ticks = append(s.Ticks, pct(int(c)))
+	shared := store.Commute{Window: c.Window, EveryMin: c.EveryMin, Weekdays: []time.Weekday{time.Monday}}
+	for _, t := range shared.Slots(time.Monday, step) {
+		s.Ticks = append(s.Ticks, pct(int(t)))
 	}
 	if hasTarget {
 		s.Flag = pct(int(target))
@@ -189,7 +232,8 @@ func summarizeForm(cfg *config.Config, v *commuteForm, c store.Commute, all, min
 		}
 		sm.Providers = append(sm.Providers, p)
 	}
-	sm.Strip = newStrip(c.Window, c.Target, c.HasTarget, cfg.Step)
+	sm.Strip = newStrip(c, cfg.Step)
+	sm.EveryMin = int(c.Every(cfg.Step) / time.Minute)
 
 	if c.ID == 0 {
 		sm.CanAddBack = v.ReverseOf == ""

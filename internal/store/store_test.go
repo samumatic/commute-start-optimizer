@@ -160,7 +160,7 @@ func TestMigrateV4Users(t *testing.T) {
 		`DROP TABLE users`,
 		`CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
 			password_hash TEXT NOT NULL, created_at TEXT NOT NULL)`,
-		`ALTER TABLE commutes DROP COLUMN user_id`, `ALTER TABLE commutes DROP COLUMN place`, `ALTER TABLE api_tokens DROP COLUMN user_id`,
+		`ALTER TABLE commutes DROP COLUMN user_id`, `ALTER TABLE commutes DROP COLUMN place`, `ALTER TABLE commutes DROP COLUMN every_min`, `ALTER TABLE api_tokens DROP COLUMN user_id`,
 		`DROP TABLE commute_days`,
 		`CREATE TABLE profiles (user TEXT PRIMARY KEY, display_name TEXT NOT NULL)`,
 		`PRAGMA user_version = 3`,

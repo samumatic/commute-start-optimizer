@@ -68,7 +68,7 @@
         </div>
       </div>
       {{with .Summary.Strip}}<div class="wstrip" data-strip aria-hidden="true">
-        <span class="wstrip__lab" data-strip-n>{{len .Ticks}} departures, every {{$.StepMin}} min</span>
+        <span class="wstrip__lab" data-strip-n>{{len .Ticks}} departures, every {{$.Summary.EveryMin}} min</span>
         <div class="wstrip__track"></div>
         <div class="wstrip__win" style="left:{{printf "%.2f" .Left}}%;width:{{printf "%.2f" .Width}}%"></div>
         {{range .Ticks}}<i class="wstrip__tick" style="left:{{printf "%.2f" .}}%"></i>{{end}}
@@ -115,6 +115,11 @@
       <div class="cform__sec">
         <h3>Requests per sampled day</h3>
         <p class="cform__sum"><b data-deps>{{.Summary.Departures}}</b> departures · <b data-calls>≈ {{.Summary.Calls}}</b> requests per provider</p>
+        <div class="cform__ask{{if index .Errors "every"}} field--error{{end}}">
+          <span class="field__label" title="Less often means fewer requests and coarser picks.">Sample every … minutes</span>
+          <div class="seg seg--sm seg--block" role="radiogroup" aria-label="Sample every, in minutes">{{range .Every}}<label><input type="radio" name="every" value="{{.Min}}"{{if .Checked}} checked{{end}}><span>{{.Min}}</span></label>{{end}}</div>
+          {{with index .Errors "every"}}<p class="err">{{.}}</p>{{end}}
+        </div>
         <div class="cform__ask{{if index .Errors "provider"}} field--error{{end}}">
           <span class="field__label">Ask</span>
           <div class="seg seg--sm seg--block" role="radiogroup" aria-label="Ask">{{range .Providers}}<label><input type="radio" name="provider" value="{{.Value}}"{{if eq .Value $.Provider}} checked{{end}}{{if and .NoKey (ne .Value $.Provider)}} disabled{{end}}><span>{{if eq .Value ""}}Both{{else if eq .Value "google"}}Google{{else}}TomTom{{end}}</span></label>{{end}}</div>
@@ -126,7 +131,7 @@
           <div class="meter cform__meter meter--{{.Level}}"><i class="cform__mine" style="width:{{printf "%.1f" .MinePct}}%"></i><i class="cform__others" style="width:{{printf "%.1f" .OthersPct}}%"></i></div>
         </div>{{else}}<p class="help">No provider has a key yet, so nothing is sampled.</p>{{end}}
         {{if .Summary.Providers}}<p class="help" data-paused-note{{if .Enabled}} hidden{{end}}>Paused: this commute uses no requests.</p>
-        <p class="help">Bright: this commute on its busiest day. Dim: everyone's other commutes.</p>{{end}}
+        <p class="help">Bright: this commute's busiest day. Dim: everyone else's.</p>{{end}}
       </div>
       <div class="cform__sec">
         <h3>Way back</h3>
@@ -303,11 +308,20 @@
     const k = n => own ? $('input[name=d_' + d + '_' + n + ']').value : $('input[name=' + n + ']').value;
     return { from: mins(k('from')), to: mins(k('to')), target: mins(k('target')) };
   }
+  // departures in a window: every step from its start, or, sampled less often, on a grid from midnight
+  function every() { const r = form.querySelector('input[name=every]:checked'); return r ? +r.value : step; }
+  function clocks(t) {
+    const out = [], e = every();
+    if (t.from === null || t.to === null || t.to < t.from) return out;
+    const first = e > step ? Math.ceil(t.from / e) * e : t.from, d = e > step ? e : step;
+    for (let c = first; c <= t.to; c += d) out.push(c);
+    return out;
+  }
   function count(t) {
-    let deps = 0, calls = 0;
-    if (t.from === null || t.to === null || t.to < t.from) return [0, 0];
-    for (let c = t.from; c <= t.to; c += step) { deps++; calls += c > predict ? 2 : 1; }
-    return [deps, calls];
+    let calls = 0;
+    const cs = clocks(t);
+    cs.forEach(c => { calls += c > predict ? 2 : 1; });
+    return [cs.length, calls];
   }
   function daysText(ds) {
     if (ds.length === 7) return 'every day';
@@ -336,9 +350,9 @@
     if (b - a < 240) b = Math.min(1440, a + 240);
     const pct = c => ((c - a) * 100 / (b - a)).toFixed(2) + '%';
     const n = count(t)[0];
-    let h = '<span class="wstrip__lab">' + n + ' departures, every ' + step + ' min</span><div class="wstrip__track"></div>' +
+    let h = '<span class="wstrip__lab">' + n + ' departures, every ' + Math.max(every(), step) + ' min</span><div class="wstrip__track"></div>' +
       '<div class="wstrip__win" style="left:' + pct(t.from) + ';width:calc(' + pct(t.to) + ' - ' + pct(t.from) + ')"></div>';
-    for (let c = t.from; c <= t.to; c += step) h += '<i class="wstrip__tick" style="left:' + pct(c) + '"></i>';
+    clocks(t).forEach(c => { h += '<i class="wstrip__tick" style="left:' + pct(c) + '"></i>'; });
     if (t.target !== null) h += '<div class="wstrip__flag" style="left:' + pct(t.target) + '"><span>arrive by ' + hhmm(t.target) + '</span></div>';
     for (let x = a; x <= b; x += 60) h += '<span class="wstrip__ax" style="left:' + pct(x) + '">' + hhmm(x) + '</span>';
     box.innerHTML = h;

@@ -817,7 +817,7 @@ form:has(input[name=provider][value=google]:checked) .for-tomtom, form:not(:has(
 .cform { container-type: inline-size; }
 .cform__grid { display: grid; grid-template-columns: minmax(0, 1fr) 272px; gap: var(--space-16); align-items: start; }
 .cform__main { display: flex; flex-direction: column; gap: var(--space-16); min-width: 0; }
-.cform__rail { position: sticky; top: var(--space-16); padding: 0; overflow: hidden; }
+.cform__rail { position: sticky; top: calc(72px + env(safe-area-inset-top)); max-height: calc(100vh - 88px - env(safe-area-inset-top)); padding: 0; overflow: hidden auto; scrollbar-width: thin; }
 .cform__rail > .cform__sec { margin-top: 0 !important; }
 .cform__sec { padding: 14px 18px; border-top: var(--border-width-100) solid var(--color-border-subtle); display: flex; flex-direction: column; gap: var(--space-10); }
 .cform__sec:first-child { border-top: 0; }

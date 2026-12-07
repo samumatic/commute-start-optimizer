@@ -87,7 +87,7 @@ func nextSlot(cfg *config.Config, cs []store.Commute, now time.Time) (time.Time,
 			if !cm.Runs(d) {
 				continue
 			}
-			for _, c := range cm.On(d.Weekday()).Window.Clocks(cfg.Step) {
+			for _, c := range cm.Slots(d.Weekday(), cfg.Step) {
 				if t := c.On(d, cfg.Location); t.After(now) && (best.IsZero() || t.Before(best)) {
 					best = t
 				}

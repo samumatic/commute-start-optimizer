@@ -225,6 +225,24 @@ func TestBudgets(t *testing.T) {
 	if !Budgets(cfg, cs)[0].Over() {
 		t.Fatal("over cap not flagged")
 	}
+	// football sampled every 30 minutes instead of 10: 17:00, 17:30, 18:00 live and predicted
+	cs[2].EveryMin = 30
+	if tt := Budgets(cfg, cs)[1]; tt.PerDay[time.Wednesday] != 100+6 {
+		t.Fatalf("tomtom with a 30-minute commute %+v", tt)
+	}
+}
+
+func TestDueSampledLessOften(t *testing.T) {
+	loc, _ := time.LoadLocation("Europe/Berlin")
+	wed := time.Date(2026, 12, 2, 0, 0, 0, 0, loc)
+	c, _, _ := setup(t, wed)
+	ball := commute(t, 3, "Football", "home", "pitch", "Wed", "17:00-18:00")
+	ball.EveryMin = 20
+	for m, want := range map[int]int{0: 1, 10: 0, 20: 1, 40: 1, 50: 0} {
+		if j := c.Due(wed.Add(17*time.Hour+time.Duration(m)*time.Minute), []store.Commute{ball}); len(j) != want {
+			t.Fatalf("17:%02d: %d jobs, want %d", m, len(j), want)
+		}
+	}
 }
 
 func TestRefreshPicksUpNewSettings(t *testing.T) {

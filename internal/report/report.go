@@ -754,7 +754,7 @@ func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int
 	}
 
 	var xs []string
-	for _, c := range cm.Span().Clocks(cfg.Step) {
+	for _, c := range cm.SpanSlots(cfg.Step) {
 		xs = append(xs, c.String())
 	}
 	var series []Series

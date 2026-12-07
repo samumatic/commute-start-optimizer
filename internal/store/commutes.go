@@ -29,6 +29,34 @@ type Commute struct {
 	Place                         string // the route's name in the sidebar (a pair shares one); empty = derived
 	// PerDay holds each weekday's own times when they differ per day; nil = Window and Target on every day.
 	PerDay map[time.Weekday]DayTimes
+	// EveryMin samples the commute every N minutes, a multiple of the app's step; 0 = the step.
+	// A coarser interval needs fewer requests; its departures sit on a grid from midnight.
+	EveryMin int
+}
+
+// Every is how often the commute is sampled: its own interval when coarser than the app's step.
+func (c Commute) Every(step time.Duration) time.Duration {
+	if e := time.Duration(c.EveryMin) * time.Minute; e > step {
+		return e
+	}
+	return step
+}
+
+// Slots are the departures sampled on weekday d.
+func (c Commute) Slots(d time.Weekday, step time.Duration) []slots.Clock {
+	return c.grid(c.On(d).Window, step)
+}
+
+// SpanSlots are the departures over all days' windows together, the axis of the report's charts.
+func (c Commute) SpanSlots(step time.Duration) []slots.Clock {
+	return c.grid(c.Span(), step)
+}
+
+func (c Commute) grid(w slots.Window, step time.Duration) []slots.Clock {
+	if e := c.Every(step); e > step {
+		return w.Grid(e)
+	}
+	return w.Clocks(step)
 }
 
 // DayTimes is the departure window and arrival target of one weekday.
@@ -111,14 +139,14 @@ func WeekdayList(days []time.Weekday) string {
 	return strings.Join(out, ",")
 }
 
-const commuteCols = `id, name, origin, origin_label, destination, destination_label, weekdays, departure_window, target_arrival, provider, enabled, position, COALESCE(user_id, 0), place`
+const commuteCols = `id, name, origin, origin_label, destination, destination_label, weekdays, departure_window, target_arrival, provider, enabled, position, COALESCE(user_id, 0), place, every_min`
 
 func scanCommute(sc interface{ Scan(...any) error }) (Commute, error) {
 	var c Commute
 	var days, win, target string
 	var enabled int
 	if err := sc.Scan(&c.ID, &c.Name, &c.Origin, &c.OriginLabel, &c.Destination, &c.DestinationLabel,
-		&days, &win, &target, &c.Provider, &enabled, &c.Position, &c.UserID, &c.Place); err != nil {
+		&days, &win, &target, &c.Provider, &enabled, &c.Position, &c.UserID, &c.Place, &c.EveryMin); err != nil {
 		return c, err
 	}
 	c.Enabled = enabled != 0
@@ -225,7 +253,7 @@ func commuteArgs(c Commute) []any {
 		enabled = 1
 	}
 	return []any{c.Name, c.Origin, c.OriginLabel, c.Destination, c.DestinationLabel, WeekdayList(c.Weekdays),
-		c.Window.String(), target, c.Provider, enabled, c.Place}
+		c.Window.String(), target, c.Provider, enabled, c.Place, c.EveryMin}
 }
 
 // SaveCommute inserts c (ID 0, appended at the end of its owner's list) or updates it when it
@@ -239,8 +267,8 @@ func (s *Store) SaveCommute(ctx context.Context, c Commute) (int64, error) {
 	id := c.ID
 	if id == 0 {
 		res, err := tx.ExecContext(ctx, `INSERT INTO commutes(name, origin, origin_label, destination, destination_label,
-			weekdays, departure_window, target_arrival, provider, enabled, place, user_id, position)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position),0)+1 FROM commutes))`, append(commuteArgs(c), nullInt64(c.UserID))...)
+			weekdays, departure_window, target_arrival, provider, enabled, place, every_min, user_id, position)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position),0)+1 FROM commutes))`, append(commuteArgs(c), nullInt64(c.UserID))...)
 		if err != nil {
 			return 0, err
 		}
@@ -249,7 +277,7 @@ func (s *Store) SaveCommute(ctx context.Context, c Commute) (int64, error) {
 		}
 	} else {
 		res, err := tx.ExecContext(ctx, `UPDATE commutes SET name=?, origin=?, origin_label=?, destination=?, destination_label=?,
-			weekdays=?, departure_window=?, target_arrival=?, provider=?, enabled=?, place=? WHERE id=? AND user_id=?`, append(commuteArgs(c), c.ID, c.UserID)...)
+			weekdays=?, departure_window=?, target_arrival=?, provider=?, enabled=?, place=?, every_min=? WHERE id=? AND user_id=?`, append(commuteArgs(c), c.ID, c.UserID)...)
 		if err != nil {
 			return 0, err
 		}
@@ -325,7 +353,7 @@ func (s *Store) SampleCounts(ctx context.Context) (map[int64]int, error) {
 }
 
 // schemaVersion is bumped with each migration in migrate.
-const schemaVersion = 6
+const schemaVersion = 7
 
 // legacyRoute holds the settings keys of the single home <-> work route used before commutes,
 // with the defaults they had, so a database that never saved them migrates like the app behaved.
@@ -378,6 +406,11 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
+	if v < 7 {
+		if err := migrateV7(ctx, tx); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 		return err
 	}
@@ -411,6 +444,16 @@ func migrateV6(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `ALTER TABLE users ADD COLUMN last_seen TEXT`)
+	return err
+}
+
+// v7: commutes can be sampled less often than the app's step (a fresh database has the column).
+func migrateV7(ctx context.Context, tx *sql.Tx) error {
+	cols, err := columns(ctx, tx, "commutes")
+	if err != nil || cols["every_min"] {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `ALTER TABLE commutes ADD COLUMN every_min INTEGER NOT NULL DEFAULT 0`)
 	return err
 }
 

@@ -66,7 +66,7 @@ func (s *Server) overview(ctx context.Context, d *pageData, commutes []store.Com
 			c.Typical = summarize(all).Median
 		}
 		var xs []string
-		for _, x := range cm.Span().Clocks(cfg.Step) {
+		for _, x := range cm.SpanSlots(cfg.Step) {
 			xs = append(xs, x.String())
 		}
 		days := append([]time.Weekday(nil), cm.Weekdays...)

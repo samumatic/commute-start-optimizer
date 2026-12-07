@@ -269,7 +269,7 @@ func (s *Server) todayPicks(ctx context.Context, commutes []store.Commute, now t
 		}
 		obs, _ = c.Workdays(obs)
 		var xs []string
-		for _, x := range c.Span().Clocks(cfg.Step) {
+		for _, x := range c.SpanSlots(cfg.Step) {
 			xs = append(xs, x.String())
 		}
 		slot := ""

@@ -295,3 +295,32 @@ func TestCommuteAddWithWayBack(t *testing.T) {
 		t.Fatalf("unticked way back should stay unticked: %d", code)
 	}
 }
+
+func TestCommuteSampleEvery(t *testing.T) {
+	srv, _, st := settingsServer(t)
+	ctx := context.Background()
+	c := client(t)
+	register(t, c, srv)
+	v := commuteValues()
+	v.Set("every", "30") // the app samples every 10 minutes: the form offers 10, 20, 30 and 60
+	if code, _ := do(t, c, srv, "POST", "/commute", v); code != http.StatusSeeOther {
+		t.Fatalf("add: %d", code)
+	}
+	cs, _ := st.Commutes(ctx)
+	if len(cs) != 1 || cs[0].EveryMin != 30 {
+		t.Fatalf("stored %+v", cs)
+	}
+	if _, body := do(t, c, srv, "GET", "/commute?id=1", nil); !strings.Contains(body, `name="every" value="30" checked`) || !strings.Contains(body, "departures, every 30 min") {
+		t.Fatal("interval not shown in the form")
+	}
+	v.Set("id", "1")
+	v.Set("every", "10") // the app's own step is stored as "the step"
+	do(t, c, srv, "POST", "/commute", v)
+	if cs, _ := st.Commutes(ctx); cs[0].EveryMin != 0 {
+		t.Fatalf("step stored as %d", cs[0].EveryMin)
+	}
+	v.Set("every", "7")
+	if code, body := do(t, c, srv, "POST", "/commute", v); code != http.StatusUnprocessableEntity || !strings.Contains(body, "Pick one of the offered intervals.") {
+		t.Fatalf("odd interval: %d", code)
+	}
+}
