@@ -51,19 +51,29 @@
           <p class="help">Shown in the app instead of your user name.</p>
         </div>
         {{end}}
+        <div class="field">
+          <label for="username">User name</label>
+          <input type="text" id="username" name="username" value="{{.Username}}" autocomplete="username" autocapitalize="none" spellcheck="false" required{{if and (not .Register) (not .OIDC)}} autofocus{{end}}>
+        </div>
         <div class="{{if .Register}}pane__row{{else}}pane__col{{end}}">
-          <div class="field">
-            <label for="username">User name</label>
-            <input type="text" id="username" name="username" value="{{.Username}}" autocomplete="username" autocapitalize="none" spellcheck="false" required{{if and (not .Register) (not .OIDC)}} autofocus{{end}}>
-          </div>
           <div class="field">
             <label for="password">Password</label>
             <div class="pw">
               <input id="password" name="password" type="password" {{if .Register}}minlength="{{.Min}}" autocomplete="new-password"{{else}}autocomplete="current-password"{{end}} required>
               <button type="button" class="btn btn--ghost btn--sm" data-reveal="password" aria-pressed="false" aria-label="Show password" hidden>Show</button>
             </div>
-            {{if .Register}}<p class="help">At least {{.Min}} characters.</p>{{end}}
+            {{if .Register}}<p class="help">At least {{.Min}} characters. Pasting from a password manager works.</p>{{end}}
           </div>
+          {{if .Register}}
+          <div class="field">
+            <label for="password2">Repeat password</label>
+            <div class="pw">
+              <input id="password2" name="password2" type="password" minlength="{{.Min}}" autocomplete="new-password" required>
+              <button type="button" class="btn btn--ghost btn--sm" data-reveal="password2" aria-pressed="false" aria-label="Show repeated password" hidden>Show</button>
+            </div>
+            <p class="help">Catches typos.</p>
+          </div>
+          {{end}}
         </div>
         <div class="pane__act">
           <button type="submit" class="btn {{if .OIDC}}btn--outline{{else}}btn--primary{{end}}{{if not .Register}} btn--block{{end}}">{{if .Register}}Create account {{icon "arrow-right"}}{{else}}{{icon "login"}} Sign in{{end}}</button>

@@ -113,6 +113,9 @@ func TestAccountFlow(t *testing.T) {
 	if code, body := do(t, c, srv, "POST", "/register", url.Values{"username": {"admin"}, "password": {"short"}, "password2": {"short"}}); code != 422 || !strings.Contains(body, "at least 8") {
 		t.Fatalf("short password: %d", code)
 	}
+	if code, body := do(t, c, srv, "POST", "/register", url.Values{"username": {"admin"}, "password": {"correct horse"}, "password2": {"correct hrose"}}); code != 422 || !strings.Contains(body, "don&#39;t match") {
+		t.Fatalf("typo in the repeat: %d", code)
+	}
 	register(t, c, srv)
 	if code, body := do(t, c, srv, "GET", "/settings", nil); code != 200 || !strings.Contains(body, `name="tomtom_key"`) || !strings.Contains(body, "<b>Sam Admin</b>") || !strings.Contains(body, ">SA<") {
 		t.Fatalf("after register: %d", code)
