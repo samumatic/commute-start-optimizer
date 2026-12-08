@@ -33,14 +33,7 @@ var tmplFS embed.FS
 //go:embed static
 var staticFS embed.FS
 
-var funcs = template.FuncMap{"icon": icon, "asset": asset, "provider": providerName, "date": func(t time.Time) string { return fmtDate(t, time.Now(), false) }, "last": func(v any) int { return reflect.ValueOf(v).Len() - 1 },
-	"rowIn": func(r navRow, here string) rowCtx { return rowCtx{r, here} }}
-
-// rowCtx is a sidebar row with the link of the report page shown, for its section links.
-type rowCtx struct {
-	Row  navRow
-	Here string
-}
+var funcs = template.FuncMap{"icon": icon, "asset": asset, "provider": providerName, "date": func(t time.Time) string { return fmtDate(t, time.Now(), false) }, "last": func(v any) int { return reflect.ValueOf(v).Len() - 1 }}
 
 func parse(name string) *template.Template {
 	return template.Must(template.New(name).Funcs(funcs).ParseFS(tmplFS, name, "layout.tmpl", "parts.tmpl"))
@@ -84,6 +77,28 @@ func (sh shell) ReportHref() string {
 		return sh.Here
 	}
 	return "./"
+}
+
+// Icon of the page in the phone's top bar.
+func (sh shell) Icon() string {
+	switch sh.Active {
+	case "roadworks":
+		return "barrier-block"
+	case "trips":
+		return "map-2"
+	case "profile":
+		return "user"
+	case "users":
+		return "users"
+	case "settings", "setup":
+		return "settings"
+	}
+	return "route"
+}
+
+// AccountPage reports whether the page is one of the account menu's (profile, users, settings).
+func (sh shell) AccountPage() bool {
+	return sh.Active == "profile" || sh.Active == "users" || sh.Active == "settings"
 }
 
 // Initials for the avatar: first letters of the first two words of the display name.
