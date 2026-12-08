@@ -205,3 +205,43 @@ func TestUsersAtAGlance(t *testing.T) {
 		t.Fatal("last visit not stored")
 	}
 }
+
+func TestChangeUsername(t *testing.T) {
+	srv, _, st := settingsServer(t)
+	ctx := context.Background()
+	c := client(t)
+	register(t, c, srv)
+	if _, err := st.CreateUser(ctx, store.User{Username: "taken@example.com"}, "x", false); err != nil {
+		t.Fatal(err)
+	}
+	change := func(name, pw string) (int, string) {
+		return do(t, c, srv, "POST", "/profile", url.Values{"action": {"username"}, "new_username": {name}, "current": {pw}})
+	}
+	if code, body := change("sam@example.com", "wrong"); code != http.StatusUnprocessableEntity || !strings.Contains(body, "Your current password is wrong.") || !strings.Contains(body, `value="sam@example.com"`) {
+		t.Fatalf("wrong password: %d", code)
+	}
+	if code, body := change("TAKEN@example.com", "correct horse"); code != http.StatusUnprocessableEntity || !strings.Contains(body, "Another account already signs in with that.") {
+		t.Fatalf("taken: %d", code)
+	}
+	if code, body := change("", "correct horse"); code != http.StatusUnprocessableEntity || !strings.Contains(body, "Pick a user name or email") {
+		t.Fatalf("empty: %d", code)
+	}
+	if code, loc := change("sam@example.com", "correct horse"); code != http.StatusSeeOther || !strings.HasSuffix(loc, "#signin") {
+		t.Fatalf("change: %d %s", code, loc)
+	}
+	// still signed in; the sidebar never shows the email
+	if code, body := do(t, c, srv, "GET", "/profile", nil); code != 200 || !strings.Contains(body, "password sign-in") {
+		t.Fatalf("profile after change: %d", code)
+	}
+	// the new name signs in, the old one no longer does
+	if code, _ := do(t, client(t), srv, "POST", "/login", url.Values{"username": {"admin"}, "password": {"correct horse"}}); code != http.StatusUnauthorized {
+		t.Fatalf("old name: %d", code)
+	}
+	if code, _ := do(t, client(t), srv, "POST", "/login", url.Values{"username": {"sam@example.com"}, "password": {"correct horse"}}); code != http.StatusSeeOther {
+		t.Fatalf("new name: %d", code)
+	}
+	// a change in case alone is fine
+	if code, _ := change("Sam@example.com", "correct horse"); code != http.StatusSeeOther {
+		t.Fatalf("case change: %d", code)
+	}
+}

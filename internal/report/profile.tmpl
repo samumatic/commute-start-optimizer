@@ -93,7 +93,27 @@
         <div class="savebar"><span class="help savebar__state" data-dirty="Unsaved changes">Applies to every page you open.</span><button type="submit" class="btn btn--primary">{{icon "check"}} Save profile</button></div>
       </form>
 
-      <form method="post" action="profile#password" class="settings__pane stack" id="password">
+      <div class="settings__pane stack" id="password">
+      <form method="post" action="profile#signin" class="stack" id="signin">
+        <input type="hidden" name="action" value="username">
+        <section class="card">
+        <div class="card__head"><div><h2>User name</h2><p>The user name or email you sign in with.{{with .SSOName}} Signing in with {{.}} doesn't use it.{{end}}</p></div></div>
+        {{with index .Errors "username"}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div>{{.}}</div></div>{{end}}
+        <div class="form-grid">
+          <div class="field">
+            <label for="new_username">User name or email</label>
+            <input type="text" id="new_username" name="new_username" value="{{or .NewUsername .Me.Username}}" maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+            <p class="help">Unique on this server. Your data stays with your account.</p>
+          </div>
+          {{if .Me.HasPassword}}<div class="field">
+            <label for="current-un">Current password</label>
+            <input type="password" id="current-un" name="current" autocomplete="current-password" required>
+          </div>{{end}}
+        </div>
+        </section>
+        <div class="savebar"><span class="help savebar__state" data-dirty="Unsaved change">Other devices stay signed in.</span><button type="submit" class="btn btn--primary">{{icon "check"}} Change user name</button></div>
+      </form>
+      <form method="post" action="profile#password" class="stack">
         <input type="hidden" name="action" value="password">
         <input type="text" name="username" value="{{.Me.Username}}" autocomplete="username" hidden>
         <section class="card">
@@ -117,6 +137,7 @@
         </section>
         <div class="savebar"><span class="help savebar__state" data-dirty="Other devices stay signed in.">Other devices stay signed in.</span><button type="submit" class="btn btn--primary">{{icon "check"}} {{if .Me.HasPassword}}Change password{{else}}Set password{{end}}</button></div>
       </form>
+      </div>
 
       <div class="settings__pane stack" id="api">
         <section class="card">
