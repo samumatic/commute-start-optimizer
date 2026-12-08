@@ -158,7 +158,8 @@ func TestIndexRenders(t *testing.T) {
 	}
 	body = get("/?commute=1")
 	for _, want := range []string{"Next trip · today, Wed 2 Dec", `<time class="next__time" datetime="2026-12-02T07:00:00`, `data-leave-at="2026-12-02T07:00:00`, "% of Wednesdays", "<svg", "Dec 2026", "Winter",
-		"Provider prediction", "4 observed drives", `aria-current="page"><span class="side__name">Work</span>`, `href="c/2"`, `<base href="../">`, `fill="url(c/1#fill`} {
+		"Provider prediction", "4 observed drives", `aria-current="page"><span class="side__name">Work</span>`, `href="c/2"`, `<base href="../">`, `fill="url(c/1#fill`,
+		`<a href="c/1#trends" data-spy="trends">Trends</a>`, `<a href="roadworks">`, `data-sheet-open="account"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q", want)
 		}

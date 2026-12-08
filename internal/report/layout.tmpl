@@ -33,7 +33,6 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
 {{define "top"}}
 <a class="skip" href="#main">Skip to content</a>
 <div class="app">
-  <input type="checkbox" id="nav" class="sr" aria-hidden="true" tabindex="-1">
   <aside class="side" id="side" aria-label="Main navigation">
     <div class="brand">{{template "brand"}}<div><div class="brand__name">Wannlos</div><div class="brand__sub">When to leave</div></div></div>
     {{if .Multi}}
@@ -44,69 +43,63 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
     </form>{{end}}
     <div class="side__label side__label--row"><span>Commutes</span><span>Leave</span></div>
     <nav class="side__list" aria-label="Commutes" data-navlist>
-      {{range .Rows}}{{template "navrow" (rowIn . $.Here)}}{{end}}
+      {{range .Rows}}{{template "navrow" .}}{{end}}
       {{with .Other}}<details class="side__other"{{if $.Nav.Open}} open{{end}}>
         <summary class="side__label side__label--row"><span>Other days ({{len .}})</span>{{icon "chevron-down"}}</summary>
-        {{range .}}{{template "navrow" (rowIn . $.Here)}}{{end}}
+        {{range .}}{{template "navrow" .}}{{end}}
       </details>{{end}}
       {{if and .Filter .Q}}{{if not (or .Rows .Other)}}<p class="side__none">No commute matches “{{.Q}}”.</p>{{end}}{{end}}
     </nav>
     {{end}}
     {{if .User}}<a class="side__item side__item--add" href="commute">{{icon "plus"}} Add commute</a>{{end}}
-    <div class="side__label side__label--divided">Pages</div>
     {{else}}
-    <div class="side__label">Pages</div>
     <a class="side__item" href="{{.ReportHref}}"{{if eq .Active "report"}} aria-current="page"{{end}}>{{icon "chart-line"}} Report</a>
-    {{if and .Routes (eq .Active "report")}}<nav class="side__sub" aria-label="Sections of the report page">
-      <a class="side__subitem" href="{{.ReportHref}}#overview" data-spy="overview">Overview</a>
-      <a class="side__subitem" href="{{.ReportHref}}#departures" data-spy="departures">Departures</a>
-      <a class="side__subitem" href="{{.ReportHref}}#trends" data-spy="trends">Trends</a>
-    </nav>{{end}}
     {{end}}
+    <div class="side__label side__label--divided">Plan ahead</div>
     <a class="side__item" href="roadworks"{{if eq .Active "roadworks"}} aria-current="page"{{end}}>{{icon "barrier-block"}} Roadworks{{with .NewWorks}} <span class="badge badge--warning">{{.}} new</span>{{end}}</a>
     {{if .User}}<a class="side__item" href="trips"{{if eq .Active "trips"}} aria-current="page"{{end}}>{{icon "map-2"}} Trips</a>{{end}}
-    {{if .Admin}}
-    <div class="side__label side__label--divided">Admin</div>
-    <a class="side__item" href="users"{{if eq .Active "users"}} aria-current="page"{{end}}>{{icon "users"}} Users</a>
-    <a class="side__item" href="settings"{{if eq .Active "settings"}} aria-current="page"{{end}}>{{icon "settings"}} Settings</a>
-    {{end}}
     <div class="side__spacer"></div>
     {{if .User}}
-    <form method="post" action="logout" class="side__user">
-      <a class="side__me" href="profile"{{if eq .Active "profile"}} aria-current="page"{{end}} title="Your profile">
+    {{/* Account menu: profile, the admin pages, theme and sign out. A <details>, so it opens without JavaScript. */}}
+    <details class="acct" data-acct>
+      <summary class="acct__btn"{{if .AccountPage}} data-current{{end}}>
         <span class="avatar" aria-hidden="true">{{.Initials}}</span>
-        <span class="side__who"><b>{{.Who}}</b><span>{{.Sub}}</span></span>
-      </a>
-      <button type="submit" class="btn btn--ghost btn--icon" aria-label="Sign out" title="Sign out">{{icon "logout"}}</button>
-    </form>
+        <span class="side__who"><b>{{.Who}}</b><span>{{.Sub}}</span></span>{{icon "chevron-down"}}<span class="sr">: account menu</span>
+      </summary>
+      <div class="acct__menu">{{template "acctitems" .}}</div>
+    </details>
     {{else}}
     <div class="side__user"><a class="btn btn--outline btn--block" href="login">{{icon "login"}} Sign in</a></div>
     {{end}}
   </aside>
-  <label for="nav" class="scrim" aria-hidden="true"></label>
   <div class="main">
     <header class="topbar">
-      <label for="nav" class="btn btn--ghost btn--icon nav-toggle" aria-label="Open navigation" aria-controls="side">{{icon "menu-2"}}</label>
-      <div class="topbar__title{{if and .Multi (eq .Active "report")}} topbar__title--switchable{{end}}">{{icon "route"}} <span>{{.Title}}</span></div>
       {{if and .Multi (eq .Active "report")}}
-      <button type="button" class="topbar__switch" aria-haspopup="dialog" aria-controls="switcher" data-sheet-open>{{icon "route"}}<span>{{.Title}}</span>{{icon "chevron-down"}}<span class="sr">: switch commute</span></button>
+      <button type="button" class="topbar__switch" aria-haspopup="dialog" aria-controls="switcher" data-sheet-open="switcher">{{icon "route"}}<span>{{.Title}}</span>{{icon "chevron-down"}}<span class="sr">: switch commute</span></button>
+      {{else}}
+      <div class="topbar__title">{{icon .Icon}} <span>{{.Title}}</span></div>
       {{end}}
-      <div class="topbar__right">
-        {{block "actions" .}}{{end}}
-        <button type="button" class="btn btn--ghost btn--icon theme-toggle" aria-label="Toggle dark mode" title="Toggle dark mode"><span class="when-light">{{icon "moon"}}</span><span class="when-dark">{{icon "sun"}}</span></button>
-      </div>
     </header>
     <main class="content" id="main" tabindex="-1">
 {{if and .Multi (eq .Active "report")}}{{template "sheet" .}}{{end}}
 {{end}}
 
-{{define "navrow"}}<div class="side__rowwrap" data-name="{{.Row.Name}}"{{if .Row.Current}} data-current{{end}}>
-  <a class="side__item side__row" href="{{.Row.Href}}"{{if .Row.Current}} aria-current="page"{{end}}><span class="side__name">{{.Row.Name}}</span><span class="side__time">{{or .Row.Leave "–"}}</span></a>
-  {{if and .Row.Current .Here}}<nav class="side__sub" aria-label="Sections of the report page">
-    <a class="side__subitem" href="{{.Here}}#overview" data-spy="overview">Overview</a>
-    <a class="side__subitem" href="{{.Here}}#departures" data-spy="departures">Departures</a>
-    <a class="side__subitem" href="{{.Here}}#trends" data-spy="trends">Trends</a>
-  </nav>{{end}}
+{{/* The account menu's items: in the sidebar's menu and in the phone's Account sheet. */}}
+{{define "acctitems"}}
+<nav class="acct__list" aria-label="Account">
+  <a href="profile"{{if eq .Active "profile"}} aria-current="page"{{end}}>{{icon "user"}} Profile</a>
+  {{if .Admin}}<a href="users"{{if eq .Active "users"}} aria-current="page"{{end}}>{{icon "users"}} Users</a>
+  <a href="settings"{{if eq .Active "settings"}} aria-current="page"{{end}}>{{icon "settings"}} Settings</a>{{end}}
+</nav>
+<div class="acct__theme" role="group" aria-label="Theme" data-theme-pick hidden>
+  <span>{{icon "moon"}} Theme</span>
+  <span class="seg seg--sm"><button type="button" data-theme-set="light" aria-label="Light" title="Light">{{icon "sun"}}</button><button type="button" data-theme-set="dark" aria-label="Dark" title="Dark">{{icon "moon"}}</button><button type="button" data-theme-set="auto" title="Follow the system">Auto</button></span>
+</div>
+<form method="post" action="logout" class="acct__out"><button type="submit">{{icon "logout"}} Sign out</button></form>
+{{end}}
+
+{{define "navrow"}}<div class="side__rowwrap" data-name="{{.Name}}"{{if .Current}} data-current{{end}}>
+  <a class="side__item side__row" href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}><span class="side__name">{{.Name}}</span><span class="side__time">{{or .Leave "–"}}</span></a>
 </div>{{end}}
 
 {{/* The phone's commute switcher: the top bar's title opens it. The current route is ticked and first. */}}
@@ -128,8 +121,23 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
 
 {{define "bottom"}}
     </main>
+    {{/* Phones and tablets: the sidebar's pages as a tab bar; the title in the top bar switches commute. */}}
+    <nav class="tabbar" aria-label="Pages">
+      {{if .Multi}}<a href="./"{{if .Today}} aria-current="page"{{else if eq .Active "report"}} aria-current="true"{{end}}>{{icon "calendar-stats"}}<span>Today</span></a>
+      {{else}}<a href="{{.ReportHref}}"{{if eq .Active "report"}} aria-current="page"{{end}}>{{icon "chart-line"}}<span>Report</span></a>{{end}}
+      <a href="roadworks"{{if eq .Active "roadworks"}} aria-current="page"{{end}}>{{icon "barrier-block"}}{{if .NewWorks}}<i class="tabbar__dot" aria-hidden="true"></i>{{end}}<span>Roadworks{{with .NewWorks}}<span class="sr">, {{.}} new</span>{{end}}</span></a>
+      {{if .User}}<a href="trips"{{if eq .Active "trips"}} aria-current="page"{{end}}>{{icon "map-2"}}<span>Trips</span></a>
+      <a href="profile" aria-haspopup="dialog" aria-controls="account" data-sheet-open="account"{{if .AccountPage}} aria-current="page"{{end}}>{{icon "user"}}<span>Account</span></a>
+      {{else}}<a href="login">{{icon "login"}}<span>Sign in</span></a>{{end}}
+    </nav>
   </div>
 </div>
+{{if .User}}<dialog class="sheet" id="account" aria-label="Account">
+  <div class="sheet__head"><span class="sheet__grab" aria-hidden="true"></span>
+    <form method="dialog"><button class="btn btn--ghost btn--icon btn--sm" aria-label="Close">{{icon "x"}}</button></form></div>
+  <div class="acct__who"><span class="avatar" aria-hidden="true">{{.Initials}}</span><span class="side__who"><b>{{.Who}}</b><span>{{.Sub}}</span></span></div>
+  <div class="acct__menu acct__menu--sheet">{{template "acctitems" .}}</div>
+</dialog>{{end}}
 <script>
 // Times of day and distances are written as 24-hour clock and metric. For an account set to
 // 12-hour clock (or "auto" in a browser whose language uses it) or to miles, the text on the page
@@ -187,9 +195,9 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
 })();
 </script>
 <script>
-// Report sections: the sidebar follows the section in view, so a click always shows where you are.
+// Report sections: the tabs under the page header follow the section in view, so a click always shows where you are.
 (function () {
-  var links = [].slice.call(document.querySelectorAll('.side__subitem[data-spy]'));
+  var links = [].slice.call(document.querySelectorAll('.sectabs [data-spy]'));
   var secs = links.map(function (a) { return document.getElementById(a.dataset.spy); });
   if (!secs.every(Boolean)) return;
   function spy() {
@@ -201,7 +209,7 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
   addEventListener('scroll', spy, { passive: true }); addEventListener('hashchange', spy); spy();
 })();
 // Commute list: the filter hides rows that don't match (never the current one), "/" focuses it;
-// the phone's sheet opens from the title in the top bar.
+// the phone's sheets open from the title in the top bar (commutes) and the Account tab.
 (function () {
   document.querySelectorAll('[data-navfilter]').forEach(function (input) {
     var list = input.closest('.side, .sheet').querySelector('[data-navlist]');
@@ -228,28 +236,23 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
   document.querySelectorAll('form[data-confirm]').forEach(function (f) {
     f.addEventListener('submit', function (e) { if (!confirm(f.dataset.confirm)) e.preventDefault(); });
   });
-  var sheet = document.getElementById('switcher');
-  if (!sheet || !sheet.showModal) return;
   document.querySelectorAll('[data-sheet-open]').forEach(function (b) {
-    b.addEventListener('click', function () { sheet.showModal(); });
+    var sheet = document.getElementById(b.dataset.sheetOpen);
+    if (!sheet || !sheet.showModal) return; // without <dialog>, the Account tab is a plain link to the profile
+    b.addEventListener('click', function (e) { e.preventDefault(); sheet.showModal(); });
   });
-  sheet.addEventListener('click', function (e) { if (e.target === sheet) sheet.close(); }); // the backdrop
+  document.querySelectorAll('dialog.sheet').forEach(function (sheet) {
+    sheet.addEventListener('click', function (e) { if (e.target === sheet) sheet.close(); }); // the backdrop
+  });
 })();
-// Phone menu: the menu button opens the sidebar from the keyboard too, says whether it is open, and
-// Escape closes it. Without JavaScript the button is a plain label for the hidden checkbox.
+// Account menu in the sidebar: a click outside or Escape closes it.
 (function () {
-  var box = document.getElementById('nav'), btn = document.querySelector('.nav-toggle');
-  if (!box || !btn) return;
-  btn.setAttribute('role', 'button'); btn.setAttribute('tabindex', '0');
-  function sync() { btn.setAttribute('aria-expanded', box.checked ? 'true' : 'false'); btn.setAttribute('aria-label', box.checked ? 'Close navigation' : 'Open navigation'); }
-  function set(on) {
-    box.checked = on; sync();
-    if (on) { var f = document.querySelector('.side [aria-current="page"], .side a'); if (f) f.focus(); } else btn.focus();
-  }
-  btn.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); set(!box.checked); } });
-  box.addEventListener('change', sync);
-  addEventListener('keydown', function (e) { if (e.key === 'Escape' && box.checked) set(false); });
-  sync();
+  var menu = document.querySelector('[data-acct]');
+  if (!menu) return;
+  document.addEventListener('click', function (e) { if (menu.open && !menu.contains(e.target)) menu.open = false; });
+  addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary').focus(); }
+  });
 })();
 // Next trip: "in 1 h 25 min" next to the leave-by time, kept current while the page is open.
 (function () {
@@ -361,26 +364,42 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
 
 {{define "theme-script"}}
 <script>
-// Theme switch: one cross-fade of the whole page (View Transitions) instead of every element
-// animating its own colours. Without that API the switch is instant.
-document.querySelectorAll('.theme-toggle').forEach(function (b) {
-  b.addEventListener('click', function () {
-    var root = document.documentElement;
+// Theme: light, dark or auto (the system setting). The toggle (sign-in and public pages) flips
+// light and dark; the account menu picks one of the three. One cross-fade of the whole page (View
+// Transitions) instead of every element animating its own colours. Without that API it is instant.
+(function () {
+  var root = document.documentElement, sys = window.matchMedia('(prefers-color-scheme: dark)');
+  function saved() { try { return localStorage.getItem('theme'); } catch (e) { return null; } }
+  function apply(mode) {
+    var dark = mode === 'dark' || (mode === 'auto' && sys.matches);
     function flip() {
-      var dark = root.classList.toggle('dark');
-      try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (e) {}
-      themeColor(dark);
+      root.classList.toggle('dark', dark);
+      try { if (mode === 'auto') localStorage.removeItem('theme'); else localStorage.setItem('theme', mode); } catch (e) {}
+      themeColor(dark); mark();
     }
+    if (dark === root.classList.contains('dark')) { flip(); return; }
     root.classList.add('theme-switching');
-    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (document.startViewTransition && !reduce) {
+    if (document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       document.startViewTransition(flip).finished.finally(function () { root.classList.remove('theme-switching'); });
     } else {
       flip();
       requestAnimationFrame(function () { requestAnimationFrame(function () { root.classList.remove('theme-switching'); }); });
     }
+  }
+  function mark() {
+    var mode = saved() || 'auto';
+    document.querySelectorAll('[data-theme-set]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.themeSet === mode ? 'true' : 'false'); });
+  }
+  document.querySelectorAll('.theme-toggle').forEach(function (b) {
+    b.addEventListener('click', function () { apply(root.classList.contains('dark') ? 'light' : 'dark'); });
   });
-});
+  document.querySelectorAll('[data-theme-pick]').forEach(function (g) { g.hidden = false; });
+  document.querySelectorAll('[data-theme-set]').forEach(function (b) {
+    b.addEventListener('click', function () { apply(b.dataset.themeSet); });
+  });
+  if (sys.addEventListener) sys.addEventListener('change', function () { if (!saved()) apply('auto'); });
+  mark();
+})();
 </script>
 <script>
 // Chart tooltips: hovering anywhere in a chart snaps to the nearest departure time (or bar, or
