@@ -63,7 +63,7 @@ type shell struct {
 	Sub      string // line under the name in the sidebar: the sign-in name, never an email
 	Admin    bool
 	Who      string // display name, falls back to the sign-in name (not "Name": pages embed shell and have their own)
-	Active   string // report | roadworks | profile | users | settings | setup
+	Active   string // report | roadworks | trips | profile | users | settings | setup
 	NewWorks int    // roadworks on a route first seen this week, for the nav badge
 	Here     string // the report page being shown (path and query), so section links keep it
 	Base     string // <base href> of pages below the top level (/c/{id}), so relative links keep working
@@ -101,7 +101,7 @@ func initials(name string) string {
 }
 
 var titles = map[string]string{"settings": "Settings", "profile": "Profile", "users": "Users", "roadworks": "Roadworks",
-	"setup": "Getting started", "commute": "Commute", "report": "Commute report"}
+	"setup": "Getting started", "commute": "Commute", "report": "Commute report", "trips": "Trips"}
 
 // frame fills the shell for a page.
 func (s *Server) frame(r *http.Request, active string) shell { return s.frameFor(r, active, 0) }
@@ -186,6 +186,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /profile", s.member(http.HandlerFunc(s.profileGet)))
 	mux.Handle("POST /profile", s.member(http.HandlerFunc(s.profilePost)))
 	mux.Handle("GET /commutes", http.RedirectHandler("/", http.StatusMovedPermanently)) // retired: the list is the sidebar
+	mux.Handle("GET /trips", s.member(http.HandlerFunc(s.tripsGet)))
+	mux.Handle("POST /trips", s.member(http.HandlerFunc(s.tripsPost)))
+	mux.Handle("GET /trips/{id}", s.member(http.HandlerFunc(s.tripGet)))
+	mux.Handle("POST /trips/{id}/delete", s.member(http.HandlerFunc(s.tripDelete)))
 	mux.Handle("GET /commute", s.member(http.HandlerFunc(s.commuteGet)))
 	mux.Handle("POST /commute", s.member(http.HandlerFunc(s.commutePost)))
 	mux.Handle("POST /commute-delete", s.member(http.HandlerFunc(s.commuteDelete)))

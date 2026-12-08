@@ -36,6 +36,8 @@
 
 Everything you enter stays in the SQLite file on the `/data` volume.
 
+**Trips** are for a drive you make once, like a Sunday trip home or a holiday. Pick one of your commutes, a day up to 60 days ahead and a window. It is forecast when you plan it, again the day before and on the day, then checked live every half hour. Each check uses only the requests your commutes leave free that day.
+
 Several people can share one instance: each has their own commutes, report and API tokens. The admin adds accounts on the Users page, or opens sign-up (off by default); single sign-on (OIDC) creates an account for each allowed person at their first sign-in.
 
 ![Roadworks: the routes on a map, the roadworks on them with the delay they cause](docs/roadworks.jpg)

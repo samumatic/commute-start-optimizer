@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>Trips · Wannlos</title>
+{{template "head"}}
+</head>
+<body>
+{{template "top" .}}
+  <div class="page-head">
+    <div>
+      <h1>Trips</h1>
+      <p>One-off drives. Plan one once, and the app checks it again as the day comes closer.</p>
+    </div>
+  </div>
+
+  <section class="card" aria-labelledby="plan-h">
+    <div class="card__head"><div><h2 id="plan-h">Plan a trip</h2><p>On one of your commutes, on any day in the next {{.DaysAhead}} days.</p></div></div>
+    {{if not .Options}}<p class="help">{{icon "info-circle"}} Add a commute first: a trip uses its start and destination. <a href="commute">Add commute</a></p>
+    {{else}}
+    {{if .NoKey}}<div class="alert alert--warning">{{icon "alert-triangle"}}<span>No traffic key yet: {{if .Admin}}add a Google or TomTom key in <a href="settings">Settings</a>{{else}}ask the admin to add a Google or TomTom key{{end}}. Trips are checked with the same keys as the commutes.</span></div>{{end}}
+    {{with index .Errors "full"}}<p class="err" role="alert">{{.}}</p>{{end}}
+    <form method="post" action="trips" class="tp-form" id="trip-form" data-every="{{.Every}}" data-refine="{{.Refine}}" data-today="{{.MinDay}}">
+      <div class="field{{if index .Errors "commute"}} field--error{{end}}">
+        <label for="tp-commute">{{icon "route"}} Trip</label>
+        <select id="tp-commute" name="commute">{{range .Options}}<option value="{{.ID}}" data-from="{{.From}}" data-to="{{.To}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+        {{with index .Errors "commute"}}<p class="err">{{.}}</p>{{end}}
+      </div>
+      <div class="field{{if index .Errors "day"}} field--error{{end}}">
+        <label for="tp-day">{{icon "calendar-stats"}} Day</label>
+        <input type="date" id="tp-day" name="day" value="{{.Day}}" min="{{.MinDay}}" max="{{.MaxDay}}" required>
+        {{with index .Errors "day"}}<p class="err">{{.}}</p>{{end}}
+      </div>
+      <div class="field{{if index .Errors "window"}} field--error{{end}}">
+        <label for="tp-from">{{icon "clock"}} Leave between</label>
+        <div class="tp-row"><input type="time" id="tp-from" name="from" value="{{.From}}" required aria-label="From"><span aria-hidden="true">–</span><input type="time" name="to" value="{{.To}}" required aria-label="To"></div>
+        {{with index .Errors "window"}}<p class="err">{{.}}</p>{{end}}
+      </div>
+      <div class="field tp-go"><button class="btn btn--primary" type="submit"{{if or .Full .NoKey}} disabled{{end}}>{{icon "search"}} Plan</button></div>
+    </form>
+    <p class="help tp-cost">{{icon "info-circle"}} <span id="tp-cost">A forecast asks for every start {{.Every}} min apart, then for the starts next to the two quickest.</span>{{with .Room}} {{.}}{{end}}</p>
+    {{end}}
+  </section>
+
+  {{if .Upcoming}}
+  <div class="toolbar"><h2 class="section-title">Coming up</h2>{{if .Full}}<span class="help">{{.MaxTrips}} at a time</span>{{end}}</div>
+  <div class="tp-list">{{range .Upcoming}}{{template "triprow" .}}{{end}}</div>
+  {{else}}
+  <section class="card"><div class="empty">{{template "emptycurve"}}<b>No trip coming up</b><span>Plan a drive above, like a weekend trip or a holiday, and see when to leave.</span></div></section>
+  {{end}}
+  {{if .Done}}
+  <div class="toolbar"><h2 class="section-title">Done</h2><span class="help">How close the forecast came to live traffic</span></div>
+  <div class="tp-list">{{range .Done}}{{template "triprow" .}}{{end}}</div>
+  {{end}}
+{{template "bottom" .}}
+<script>
+(function () {
+  var form = document.getElementById('trip-form'); if (!form) return;
+  var sel = form.commute, from = form.from, to = form.to, day = form.day, out = document.getElementById('tp-cost');
+  var every = +form.dataset.every, refine = +form.dataset.refine, today = Date.parse(form.dataset.today);
+  function mins(v) { var p = v.split(':'); return p.length === 2 ? +p[0] * 60 + +p[1] : NaN; }
+  // mirrors the plan in collector/trips.go: later forecasts a week before (more than 8 days out),
+  // the day before and early on the day, when those are still ahead
+  function cost() {
+    var a = mins(from.value), b = mins(to.value), d = Math.round((Date.parse(day.value) - today) / 864e5);
+    if (!(b > a)) { out.textContent = 'Pick a start and a later end.'; return; }
+    var n = Math.floor((b - a) / every) + 1, f = n + Math.min(refine, 2 * n);
+    var later = (d >= 2 ? 2 : d === 1 ? 1 : 0) + (d > 8 ? 1 : 0), what = ['the day before', 'on the day'];
+    if (d > 8) what.unshift('a week before');
+    if (d < 2) what = d === 1 ? ['on the day'] : [];
+    out.textContent = 'About ' + f + ' requests now, then up to ' + (later * f + n) + ' more as the day comes (' +
+      (what.length ? 'forecasts ' + what.join(', ') + ', ' : '') + 'live every ' + every + ' min).';
+  }
+  sel.addEventListener('change', function () {
+    var o = sel.selectedOptions[0]; if (o) { from.value = o.dataset.from; to.value = o.dataset.to; } cost();
+  });
+  from.addEventListener('input', cost); to.addEventListener('input', cost); day.addEventListener('input', cost);
+  cost();
+})();
+</script>
+</body>
+</html>
+
+{{define "triprow"}}
+<a class="card tp-row-card" href="trips/{{.ID}}">
+  <span class="tp-day"><b>{{.Wd}}</b><span>{{.Date}}</span></span>
+  <span class="tp-main"><b>{{.Name}}</b><span>{{.Route}}</span>{{with .Holiday}}<span class="hchip">{{icon "flag"}}{{.}}</span>{{end}}</span>
+  <span class="tp-leave">{{if .Leave}}<span>Leave</span><b>{{.Leave}}</b><span>{{.Dur}}</span>{{end}}</span>
+  <span class="tp-state"><span class="badge {{.StateCls}}">{{.State}}</span><span class="help">{{.Small}}</span></span>
+  {{icon "chevron-right"}}
+</a>
+{{end}}

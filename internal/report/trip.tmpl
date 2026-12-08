@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{with .Base}}<base href="{{.}}">{{end}}
+<title>{{.Heading}} · Trips · Wannlos</title>
+{{template "head"}}
+</head>
+<body>
+{{template "top" .}}
+  <div class="page-head"{{if not .Past}} data-autorefresh{{end}}>
+    <div>
+      <h1>{{.Heading}}</h1>
+      <p><span class="page-head__route">{{.Route}}</span><span class="hchips">{{range .Chips}}<span class="hchip">{{icon .Icon}}{{.Text}}</span>{{end}}</span></p>
+    </div>
+    <div class="page-head__acts">
+      <a class="btn btn--outline btn--sm" href="trips">{{icon "arrow-back-up"}} All trips</a>
+      <form method="post" action="trips/{{.T.ID}}/delete" onsubmit="return confirm('Delete this trip and its forecasts?')"><button class="btn btn--ghost btn--sm" type="submit">{{icon "trash"}} Delete</button></form>
+    </div>
+  </div>
+
+  {{with .Note}}<div class="alert alert--warning" role="status">{{icon "alert-triangle"}}<span>{{.}}</span></div>{{end}}
+  {{with .Changed}}<div class="alert alert--info" role="status">{{icon "info-circle"}}<span><b>Changed</b>{{.}}</span></div>{{end}}
+
+  {{if .F}}
+  <section class="card next" aria-label="Best time to leave">
+    <div class="next__main">
+      <div class="stat__title"><span class="stat__icon">{{icon "car"}}</span>{{.Source}} forecast · {{.AskedAt}}</div>
+      <p class="next__lead"><span>Best time to leave</span> <b class="next__time">{{.Best}}</b></p>
+      <p class="next__sub">{{.Lead}}</p>
+    </div>
+    <dl class="next__facts">{{range .Facts}}<div><dt>{{.Term}}</dt><dd>{{.Text}}</dd></div>{{end}}</dl>
+  </section>
+  <section class="card" aria-labelledby="sweep-h">
+    <div class="card__head"><div><h3 id="sweep-h">Drive time by start</h3><p>Minutes, from the latest forecast.{{if .Moved}} Thin lines show how far the checks ranged.{{end}} Live dots appear on the day.</p></div></div>
+    {{.Chart}}
+    <ul class="legend">{{range .Legend}}<li class="{{.Class}}"><i></i>{{.Name}}</li>{{end}}</ul>
+  </section>
+  {{else if .Waiting}}
+  <section class="card"><div class="next--empty"><span class="stat__icon">{{icon "loader"}}</span><p><b>First forecast on its way.</b> {{if .Note}}It runs as soon as requests are free again.{{else}}It runs within a minute; reload the page to see it.{{end}}</p></div></section>
+  {{else}}
+  <section class="card"><div class="next--empty"><span class="stat__icon">{{icon "info-circle"}}</span><p><b>No forecast for this trip.</b> No check answered before the day was over.</p></div></section>
+  {{end}}
+
+  <section class="card" aria-labelledby="checks-h">
+    <div class="card__head"><div><h3 id="checks-h">Checks</h3><p>Each forecast is closer to the day than the last. If the best start moves by 15 min or more, the trip shows “changed”.</p></div></div>
+    <ol class="tp-tl">{{range .Checks}}<li{{if .Done}} class="is-done"{{end}}><b>{{.When}}</b><span>{{.What}}</span></li>{{end}}</ol>
+  </section>
+{{template "bottom" .}}
+</body>
+</html>

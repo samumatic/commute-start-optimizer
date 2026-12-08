@@ -64,6 +64,7 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
     </nav>{{end}}
     {{end}}
     <a class="side__item" href="roadworks"{{if eq .Active "roadworks"}} aria-current="page"{{end}}>{{icon "barrier-block"}} Roadworks{{with .NewWorks}} <span class="badge badge--warning">{{.}} new</span>{{end}}</a>
+    {{if .User}}<a class="side__item" href="trips"{{if eq .Active "trips"}} aria-current="page"{{end}}>{{icon "map-2"}} Trips</a>{{end}}
     {{if .Admin}}
     <div class="side__label side__label--divided">Admin</div>
     <a class="side__item" href="users"{{if eq .Active "users"}} aria-current="page"{{end}}>{{icon "users"}} Users</a>

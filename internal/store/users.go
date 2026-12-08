@@ -245,6 +245,8 @@ func (s *Store) DeleteUser(ctx context.Context, id int64) error {
 		`DELETE FROM roadwork_routes WHERE commute_id IN (SELECT id FROM commutes WHERE user_id=?)`,
 		`DELETE FROM commute_days WHERE commute_id IN (SELECT id FROM commutes WHERE user_id=?)`,
 		`DELETE FROM commutes WHERE user_id=?`,
+		`DELETE FROM trip_samples WHERE trip_id IN (SELECT id FROM trips WHERE user_id=?)`,
+		`DELETE FROM trips WHERE user_id=?`,
 		`DELETE FROM token_uses WHERE token_id IN (SELECT id FROM api_tokens WHERE user_id=?)`,
 		`DELETE FROM api_tokens WHERE user_id=?`,
 	} {
