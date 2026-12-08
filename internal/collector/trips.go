@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/samumatic/wannlos/internal/config"
@@ -138,9 +139,9 @@ func TripRoom(cfg *config.Config, ps []provider.Provider, commutes []store.Commu
 	return out
 }
 
-// pickTripProvider is the first provider (Google first) with room for need requests today. One
-// check uses one provider, so its starts compare like with like.
-func (c *Collector) pickTripProvider(ctx context.Context, need int, now time.Time) (provider.Provider, error) {
+// tripProviders are the providers (Google first, or prefer first) with room for need requests
+// today. One check uses one provider, so its starts compare like with like.
+func (c *Collector) tripProviders(ctx context.Context, need int, now time.Time, prefer string) ([]provider.Provider, error) {
 	used, err := c.Store.CallsOn(ctx, now.In(c.Cfg.Location).Format("2006-01-02"))
 	if err != nil {
 		return nil, err
@@ -150,12 +151,20 @@ func (c *Collector) pickTripProvider(ctx context.Context, need int, now time.Tim
 		return nil, err
 	}
 	room := TripRoom(c.Cfg, c.Providers, commutes, used, now)
+	var out []provider.Provider
 	for _, p := range c.Providers {
 		if room[p.Name()] >= need {
-			return p, nil
+			if p.Name() == prefer {
+				out = append([]provider.Provider{p}, out...)
+			} else {
+				out = append(out, p)
+			}
 		}
 	}
-	return nil, errNoRoom
+	if len(out) == 0 {
+		return nil, errNoRoom
+	}
+	return out, nil
 }
 
 var errNoRoom = errors.New("not enough requests left today")
@@ -198,33 +207,53 @@ func (c *Collector) TripTick(ctx context.Context, now time.Time) {
 }
 
 // TripForecast asks one provider for every start of t still ahead, then for the starts next to the
-// two quickest, and records the check. Without room in any provider's cap it records why and tries
+// two quickest, and records the check. A provider that fails its first tripGiveUp starts is left
+// for the next one with room. Without room in any provider's cap the check records why and tries
 // again on a later minute (in practice after midnight, when the caps reset).
 func (c *Collector) TripForecast(ctx context.Context, t store.Trip, now time.Time) {
-	loc := c.Cfg.Location
-	starts := futureStarts(t, loc, now.Add(time.Minute))
+	starts := futureStarts(t, c.Cfg.Location, now.Add(time.Minute))
 	if len(starts) == 0 {
 		c.setTripCheck(ctx, t, now, "")
 		return
 	}
-	p, err := c.pickTripProvider(ctx, forecastCalls(len(starts)), now)
+	ps, err := c.tripProviders(ctx, forecastCalls(len(starts)), now, "")
 	if err != nil {
-		note := "Held back: " + err.Error() + ", so the forecast waits for tomorrow's allowance."
-		if !errors.Is(err, errNoRoom) {
-			note = "Held back: " + err.Error()
+		note := "Held back: " + err.Error()
+		if errors.Is(err, errNoRoom) {
+			note += ", so the forecast waits for tomorrow's allowance."
 		}
 		c.setTripCheck(ctx, t, time.Time{}, note)
 		return
 	}
-	day := t.Date(loc)
-	asked := map[slots.Clock]int{} // start -> seconds, 0 = failed
-	failed := 0
-	capped := false
-	ask := func(s slots.Clock) {
-		if _, ok := asked[s]; ok || capped {
+	var notes []string
+	for _, p := range ps {
+		note, ok := c.tripForecastWith(ctx, p, t, starts, now)
+		if ok {
+			c.setTripCheck(ctx, t, now, note)
 			return
 		}
-		dur, err := c.tripAsk(ctx, p, t, now, "predicted", s, s.On(day, loc))
+		notes = append(notes, note)
+	}
+	c.setTripCheck(ctx, t, now, strings.Join(notes, " ")+" It tries again at the next check.")
+}
+
+// tripGiveUp is how many failed answers in a row, before any good one, make a forecast give up on a
+// provider instead of spending its requests on every start.
+const tripGiveUp = 3
+
+// tripForecastWith runs one forecast on p. ok is false when p answered nothing; note says why.
+func (c *Collector) tripForecastWith(ctx context.Context, p provider.Provider, t store.Trip, starts []slots.Clock, now time.Time) (note string, ok bool) {
+	loc := c.Cfg.Location
+	day := t.Date(loc)
+	asked := map[slots.Clock]int{} // start -> seconds, 0 = failed
+	good, failed := 0, 0
+	firstErr := ""
+	capped := false
+	ask := func(s slots.Clock) {
+		if _, done := asked[s]; done || capped || (good == 0 && failed >= tripGiveUp) {
+			return
+		}
+		dur, errText, err := c.tripAsk(ctx, p, t, now, "predicted", s, s.On(day, loc))
 		if errors.Is(err, store.ErrCapReached) {
 			capped = true
 			return
@@ -232,55 +261,77 @@ func (c *Collector) TripForecast(ctx context.Context, t store.Trip, now time.Tim
 		asked[s] = dur
 		if dur == 0 {
 			failed++
+			if firstErr == "" {
+				firstErr = errText
+			}
+		} else {
+			good++
 		}
 	}
 	for _, s := range starts {
 		ask(s)
 	}
-	var ok []slots.Clock
+	if good == 0 {
+		if capped {
+			return fmt.Sprintf("The %s daily cap ran out.", providerLabel(p.Name())), false
+		}
+		return fmt.Sprintf("%s answered no start (%s).", providerLabel(p.Name()), shorten(firstErr, 160)), false
+	}
+	var fine []slots.Clock
 	for s, d := range asked {
 		if d > 0 {
-			ok = append(ok, s)
+			fine = append(fine, s)
 		}
 	}
-	sort.Slice(ok, func(i, j int) bool {
-		return asked[ok[i]] < asked[ok[j]] || asked[ok[i]] == asked[ok[j]] && ok[i] < ok[j]
+	sort.Slice(fine, func(i, j int) bool {
+		return asked[fine[i]] < asked[fine[j]] || asked[fine[i]] == asked[fine[j]] && fine[i] < fine[j]
 	})
 	step := slots.Clock(TripRefine / time.Minute)
-	for _, best := range ok[:min(2, len(ok))] {
+	for _, best := range fine[:min(2, len(fine))] {
 		for _, s := range []slots.Clock{best - step, best + step} {
 			if t.Window.Contains(s) && s.On(day, loc).After(now.Add(time.Minute)) {
 				ask(s)
 			}
 		}
 	}
-	note := ""
-	switch {
-	case capped:
-		note = fmt.Sprintf("The %s daily cap ran out during this check, so some starts are missing.", providerLabel(p.Name()))
-	case failed == len(asked):
-		note = fmt.Sprintf("%s answered no start of this check. It tries again at the next check.", providerLabel(p.Name()))
+	if capped {
+		return fmt.Sprintf("The %s daily cap ran out during this check, so some starts are missing.", providerLabel(p.Name())), true
 	}
-	c.setTripCheck(ctx, t, now, note)
+	return "", true
+}
+
+func shorten(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
 }
 
 // tripLive asks for the drive time when leaving now, at one of the trip's starts on the day.
 func (c *Collector) tripLive(ctx context.Context, t store.Trip, now time.Time) {
-	p, err := c.pickTripProvider(ctx, 1, now)
+	prefer := "" // the provider of the latest forecast, so live and forecast compare like with like
+	if xs, err := c.Store.TripSamples(ctx, t.ID); err == nil {
+		for _, x := range xs {
+			if x.Kind == "predicted" && x.DurationS > 0 {
+				prefer = x.Provider
+			}
+		}
+	}
+	ps, err := c.tripProviders(ctx, 1, now, prefer)
 	if err != nil {
 		c.Log.Warn("trip live check held back", "trip", t.ID, "err", err)
 		return
 	}
-	c.tripAsk(ctx, p, t, now, "observed", slots.ClockOf(now.In(c.Cfg.Location)), time.Time{})
+	c.tripAsk(ctx, ps[0], t, now, "observed", slots.ClockOf(now.In(c.Cfg.Location)), time.Time{})
 }
 
 // tripAsk takes one request from p's cap, asks for one start and stores the answer. It returns the
-// drive time in seconds, 0 when the provider failed.
-func (c *Collector) tripAsk(ctx context.Context, p provider.Provider, t store.Trip, at time.Time, kind string, s slots.Clock, dep time.Time) (int, error) {
+// drive time in seconds, 0 when the provider failed, and then its error.
+func (c *Collector) tripAsk(ctx context.Context, p provider.Provider, t store.Trip, at time.Time, kind string, s slots.Clock, dep time.Time) (int, string, error) {
 	day := at.In(c.Cfg.Location).Format("2006-01-02")
 	if err := c.Store.TakeCall(ctx, day, p.Name(), c.cap(p.Name())); err != nil {
 		c.Log.Warn("trip check: no request left", "provider", p.Name(), "trip", t.ID, "err", err)
-		return 0, err
+		return 0, "", err
 	}
 	x := store.TripSample{TripID: t.ID, CheckAt: at, Kind: kind, Provider: p.Name(), Slot: s}
 	res, err := c.route(ctx, p, provider.Request{Origin: t.Origin, Destination: t.Destination, Departure: dep})
@@ -293,7 +344,7 @@ func (c *Collector) tripAsk(ctx context.Context, p provider.Provider, t store.Tr
 	if err := c.Store.InsertTripSample(ctx, x); err != nil {
 		c.Log.Error("store trip sample", "err", err)
 	}
-	return x.DurationS, nil
+	return x.DurationS, x.Error, nil
 }
 
 func (c *Collector) setTripCheck(ctx context.Context, t store.Trip, at time.Time, note string) {

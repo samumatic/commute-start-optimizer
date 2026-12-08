@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,12 +16,25 @@ import (
 // tripFake answers with a drive time that depends on the start: quickest at 19:40.
 type tripFake struct {
 	name  string
+	fail  bool
+	mu    sync.Mutex
 	calls []provider.Request
+}
+
+func (f *tripFake) n() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
 }
 
 func (f *tripFake) Name() string { return f.name }
 func (f *tripFake) Route(_ context.Context, r provider.Request) (*provider.Result, error) {
+	f.mu.Lock()
 	f.calls = append(f.calls, r)
+	f.mu.Unlock()
+	if f.fail {
+		return nil, &provider.HTTPError{Status: 400, Body: "departure too far ahead"}
+	}
 	d := 3600
 	if !r.Departure.IsZero() {
 		m := r.Departure.Hour()*60 + r.Departure.Minute()
@@ -169,4 +183,61 @@ func berlin(t *testing.T) *time.Location {
 		t.Fatal(err)
 	}
 	return loc
+}
+
+func TestTripForecastFallsBack(t *testing.T) {
+	created := time.Date(2026, 12, 7, 22, 10, 0, 0, berlin(t))
+	c, _, st := setup(t, created)
+	g, tt := &tripFake{name: "google", fail: true}, &tripFake{name: "tomtom"}
+	c.Providers = []provider.Provider{g, tt}
+	c.Cfg.TomTomKey = "k"
+	ctx := context.Background()
+	tr := trip(t, c, st, created)
+	c.TripForecast(ctx, tr, created)
+	if g.n() != tripGiveUp || tt.n() != 23 {
+		t.Fatalf("google %d calls, tomtom %d: want %d and 23", g.n(), tt.n(), tripGiveUp)
+	}
+	tr, _ = st.TripOf(ctx, 1, tr.ID)
+	if tr.Note != "" || tr.LastCheck.IsZero() {
+		t.Fatalf("after fallback: note %q, last %v", tr.Note, tr.LastCheck)
+	}
+	// both fail: a few requests each, the error on the trip, no retry before the next check
+	tt.fail = true
+	tr2 := trip(t, c, st, created)
+	c.TripForecast(ctx, tr2, created)
+	tr2, _ = st.TripOf(ctx, 1, tr2.ID)
+	if !strings.Contains(tr2.Note, "Google answered no start (HTTP 400: departure too far ahead).") || !strings.Contains(tr2.Note, "TomTom answered no start") {
+		t.Fatalf("note %q", tr2.Note)
+	}
+	if _, ok := DueForecast(c.Cfg, tr2, created.Add(time.Minute)); ok {
+		t.Fatal("a failed forecast must not retry every minute")
+	}
+}
+
+// TestTripTick goes the way the loop does: the forecast runs in the background, once.
+func TestTripTick(t *testing.T) {
+	created := time.Date(2026, 12, 7, 22, 10, 0, 0, berlin(t))
+	c, _, st := setup(t, created)
+	f := &tripFake{name: "google"}
+	c.Providers = []provider.Provider{f}
+	ctx := context.Background()
+	tr := trip(t, c, st, created)
+	wait := func() {
+		for deadline := time.Now().Add(5 * time.Second); c.tripBusy.Load(); {
+			if time.Now().After(deadline) {
+				t.Fatal("background forecast did not finish")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	c.TripTick(ctx, created.Add(time.Minute))
+	wait()
+	if xs, _ := st.TripSamples(ctx, tr.ID); f.n() != 23 || len(xs) != 23 {
+		t.Fatalf("calls %d, samples %d", f.n(), len(xs))
+	}
+	c.TripTick(ctx, created.Add(2*time.Minute))
+	wait()
+	if f.n() != 23 {
+		t.Fatalf("second tick asked again: %d calls", f.n())
+	}
 }

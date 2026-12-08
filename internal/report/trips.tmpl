@@ -19,7 +19,7 @@
     {{else}}
     {{if .NoKey}}<div class="alert alert--warning">{{icon "alert-triangle"}}<span>No traffic key yet: {{if .Admin}}add a Google or TomTom key in <a href="settings">Settings</a>{{else}}ask the admin to add a Google or TomTom key{{end}}. Trips are checked with the same keys as the commutes.</span></div>{{end}}
     {{with index .Errors "full"}}<p class="err" role="alert">{{.}}</p>{{end}}
-    <form method="post" action="trips" class="tp-form" id="trip-form" data-every="{{.Every}}" data-refine="{{.Refine}}">
+    <form method="post" action="trips" class="tp-form" id="trip-form" data-every="{{.Every}}" data-refine="{{.Refine}}" data-today="{{.MinDay}}">
       <div class="field{{if index .Errors "commute"}} field--error{{end}}">
         <label for="tp-commute">{{icon "route"}} Trip</label>
         <select id="tp-commute" name="commute">{{range .Options}}<option value="{{.ID}}" data-from="{{.From}}" data-to="{{.To}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
@@ -32,7 +32,7 @@
       </div>
       <div class="field{{if index .Errors "window"}} field--error{{end}}">
         <label for="tp-from">{{icon "clock"}} Leave between</label>
-        <div class="tp-row"><input type="time" id="tp-from" name="from" value="{{.From}}" step="600" required aria-label="From"><span aria-hidden="true">–</span><input type="time" name="to" value="{{.To}}" step="600" required aria-label="To"></div>
+        <div class="tp-row"><input type="time" id="tp-from" name="from" value="{{.From}}" required aria-label="From"><span aria-hidden="true">–</span><input type="time" name="to" value="{{.To}}" required aria-label="To"></div>
         {{with index .Errors "window"}}<p class="err">{{.}}</p>{{end}}
       </div>
       <div class="field tp-go"><button class="btn btn--primary" type="submit"{{if or .Full .NoKey}} disabled{{end}}>{{icon "search"}} Plan</button></div>
@@ -55,19 +55,25 @@
 <script>
 (function () {
   var form = document.getElementById('trip-form'); if (!form) return;
-  var sel = form.commute, from = form.from, to = form.to, out = document.getElementById('tp-cost');
-  var every = +form.dataset.every, refine = +form.dataset.refine;
+  var sel = form.commute, from = form.from, to = form.to, day = form.day, out = document.getElementById('tp-cost');
+  var every = +form.dataset.every, refine = +form.dataset.refine, today = Date.parse(form.dataset.today);
   function mins(v) { var p = v.split(':'); return p.length === 2 ? +p[0] * 60 + +p[1] : NaN; }
+  // mirrors the plan in collector/trips.go: later forecasts a week before (more than 8 days out),
+  // the day before and early on the day, when those are still ahead
   function cost() {
-    var a = mins(from.value), b = mins(to.value);
+    var a = mins(from.value), b = mins(to.value), d = Math.round((Date.parse(day.value) - today) / 864e5);
     if (!(b > a)) { out.textContent = 'Pick a start and a later end.'; return; }
     var n = Math.floor((b - a) / every) + 1, f = n + Math.min(refine, 2 * n);
-    out.textContent = 'About ' + f + ' requests now, then up to ' + (2 * f + n) + ' more as the day comes (forecasts the day before and on the day, live every ' + every + ' min).';
+    var later = (d >= 2 ? 2 : d === 1 ? 1 : 0) + (d > 8 ? 1 : 0), what = ['the day before', 'on the day'];
+    if (d > 8) what.unshift('a week before');
+    if (d < 2) what = d === 1 ? ['on the day'] : [];
+    out.textContent = 'About ' + f + ' requests now, then up to ' + (later * f + n) + ' more as the day comes (' +
+      (what.length ? 'forecasts ' + what.join(', ') + ', ' : '') + 'live every ' + every + ' min).';
   }
   sel.addEventListener('change', function () {
     var o = sel.selectedOptions[0]; if (o) { from.value = o.dataset.from; to.value = o.dataset.to; } cost();
   });
-  from.addEventListener('input', cost); to.addEventListener('input', cost);
+  from.addEventListener('input', cost); to.addEventListener('input', cost); day.addEventListener('input', cost);
   cost();
 })();
 </script>
