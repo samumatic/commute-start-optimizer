@@ -112,8 +112,11 @@ func (s *Server) frameFor(r *http.Request, active string, current int64) shell {
 	if u, ok := me(r); ok {
 		sh.User, sh.Who, sh.Admin = u.Username, u.Name(), u.Admin()
 		sh.Sub = u.Username
-		if strings.Contains(sh.Sub, "@") {
+		if strings.Contains(sh.Sub, "@") { // never an email on screen
 			sh.Sub = "single sign-on"
+			if u.SSO == "" {
+				sh.Sub = "password sign-in"
+			}
 		}
 		sh.Clock, sh.Units = u.TimeFormat, u.Units
 	}

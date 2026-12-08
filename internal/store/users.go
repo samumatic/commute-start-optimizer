@@ -172,6 +172,31 @@ func (s *Store) SetPassword(ctx context.Context, id int64, hash string) error {
 	return s.execOne(ctx, `UPDATE users SET password_hash=? WHERE id=?`, hash, id)
 }
 
+// SetUsername changes the name an account signs in with. Names are unique regardless of case; a
+// change in case alone is allowed.
+func (s *Store) SetUsername(ctx context.Context, id int64, name string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var dup int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE username=? AND id<>?`, name, id).Scan(&dup); err != nil {
+		return err
+	}
+	if dup > 0 {
+		return ErrUserExists
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE users SET username=? WHERE id=?`, name, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNoUser
+	}
+	return tx.Commit()
+}
+
 // SetDisplayName stores the name shown for the user; empty falls back to the user name.
 func (s *Store) SetDisplayName(ctx context.Context, id int64, name string) error {
 	return s.execOne(ctx, `UPDATE users SET display_name=? WHERE id=?`, strings.TrimSpace(name), id)

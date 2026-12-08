@@ -37,6 +37,7 @@ type profileView struct {
 	Samples     int
 	SSOName     string // the single sign-on the account is linked to, "" if none
 	Since       string // when the account was made
+	NewUsername string // the user name as typed, after a failed change
 }
 
 // profileToken is one API token as the profile lists it.
@@ -206,6 +207,36 @@ func (s *Server) profilePost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		done("Profile saved.", "profile")
+	case "username":
+		name := f("new_username")
+		v.NewUsername = name
+		if u.HasPassword {
+			_, hash, err := s.Store.UserByName(ctx, u.Username)
+			if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(r.PostFormValue("current"))) != nil {
+				fail("username", "Your current password is wrong.")
+				return
+			}
+		}
+		switch {
+		case name == "" || len(name) > 64:
+			fail("username", "Pick a user name or email (up to 64 characters).")
+			return
+		case name == u.Username:
+			done("Nothing changed.", "signin")
+			return
+		}
+		err := s.Store.SetUsername(ctx, u.ID, name)
+		if errors.Is(err, store.ErrUserExists) {
+			fail("username", "Another account already signs in with that.")
+			return
+		}
+		if err != nil {
+			slog.Error("change user name", "err", err)
+			http.Error(w, "saving failed", http.StatusInternalServerError)
+			return
+		}
+		slog.Info("user name changed", "user", u.ID)
+		done("You now sign in as "+name+".", "signin")
 	case "password":
 		cur, pw, pw2 := r.PostFormValue("current"), r.PostFormValue("password"), r.PostFormValue("password2")
 		if u.HasPassword {

@@ -573,7 +573,7 @@ document.querySelectorAll('.theme-toggle').forEach(function (b) {
   });
   addEventListener('hashchange', function () { const p = paneFor(location.hash.slice(1)); if (p) show(p, false); });
   // A section's save bar shows once its form has changes.
-  root.querySelectorAll('form.settings__pane').forEach(function (form) {
+  root.querySelectorAll('.settings__pane form, form.settings__pane').forEach(function (form) {
     const bar = form.querySelector('.savebar'), state = bar && bar.querySelector('.savebar__state');
     if (!bar) return;
     const dirty = function () { bar.classList.add('is-dirty'); if (state && state.dataset.dirty) state.textContent = state.dataset.dirty; };
