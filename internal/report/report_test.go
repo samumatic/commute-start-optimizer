@@ -3,8 +3,9 @@ package report
 import (
 	"context"
 	"encoding/csv"
-	"io"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -78,30 +79,41 @@ func TestIndexRenders(t *testing.T) {
 	defer st.Close()
 	// Wed 2 Dec 2026, before the morning window: the next trips are today's
 	now := func() time.Time { return time.Date(2026, 12, 2, 5, 0, 0, 0, cfg.Location) }
-	srv := httptest.NewServer((&Server{Live: config.NewLive(cfg), Store: st, Now: now}).Handler())
+	live := config.NewLive(cfg)
+	srv := httptest.NewServer((&Server{Live: live, Store: st, Now: now}).Handler())
 	defer srv.Close()
 
+	c := client(t)
+	if code, loc := do(t, c, srv, "POST", "/register", url.Values{"username": {"admin"}, "password": {"correct horse"}, "password2": {"correct horse"}, "tz": {cfg.Location.String()}}); code != http.StatusSeeOther {
+		t.Fatalf("register: %d %s", code, loc)
+	}
+	pub := *live.Get() // signing up saves the settings, which don't have the public report on
+	pub.PublicReport = true
+	live.Set(&pub)
 	get := func(path string) string {
-		resp, err := srv.Client().Get(srv.URL + path)
-		if err != nil {
-			t.Fatal(err)
+		t.Helper()
+		code, body := do(t, c, srv, "GET", path, nil)
+		for range 3 {
+			if code != http.StatusMovedPermanently && code != http.StatusFound {
+				break
+			}
+			code, body = do(t, c, srv, "GET", body, nil)
 		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		if resp.StatusCode != 200 {
-			t.Fatalf("status %d: %s", resp.StatusCode, b)
+		if code != 200 {
+			t.Fatalf("%s: status %d: %s", path, code, body)
 		}
-		return string(b)
+		return body
 	}
 	if body := get("/"); !strings.Contains(body, "No commutes yet") {
 		t.Fatal("no-commute empty state missing")
 	}
 
 	ctx := context.Background()
-	owner, err := st.CreateUser(ctx, store.User{Username: "admin"}, "x", true)
+	me, _, err := st.UserByName(ctx, "admin")
 	if err != nil {
 		t.Fatal(err)
 	}
+	owner := me.ID
 	days, _ := slots.ParseWeekdays("Mon,Tue,Wed,Thu,Fri")
 	morning, _ := slots.ParseWindow("06:00-09:00")
 	evening, _ := slots.ParseWindow("16:00-18:00")
@@ -151,14 +163,50 @@ func TestIndexRenders(t *testing.T) {
 			t.Fatalf("missing %q", want)
 		}
 	}
-	if strings.Contains(body, "Home Street 1") {
-		t.Fatal("address shown on the public report to a signed-out visitor")
-	}
 	body = get("/?commute=2")
 	for _, want := range []string{"<h1>Football</h1>", "2 observed drives", `datetime="2026-12-02T17:10:00`, `href="c/2#trends"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("football: missing %q", want)
 		}
+	}
+
+	// visitors get the public summary: only commutes marked public, nothing private
+	anon := client(t)
+	if code, body := do(t, anon, srv, "GET", "/", nil); code != 200 || !strings.Contains(body, "Nothing shared yet") {
+		t.Fatalf("new commutes start hidden: %d", code)
+	}
+	if err := st.SetPublic(ctx, owner, []int64{work.ID}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/", "/c/1"} {
+		code, body := do(t, anon, srv, "GET", p, nil)
+		if code != 200 {
+			t.Fatalf("public %s: %d", p, code)
+		}
+		for _, want := range []string{"<h1>To work</h1>", "Public view", `name="robots" content="noindex`, `<span class="day__time">07:00</span>`, "% on time", "<svg", "Sign in"} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("public %s: missing %q", p, want)
+			}
+		}
+		for _, leak := range []string{"Home Street 1", "52.5", "13.4", "observed drives", "Arrive by", "last drive", "Google", "Football", "side__"} {
+			if strings.Contains(body, leak) {
+				t.Fatalf("public %s shows %q", p, leak)
+			}
+		}
+	}
+	for p, want := range map[string]string{"/c/2": "/", "/roadworks": "/"} {
+		if code, loc := do(t, anon, srv, "GET", p, nil); code != http.StatusFound || loc != want {
+			t.Fatalf("visitor %s: %d %s", p, code, loc)
+		}
+	}
+	if body := get("/?public"); !strings.Contains(body, "this is what visitors see") || !strings.Contains(body, "End preview") {
+		t.Fatal("admin preview of the public report")
+	}
+	if body := get("/c/1"); !strings.Contains(body, "Next trip") {
+		t.Fatal("signed in, the report is the full one")
+	}
+	if code, body := do(t, anon, srv, "GET", "/robots.txt", nil); code != 200 || !strings.Contains(body, "Disallow: /") {
+		t.Fatalf("robots.txt: %d %s", code, body)
 	}
 
 	// the data export is the owner's alone, even with a public report
@@ -184,7 +232,7 @@ func TestIndexRenders(t *testing.T) {
 // Every icon a template asks for must be in icons.go, or it renders as an empty box.
 func TestTemplateIconsExist(t *testing.T) {
 	re := regexp.MustCompile(`icon "([a-z0-9-]+)"`)
-	for _, name := range []string{"layout.tmpl", "page.tmpl", "settings.tmpl", "auth.tmpl", "commute.tmpl", "roadworks.tmpl", "setup.tmpl"} {
+	for _, name := range []string{"layout.tmpl", "page.tmpl", "settings.tmpl", "auth.tmpl", "commute.tmpl", "roadworks.tmpl", "setup.tmpl", "public.tmpl"} {
 		b, err := tmplFS.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -238,5 +286,25 @@ func TestDayCards(t *testing.T) {
 	v.MonthRows = v.MonthRows[1:]
 	if v.PrevMonth() != nil {
 		t.Fatal("no previous month with one month of data")
+	}
+}
+
+// Near either end of a route a roadwork's junctions would name where the trip starts or ends.
+func TestPublicWorksHideTheEnds(t *testing.T) {
+	stop := func(from, to int, title string) rwStop {
+		return rwStop{rwView: rwView{Roadwork: store.Roadwork{Road: "A7", Title: "A7 | " + title}, Status: "active"}, FromM: from, ToM: to, Placed: true}
+	}
+	tl := rwTimeline{lengthM: 50000, Stops: []rwStop{stop(2000, 4000, "Home - Elm"), stop(30000, 31000, "Elm - Hill"), stop(45000, 47000, "Hill - Work")}}
+	got := publicWorks(tl)
+	if len(got) != 3 || got[0].Section != "Near the start" || got[1].Section != "Elm – Hill" || got[2].Section != "Near the destination" {
+		t.Fatalf("%+v", got)
+	}
+	tl.From = "Elm"
+	if got := publicWorks(tl); got[1].Section != "On the way" {
+		t.Fatalf("a junction named after the start town is hidden: %+v", got)
+	}
+	tl.From, tl.lengthM = "", 0
+	if got := publicWorks(tl); got[1].Section != "On the way" {
+		t.Fatalf("without a known route no junction is shown: %+v", got)
 	}
 }

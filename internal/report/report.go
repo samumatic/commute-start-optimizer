@@ -167,6 +167,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/report", s.api(http.HandlerFunc(s.apiReport)))
 	mux.Handle("GET /api/v1/query", s.api(http.HandlerFunc(s.apiQuery)))
 	mux.Handle("POST /api/v1/query", s.api(http.HandlerFunc(s.apiQuery)))
+	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "User-agent: *\nDisallow: /\n") })
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
 	mux.HandleFunc("GET /register", s.registerGet)
 	mux.HandleFunc("POST /register", s.registerPost)
@@ -384,6 +385,10 @@ func withQuery(link string, q url.Values, drop ...string) string {
 // index is the Today page: every commute with today's departure. Old links (?commute=ID, ?commute=all)
 // move to the commute's own page, and with a single route the page is that route's report.
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
+	if u, ok := me(r); !ok || (u.Admin() && r.URL.Query().Has("public")) { // visitors (only with the public report on), or an admin's preview
+		s.publicReport(w, r)
+		return
+	}
 	ctx := r.Context()
 	q := r.URL.Query()
 	owner, signedIn := s.subject(r)
@@ -450,6 +455,10 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 // commuteReport is one commute's report at /c/{id}. A trip with a return trip shows both
 // directions in the header.
 func (s *Server) commuteReport(w http.ResponseWriter, r *http.Request) {
+	if u, ok := me(r); !ok || (u.Admin() && r.URL.Query().Has("public")) { // visitors (only with the public report on), or an admin's preview
+		s.publicReport(w, r)
+		return
+	}
 	ctx := r.Context()
 	q := r.URL.Query()
 	owner, signedIn := s.subject(r)

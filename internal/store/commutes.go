@@ -32,6 +32,8 @@ type Commute struct {
 	// EveryMin samples the commute every N minutes, a multiple of the app's step; 0 = the step.
 	// A coarser interval needs fewer requests; its departures sit on a grid from midnight.
 	EveryMin int
+	// Public shows the commute on the public report, when that is on. New commutes start hidden.
+	Public bool
 }
 
 // Every is how often the commute is sampled: its own interval when coarser than the app's step.
@@ -139,17 +141,17 @@ func WeekdayList(days []time.Weekday) string {
 	return strings.Join(out, ",")
 }
 
-const commuteCols = `id, name, origin, origin_label, destination, destination_label, weekdays, departure_window, target_arrival, provider, enabled, position, COALESCE(user_id, 0), place, every_min`
+const commuteCols = `id, name, origin, origin_label, destination, destination_label, weekdays, departure_window, target_arrival, provider, enabled, position, COALESCE(user_id, 0), place, every_min, public`
 
 func scanCommute(sc interface{ Scan(...any) error }) (Commute, error) {
 	var c Commute
 	var days, win, target string
-	var enabled int
+	var enabled, public int
 	if err := sc.Scan(&c.ID, &c.Name, &c.Origin, &c.OriginLabel, &c.Destination, &c.DestinationLabel,
-		&days, &win, &target, &c.Provider, &enabled, &c.Position, &c.UserID, &c.Place, &c.EveryMin); err != nil {
+		&days, &win, &target, &c.Provider, &enabled, &c.Position, &c.UserID, &c.Place, &c.EveryMin, &public); err != nil {
 		return c, err
 	}
-	c.Enabled = enabled != 0
+	c.Enabled, c.Public = enabled != 0, public != 0
 	c.Weekdays, _ = slots.ParseWeekdays(days) // validated on save
 	c.Window, _ = slots.ParseWindow(win)
 	if target != "" {
@@ -163,6 +165,24 @@ func scanCommute(sc interface{ Scan(...any) error }) (Commute, error) {
 // Commutes lists every commute of every user in display order (for sampling).
 func (s *Store) Commutes(ctx context.Context) ([]Commute, error) {
 	return s.commutes(ctx, `SELECT `+commuteCols+` FROM commutes ORDER BY position, id`)
+}
+
+// SetPublic shows exactly the commutes in ids of user uid on the public report and hides the rest.
+func (s *Store) SetPublic(ctx context.Context, uid int64, ids []int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE commutes SET public=0 WHERE user_id=?`, uid); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `UPDATE commutes SET public=1 WHERE id=? AND user_id=?`, id, uid); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // CommutesOf lists one user's commutes in display order.
@@ -267,8 +287,8 @@ func (s *Store) SaveCommute(ctx context.Context, c Commute) (int64, error) {
 	id := c.ID
 	if id == 0 {
 		res, err := tx.ExecContext(ctx, `INSERT INTO commutes(name, origin, origin_label, destination, destination_label,
-			weekdays, departure_window, target_arrival, provider, enabled, place, every_min, user_id, position)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position),0)+1 FROM commutes))`, append(commuteArgs(c), nullInt64(c.UserID))...)
+			weekdays, departure_window, target_arrival, provider, enabled, place, every_min, user_id, public, position)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position),0)+1 FROM commutes))`, append(commuteArgs(c), nullInt64(c.UserID), boolInt(c.Public))...)
 		if err != nil {
 			return 0, err
 		}
@@ -353,7 +373,7 @@ func (s *Store) SampleCounts(ctx context.Context) (map[int64]int, error) {
 }
 
 // schemaVersion is bumped with each migration in migrate.
-const schemaVersion = 7
+const schemaVersion = 8
 
 // legacyRoute holds the settings keys of the single home <-> work route used before commutes,
 // with the defaults they had, so a database that never saved them migrates like the app behaved.
@@ -411,6 +431,11 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
+	if v < 8 {
+		if err := migrateV8(ctx, tx); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 		return err
 	}
@@ -454,6 +479,20 @@ func migrateV7(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `ALTER TABLE commutes ADD COLUMN every_min INTEGER NOT NULL DEFAULT 0`)
+	return err
+}
+
+// v8: each commute says whether the public report shows it (a fresh database has the column). The
+// public report showed every commute before, so the existing ones stay public; new ones start hidden.
+func migrateV8(ctx context.Context, tx *sql.Tx) error {
+	cols, err := columns(ctx, tx, "commutes")
+	if err != nil || cols["public"] {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE commutes ADD COLUMN public INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE commutes SET public=1`)
 	return err
 }
 

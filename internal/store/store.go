@@ -51,7 +51,8 @@ CREATE TABLE IF NOT EXISTS commutes (
 	position          INTEGER NOT NULL DEFAULT 0,
 	user_id           INTEGER,          -- owner
 	place             TEXT    NOT NULL DEFAULT '', -- name of the route in the sidebar; empty = derived
-	every_min         INTEGER NOT NULL DEFAULT 0   -- sample every N minutes; 0 = the app's step
+	every_min         INTEGER NOT NULL DEFAULT 0,  -- sample every N minutes; 0 = the app's step
+	public            INTEGER NOT NULL DEFAULT 0   -- shown on the public report (when that is on)
 );
 
 -- per-weekday departure window and arrival target of a commute with "different times per day"
@@ -225,6 +226,13 @@ func nullInt(v int) any {
 		return nil
 	}
 	return v
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func nullInt64(v int64) any {

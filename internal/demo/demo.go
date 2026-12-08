@@ -64,9 +64,9 @@ func Fill(ctx context.Context, st *store.Store, now time.Time, loc *time.Locatio
 	friday, _ := slots.ParseWindow("13:00-16:00")
 	arrive, _ := slots.ParseClock("08:30")
 	work := store.Commute{Name: "To work", Origin: pt(out[0]), OriginLabel: "Northtown", Destination: pt(out[len(out)-1]),
-		DestinationLabel: "Southtown", Weekdays: weekdays, Window: morning, Target: arrive, HasTarget: true, Provider: "tomtom", Enabled: true, UserID: uid}
+		DestinationLabel: "Southtown", Weekdays: weekdays, Window: morning, Target: arrive, HasTarget: true, Provider: "tomtom", Enabled: true, Public: true, UserID: uid}
 	home := store.Commute{Name: "Home", Origin: work.Destination, OriginLabel: "Southtown", Destination: work.Origin,
-		DestinationLabel: "Northtown", Weekdays: weekdays, Window: evening, Provider: "tomtom", Enabled: true, UserID: uid,
+		DestinationLabel: "Northtown", Weekdays: weekdays, Window: evening, Provider: "tomtom", Enabled: true, Public: true, UserID: uid,
 		PerDay: map[time.Weekday]store.DayTimes{}}
 	for _, d := range weekdays {
 		home.PerDay[d] = store.DayTimes{Window: evening}

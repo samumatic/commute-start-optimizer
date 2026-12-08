@@ -241,10 +241,11 @@ func TestReportGate(t *testing.T) {
 	if code, _ := do(t, c, srv, "POST", "/settings", f); code != 200 || !live.Get().PublicReport {
 		t.Fatalf("toggle on: %d", code)
 	}
-	for _, p := range []string{"/", "/roadworks"} {
-		if code, _ := do(t, anon, srv, "GET", p, nil); code != 200 {
-			t.Fatalf("public %s: %d", p, code)
-		}
+	if code, _ := do(t, anon, srv, "GET", "/", nil); code != 200 {
+		t.Fatalf("public report: %d", code)
+	}
+	if code, loc := do(t, anon, srv, "GET", "/roadworks", nil); code != http.StatusFound || loc != "/" {
+		t.Fatalf("visitors don't get the roadworks map: %d %s", code, loc)
 	}
 	if code, _ := do(t, anon, srv, "GET", "/settings", nil); code != http.StatusSeeOther {
 		t.Fatalf("settings stayed open: %d", code)
