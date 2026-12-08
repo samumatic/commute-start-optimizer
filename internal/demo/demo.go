@@ -145,7 +145,82 @@ func Fill(ctx context.Context, st *store.Store, now time.Time, loc *time.Locatio
 			}
 		}
 	}
-	return nil
+	return demoTrips(ctx, st, now, loc, uid, home)
+}
+
+// demoTrips plans two Sunday drives home: one next Sunday, forecast twice so far, and one last
+// Sunday, forecast three times and checked live on the day.
+func demoTrips(ctx context.Context, st *store.Store, now time.Time, loc *time.Location, uid int64, c store.Commute) error {
+	rng := rand.New(rand.NewPCG(3, 5))
+	win, _ := slots.ParseWindow("12:00-21:00")
+	bump := func(m, at, width float64) float64 { return math.Exp(-math.Pow((m-at)/width, 2)) }
+	sunday := func(m float64) float64 { // return traffic mid-afternoon, a quiet road at dinner time
+		return 51 + 37*bump(m, 16*60+20, 80) - 4*bump(m, 19*60+40, 50) + (21*60-m)/180
+	}
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	next := today.AddDate(0, 0, 2)
+	for next.Weekday() != time.Sunday {
+		next = next.AddDate(0, 0, 1)
+	}
+	last := today.AddDate(0, 0, -1)
+	for last.Weekday() != time.Sunday {
+		last = last.AddDate(0, 0, -1)
+	}
+	forecast := func(id int64, at time.Time, bias float64) error {
+		asked := map[slots.Clock]bool{}
+		ask := func(c slots.Clock) error {
+			if asked[c] {
+				return nil
+			}
+			asked[c] = true
+			m := sunday(float64(c))*bias + rng.NormFloat64()*0.4
+			return st.InsertTripSample(ctx, store.TripSample{TripID: id, CheckAt: at, Kind: "predicted", Provider: "tomtom",
+				Slot: c, DurationS: int(m * 60), DistanceM: 50240})
+		}
+		for c := win.From; c <= win.To; c += 30 {
+			if err := ask(c); err != nil {
+				return err
+			}
+		}
+		for _, c := range []slots.Clock{19*60 + 20, 19*60 + 40, 19*60 + 50, 20*60 + 10} {
+			if err := ask(c); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	at := func(d time.Time, days int, h, m int) time.Time {
+		return time.Date(d.Year(), d.Month(), d.Day()+days, h, m, 0, 0, loc)
+	}
+	plan := func(day time.Time, created time.Time, checks []time.Time, biases []float64, live bool) error {
+		id, err := st.CreateTrip(ctx, store.Trip{UserID: uid, CommuteID: c.ID, Name: c.Name, Origin: c.Origin,
+			OriginLabel: c.OriginLabel, Destination: c.Destination, DestinationLabel: c.DestinationLabel,
+			Day: day.Format("2006-01-02"), Window: win, Created: created})
+		if err != nil {
+			return err
+		}
+		for i, ch := range checks {
+			if err := forecast(id, ch, biases[i]); err != nil {
+				return err
+			}
+		}
+		if live {
+			for c := win.From; c <= win.To; c += 30 {
+				m := sunday(float64(c))*1.06 + rng.NormFloat64()*2
+				if err := st.InsertTripSample(ctx, store.TripSample{TripID: id, CheckAt: c.On(day, loc), Kind: "observed",
+					Provider: "tomtom", Slot: c, DurationS: int(m * 60), DistanceM: 50240}); err != nil {
+					return err
+				}
+			}
+		}
+		return st.SetTripCheck(ctx, id, checks[len(checks)-1], "")
+	}
+	created := at(next, -10, 21, 30)
+	if err := plan(next, created, []time.Time{created, at(next, -7, 3, 0)}, []float64{1.05, 1}, false); err != nil {
+		return err
+	}
+	created = at(last, -6, 20, 10)
+	return plan(last, created, []time.Time{created, at(last, -1, 3, 0), at(last, 0, 3, 0)}, []float64{1.04, 1.01, 1}, true)
 }
 
 // rush is the extra drive time in minutes at a departure: a peak around the rush hour,

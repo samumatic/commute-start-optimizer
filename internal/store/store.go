@@ -104,6 +104,38 @@ CREATE TABLE IF NOT EXISTS roadwork_routes (
 	PRIMARY KEY(identifier, commute_id)
 );
 
+-- one-off drives on one day, checked as the day comes closer (Trips page)
+CREATE TABLE IF NOT EXISTS trips (
+	id                INTEGER PRIMARY KEY,
+	user_id           INTEGER NOT NULL,
+	commute_id        INTEGER,          -- the commute it was planned from, if any
+	name              TEXT    NOT NULL,
+	origin            TEXT    NOT NULL,
+	origin_label      TEXT    NOT NULL DEFAULT '',
+	destination       TEXT    NOT NULL,
+	destination_label TEXT    NOT NULL DEFAULT '',
+	day               TEXT    NOT NULL, -- YYYY-MM-DD in COMMUTE_TZ
+	departure_window  TEXT    NOT NULL, -- HH:MM-HH:MM
+	created_at        TEXT    NOT NULL, -- UTC RFC3339
+	last_check        TEXT    NOT NULL DEFAULT '', -- UTC RFC3339 of the last forecast check
+	note              TEXT    NOT NULL DEFAULT ''  -- why the last check was held back or failed
+);
+
+-- a trip's answers: forecasts per start (predicted) and live drive times on the day (observed)
+CREATE TABLE IF NOT EXISTS trip_samples (
+	id         INTEGER PRIMARY KEY,
+	trip_id    INTEGER NOT NULL,
+	check_at   TEXT    NOT NULL, -- UTC RFC3339 when the check ran; groups one forecast
+	kind       TEXT    NOT NULL, -- predicted | observed
+	provider   TEXT    NOT NULL,
+	slot       TEXT    NOT NULL, -- HH:MM local start
+	duration_s INTEGER,
+	distance_m INTEGER,
+	polyline   TEXT,
+	error      TEXT
+);
+CREATE INDEX IF NOT EXISTS trip_samples_trip ON trip_samples(trip_id);
+
 -- values saved from the settings page; override the built-in defaults
 CREATE TABLE IF NOT EXISTS settings (
 	key   TEXT PRIMARY KEY,
