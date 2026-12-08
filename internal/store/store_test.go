@@ -160,7 +160,7 @@ func TestMigrateV4Users(t *testing.T) {
 		`DROP TABLE users`,
 		`CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
 			password_hash TEXT NOT NULL, created_at TEXT NOT NULL)`,
-		`ALTER TABLE commutes DROP COLUMN user_id`, `ALTER TABLE commutes DROP COLUMN place`, `ALTER TABLE commutes DROP COLUMN every_min`, `ALTER TABLE api_tokens DROP COLUMN user_id`,
+		`ALTER TABLE commutes DROP COLUMN user_id`, `ALTER TABLE commutes DROP COLUMN place`, `ALTER TABLE commutes DROP COLUMN every_min`, `ALTER TABLE commutes DROP COLUMN public`, `ALTER TABLE api_tokens DROP COLUMN user_id`,
 		`DROP TABLE commute_days`,
 		`CREATE TABLE profiles (user TEXT PRIMARY KEY, display_name TEXT NOT NULL)`,
 		`PRAGMA user_version = 3`,
@@ -198,6 +198,31 @@ func TestMigrateV4Users(t *testing.T) {
 	cs, _ := st.CommutesOf(ctx, u.ID)
 	if len(cs) != 2 {
 		t.Fatalf("commutes %+v", cs)
+	}
+	// v8: the public report showed every commute before, so migrated ones stay public; SetPublic picks
+	if !cs[0].Public || !cs[1].Public {
+		t.Fatalf("migrated commutes not public: %+v", cs)
+	}
+	if err := st.SetPublic(ctx, u.ID, []int64{cs[1].ID}); err != nil {
+		t.Fatal(err)
+	}
+	if cs, _ = st.CommutesOf(ctx, u.ID); cs[0].Public || !cs[1].Public {
+		t.Fatalf("set public: %+v", cs)
+	}
+	// a new commute starts hidden, and saving one keeps its public flag
+	nc := cs[0]
+	nc.ID = 0
+	if nc.ID, err = st.SaveCommute(ctx, nc); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := st.CommuteOf(ctx, u.ID, nc.ID); c.Public {
+		t.Fatal("new commute public")
+	}
+	if _, err := st.SaveCommute(ctx, cs[1]); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := st.CommuteOf(ctx, u.ID, cs[1].ID); !c.Public {
+		t.Fatal("editing a commute hid it")
 	}
 	// v5: the place name column is added and saved
 	cs[0].Place = "Office"

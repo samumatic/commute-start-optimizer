@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>{{with .Name}}{{.}} · {{end}}Wannlos</title>
+{{with .Base}}<base href="{{.}}">{{end}}
+{{template "head"}}
+<meta name="robots" content="noindex, nofollow">
+</head>
+<body class="pub">
+<header class="pub__bar">
+  <a class="pub__brand" href="./">{{template "brand"}}<span>Wannlos</span></a>
+  <span class="pub__badge">{{icon "world"}} Public view · read-only</span>
+  <span class="pub__sp"></span>
+  <button type="button" class="btn btn--ghost btn--icon theme-toggle" aria-label="Toggle dark mode" title="Toggle dark mode"><span class="when-light">{{icon "moon"}}</span><span class="when-dark">{{icon "sun"}}</span></button>
+  {{if .Preview}}<a class="btn btn--outline btn--sm" href="settings#access">{{icon "x"}} End preview</a>{{else}}<a class="btn btn--outline btn--sm" href="login">{{icon "login"}} Sign in</a>{{end}}
+</header>
+{{if .Preview}}<div class="pub__preview">{{icon "info-circle"}} Preview: this is what visitors see without signing in.</div>{{end}}
+<main class="pub__main" id="main">
+  {{if not .Name}}
+  <div class="empty pub__empty">{{template "emptycurve"}}<b>Nothing shared yet</b><span>The owner hasn't made a commute public. Sign in to see your own.</span></div>
+  {{else}}
+  {{with .Routes}}<nav class="pub__routes" aria-label="Commutes">{{range .}}<a class="pub__chip" href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
+  <div class="pub__head">
+    <div>
+      <h1>{{.Name}}</h1>
+      <p>{{if .ByTime}}When to leave to be on time{{else}}The quickest time to leave{{end}}, day by day{{with .Since}}, from drives since {{.}}{{end}}</p>
+    </div>
+    {{with .Dirs}}<nav class="seg" aria-label="Direction">{{range .}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
+  </div>
+
+  {{if .Days}}
+  <div class="days pub__days">
+    {{range .Days}}<article class="day{{if .Next}} day--next{{end}}" aria-label="{{.Day}}{{if .Next}}, next trip{{end}}">
+      <header><b>{{.Short}}</b>{{if .Next}}<span class="badge badge--accent">next</span>{{end}}</header>
+      <span class="day__time">{{.Slot}}</span>
+      <span class="day__sub"><b>{{.Typical}}</b> typical<br>{{.Note}}</span>
+    </article>{{end}}
+  </div>
+
+  <div class="pub__grid">
+    <section class="card">
+      <div class="card__head"><div><h3>Drive time by start time</h3><p>Typical drive per weekday</p></div></div>
+      {{.Chart}}
+      <ul class="legend">{{range .Legend}}<li class="{{.Class}}"><i></i>{{.Name}}</li>{{end}}</ul>
+    </section>
+    <section class="card">
+      <div class="card__head"><div><h3>Roadworks on the way</h3><p>Autobahn only, in driving order</p></div></div>
+      {{with .Works}}
+      <ul class="pub__works">
+        {{range .}}<li>
+          <span class="rw-stop__dot rw-stop__dot--{{.Sev}}" aria-hidden="true"></span>
+          <span class="badge badge--accent">{{.Road}}</span>
+          <span class="pub__work">{{.Section}}{{if .Time}}<small>{{.Time}} {{.Label}}</small>{{end}}</span>
+          <span class="rw__num rw__num--{{if or (eq .Sev "planned") (eq .Sev "unknown")}}quiet{{else}}{{.Sev}}{{end}}"><b>{{.Delay}}</b><small>{{.Note}}</small></span>
+        </li>{{end}}
+      </ul>
+      {{else}}
+      <p class="help">{{if .Swept}}No roadworks on this drive.{{else}}Not checked yet: roadworks show once the route is known.{{end}}</p>
+      {{end}}
+    </section>
+  </div>
+
+  {{with .Months}}
+  <section class="card">
+    <div class="card__head"><div><h3>{{$.Trend}}</h3><p>Average drive per month, and the bad-day drive (1 in 10)</p></div></div>
+    {{.}}
+    <ul class="legend"><li class="c1"><i></i>Average</li><li class="c2"><i></i>Bad day</li></ul>
+  </section>
+  {{end}}
+  {{else}}
+  <div class="empty">{{template "emptycurve"}}<b>No drives yet</b><span>Times show here once this commute has been sampled for a while.</span></div>
+  {{end}}
+
+  <footer class="pub__foot">
+    <span>{{icon "clock"}} Typical times, not live traffic</span>
+    <span>{{icon "lock"}} Addresses and the map stay private</span>
+  </footer>
+  {{end}}
+</main>
+{{template "theme-script"}}
+</body>
+</html>

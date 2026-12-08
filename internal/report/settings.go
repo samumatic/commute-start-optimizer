@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/samumatic/wannlos/internal/collector"
 	"github.com/samumatic/wannlos/internal/config"
 	"github.com/samumatic/wannlos/internal/provider"
+	"github.com/samumatic/wannlos/internal/store"
 )
 
 func (s *Server) searchers(cfg *config.Config) []provider.Searcher {
@@ -51,6 +53,8 @@ type settingsView struct {
 	OIDCName     string
 	CallbackURL  string
 	PublicReport bool
+	Shared       []sharedRoute // the owner's routes, each with whether visitors see it
+	Owner        string        // whose commutes the public report shows, when that isn't you
 	SignUp       bool
 
 	Budgets []budgetView // projected requests per provider and weekday, all commutes together
@@ -111,7 +115,52 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, code int
 	v.Budgets = budgets(cfg, all)
 	v.Status = s.settingsOverview(r.Context(), cfg, all, v.Budgets, s.now())
 	v.Live = cfg
+	if o, err := s.Store.Owner(r.Context()); err == nil {
+		if u, _ := me(r); u.ID != o.ID {
+			v.Owner = o.Name()
+		}
+		if cs, err := s.Store.CommutesOf(r.Context(), o.ID); err == nil {
+			v.Shared = sharedRoutes(cs)
+		}
+	}
 	render(w, settingsPage, code, v)
+}
+
+// sharedRoute is one of the owner's routes in Settings › Access: both directions of a pair share a switch.
+type sharedRoute struct {
+	Name string
+	IDs  string // commute ids, comma separated: the switch's value
+	Dirs string // "To work and Home"
+	On   bool
+}
+
+func sharedRoutes(cs []store.Commute) []sharedRoute {
+	var out []sharedRoute
+	for _, row := range fold(cs) {
+		sr := sharedRoute{Name: row.Name}
+		var ids, names []string
+		for _, c := range row.Trips {
+			ids, names = append(ids, strconv.FormatInt(c.ID, 10)), append(names, c.Name)
+			sr.On = sr.On || c.Public
+		}
+		sr.IDs, sr.Dirs = strings.Join(ids, ","), strings.Join(names, " and ")
+		if len(row.Trips) == 1 {
+			sr.Dirs = "One way"
+		}
+		out = append(out, sr)
+	}
+	return out
+}
+
+// SharedCount is how many of the owner's routes visitors see.
+func (v *settingsView) SharedCount() int {
+	n := 0
+	for _, r := range v.Shared {
+		if r.On {
+			n++
+		}
+	}
+	return n
 }
 
 // fieldOf maps a config key to the form field that shows its error.
@@ -226,6 +275,23 @@ func (s *Server) settingsPost(w http.ResponseWriter, r *http.Request) {
 		if keys[0] != keys[1] { // the last check was of the old key
 			if err := s.Store.DeleteRun(ctx, "check:"+prov); err != nil {
 				slog.Error("forget key check", "err", err)
+			}
+		}
+	}
+	if r.PostFormValue("public_list") != "" { // the form lists the owner's routes: save which ones visitors see
+		if o, err := s.Store.Owner(ctx); err == nil {
+			var ids []int64
+			for _, v := range r.PostForm["public_c"] {
+				for _, f := range strings.Split(v, ",") {
+					if id, err := strconv.ParseInt(f, 10, 64); err == nil {
+						ids = append(ids, id)
+					}
+				}
+			}
+			if err := s.Store.SetPublic(ctx, o.ID, ids); err != nil {
+				slog.Error("save public commutes", "err", err)
+				http.Error(w, "saving failed", http.StatusInternalServerError)
+				return
 			}
 		}
 	}

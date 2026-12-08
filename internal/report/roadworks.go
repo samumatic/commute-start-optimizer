@@ -1,6 +1,7 @@
 package report
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -361,6 +362,8 @@ type roadworksData struct {
 // rwTimeline is one commute's drive from start to destination with the roadworks on it, in the
 // order the car meets them.
 type rwTimeline struct {
+	id             int64
+	lengthM        float64 // route length in metres; 0 when no route is known
 	Name, From, To string
 	Km             string // route length, "92 km"; empty when no route is known
 	Drive          string // the usual drive time, "49 min"
@@ -519,9 +522,10 @@ func timelines(views []rwView, commutes []store.Commute, routes map[int64]string
 			continue
 		}
 		sort.SliceStable(stops, func(i, j int) bool { return stops[i].FromM < stops[j].FromM })
-		t := rwTimeline{Name: c.Name, From: shortPlace(c.OriginLabel, "Start"), To: shortPlace(c.DestinationLabel, "Destination"), Avg: avg[c.Name], Stops: merge(stops), Count: len(stops)}
+		t := rwTimeline{id: c.ID, Name: c.Name, From: shortPlace(c.OriginLabel, "Start"), To: shortPlace(c.DestinationLabel, "Destination"), Avg: avg[c.Name], Stops: merge(stops), Count: len(stops)}
 		if len(line) > 1 {
-			t.Km = fmt.Sprintf("%.0f\u00a0km", geo.Length(line)/1000)
+			t.lengthM = geo.Length(line)
+			t.Km = fmt.Sprintf("%.0f\u00a0km", t.lengthM/1000)
 		}
 		if d := durs[c.ID]; d > 0 {
 			t.Drive = fmtMin(d / 60)
@@ -556,22 +560,16 @@ type rwChip struct {
 // roadworksPage shows the roadworks on the commutes' routes: when they run, how much they slow
 // the trips that pass them, and a map.
 func (s *Server) roadworksPage(w http.ResponseWriter, r *http.Request) {
+	if _, ok := me(r); !ok { // a visitor of the public report: the map would show where the routes start
+		http.Redirect(w, r, "./", http.StatusFound)
+		return
+	}
 	ctx := r.Context()
 	cfg := s.Live.Get()
 	now := time.Now()
 	fail := func(err error) {
 		slog.Error("roadworks", "err", err)
 		http.Error(w, "roadworks failed", http.StatusInternalServerError)
-	}
-	rws, err := s.Store.Roadworks(ctx, now.Add(-48*time.Hour))
-	if err != nil {
-		fail(err)
-		return
-	}
-	on, err := s.Store.RoadworkRoutes(ctx)
-	if err != nil {
-		fail(err)
-		return
 	}
 	owner, _ := s.subject(r)
 	mineAll, err := s.Store.CommutesOf(ctx, owner)
@@ -597,30 +595,14 @@ func (s *Server) roadworksPage(w http.ResponseWriter, r *http.Request) {
 			chips[0].Current = true
 		}
 	}
-	samples, err := s.Store.TrafficSamples(ctx, now.Add(-delayDays*24*time.Hour))
+	rd, err := s.loadRoadworks(ctx, commutes, now)
 	if err != nil {
 		fail(err)
 		return
 	}
-	all, err := s.Store.CommuteRoutes(ctx, now.Add(-14*24*time.Hour))
-	if err != nil {
-		fail(err)
-		return
-	}
-	routes, err := s.Store.MainRoutes(ctx, now.Add(-14*24*time.Hour))
-	if err != nil {
-		fail(err)
-		return
-	}
-	durs, err := s.Store.RouteDurations(ctx, now.Add(-14*24*time.Hour))
-	if err != nil {
-		fail(err)
-		return
-	}
-	rws, routes = mine(rws, on, commutes, all, routes, cfg.RoadworksRadius)
+	views, sums, routes, durs := rd.views, rd.sums, rd.routes, rd.durs
 	d := roadworksData{shell: s.frame(r, "roadworks"), Chips: chips, Radius: int(cfg.RoadworksRadius), Swept: len(routes) > 0,
-		Measured: len(samples) > 0, DelayDays: delayDays, Tiles: cfg.MapTiles, CheckAt: cfg.RoadworksAt.String()}
-	views, sums := analyzeRoadworks(rws, on, samples, commutes, now, cfg.Location)
+		Measured: rd.measured, DelayDays: delayDays, Tiles: cfg.MapTiles, CheckAt: cfg.RoadworksAt.String()}
 	d.Summaries = sums
 	for _, v := range views {
 		switch {
@@ -635,6 +617,48 @@ func (s *Server) roadworksPage(w http.ResponseWriter, r *http.Request) {
 	d.Timelines = timelines(views, commutes, routes, durs, sums)
 	d.Map = mapData(d, commutes, routes, durs)
 	render(w, roadworksTpl, http.StatusOK, d)
+}
+
+// rwData is what the roadworks on some commutes' routes come to: each one with its delay, what they
+// add per commute, and the routes and usual drive times they were placed on.
+type rwData struct {
+	views    []rwView
+	sums     []rwSummary
+	routes   map[int64]string
+	durs     map[int64]float64
+	measured bool // traffic samples exist, so delays mean something
+}
+
+// loadRoadworks gathers the roadworks on or near the commutes' routes and what they cost.
+func (s *Server) loadRoadworks(ctx context.Context, commutes []store.Commute, now time.Time) (rwData, error) {
+	cfg := s.Live.Get()
+	rws, err := s.Store.Roadworks(ctx, now.Add(-48*time.Hour))
+	if err != nil {
+		return rwData{}, err
+	}
+	on, err := s.Store.RoadworkRoutes(ctx)
+	if err != nil {
+		return rwData{}, err
+	}
+	samples, err := s.Store.TrafficSamples(ctx, now.Add(-delayDays*24*time.Hour))
+	if err != nil {
+		return rwData{}, err
+	}
+	all, err := s.Store.CommuteRoutes(ctx, now.Add(-14*24*time.Hour))
+	if err != nil {
+		return rwData{}, err
+	}
+	routes, err := s.Store.MainRoutes(ctx, now.Add(-14*24*time.Hour))
+	if err != nil {
+		return rwData{}, err
+	}
+	durs, err := s.Store.RouteDurations(ctx, now.Add(-14*24*time.Hour))
+	if err != nil {
+		return rwData{}, err
+	}
+	rws, routes = mine(rws, on, commutes, all, routes, cfg.RoadworksRadius)
+	views, sums := analyzeRoadworks(rws, on, samples, commutes, now, cfg.Location)
+	return rwData{views: views, sums: sums, routes: routes, durs: durs, measured: len(samples) > 0}, nil
 }
 
 // mine keeps what concerns the given commutes: the roadworks on or near their routes (the sweep

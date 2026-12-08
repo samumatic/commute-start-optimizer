@@ -121,7 +121,7 @@ func (s *Server) signIn(r *http.Request, uid int64) error {
 }
 
 // viewer guards the report and roadworks: open to anyone when the public-report setting is on
-// (they see the owner's commutes), otherwise like member.
+// (the report pages then serve visitors the public summary, see public.go), otherwise like member.
 func (s *Server) viewer(h http.Handler) http.Handler {
 	gated := s.member(h)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
