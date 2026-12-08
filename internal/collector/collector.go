@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/samumatic/wannlos/internal/config"
@@ -38,6 +39,8 @@ type Collector struct {
 
 	paceMu   sync.Mutex
 	lastCall map[string]time.Time
+
+	tripBusy atomic.Bool // trip forecasts are running in the background
 }
 
 // pace waits until MinGap has passed since the last call to provider p.
@@ -445,6 +448,9 @@ func (c *Collector) Loop(ctx context.Context) {
 				if jobs := c.Due(now, commutes); len(jobs) > 0 {
 					c.Run(ctx, jobs)
 				}
+			}
+			if c.Cfg.Validate() == nil { // trips need a key, not a commute
+				c.TripTick(ctx, now)
 			}
 			if slots.ClockOf(now) == c.Cfg.RoadworksAt {
 				c.SweepRoadworks(ctx)
