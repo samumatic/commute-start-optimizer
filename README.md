@@ -53,3 +53,7 @@ The screenshots show that demo data.
 On a phone, add the page to your home screen to use it like an app.
 
 More docs can be found in [docs/](docs/).
+
+## AI assistance disclaimer
+
+This project was developed with assistance from AI/LLMs (including Claude Code and related tools), supervised by humans who occasionally knew what they were doing.
